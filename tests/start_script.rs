@@ -38,11 +38,15 @@ impl Tools {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.run_from(&self.dir, SCRIPT, args)
+    }
+
+    fn run_from(&self, dir: &Path, script: &str, args: &[&str]) -> Output {
         // `PATH` holds only the stubs, so tools installed on this machine stay hidden.
         Command::new("/bin/bash")
-            .arg(SCRIPT)
+            .arg(script)
             .args(args)
-            .current_dir(&self.dir)
+            .current_dir(dir)
             .env("PATH", &self.dir)
             .env("STUB_LOG", self.dir.join("log"))
             .output()
@@ -150,6 +154,28 @@ fn reports_a_port_in_use_before_building() {
         let output = tools.run(&args);
         assert_eq!(output.status.code(), Some(1));
         assert!(stderr(&output).contains(&format!("port {port} is already in use")));
+    }
+    assert!(tools.log().is_empty());
+}
+
+#[test]
+fn runs_from_inside_the_scripts_directory() {
+    let tools = Tools::new();
+    let scripts = Path::new(REPO).join("scripts");
+    let output = tools.run_from(&scripts, "start.sh", &["--port", &free_port()]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(tools.log()[0].contains(&format!("--dir {REPO}/web ")));
+}
+
+#[test]
+fn rejects_a_missing_or_invalid_port_before_building() {
+    let tools = Tools::new();
+
+    for args in [vec!["--demo", "--port"], vec!["--port="], vec!["--port", "abc"]] {
+        let output = tools.run(&args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(stderr(&output).contains("--port needs a number"), "{args:?}");
     }
     assert!(tools.log().is_empty());
 }

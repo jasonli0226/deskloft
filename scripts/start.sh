@@ -6,7 +6,10 @@ set -euo pipefail
 MIN_NODE_MAJOR=20
 DEFAULT_PORT=4517
 
-script_dir="${BASH_SOURCE[0]%/*}"
+case "${BASH_SOURCE[0]}" in
+  */*) script_dir="${BASH_SOURCE[0]%/*}" ;;
+  *) script_dir="." ;;
+esac
 root="$(cd "$script_dir/.." && pwd)"
 manifest="$root/Cargo.toml"
 
@@ -73,6 +76,9 @@ for arg in "$@"; do
 done
 
 port="$(hub_port "$@")"
+case "$port" in
+  "" | *[!0-9]*) fail "--port needs a number, for example --port 4600" ;;
+esac
 check_tools
 check_port "$port"
 
