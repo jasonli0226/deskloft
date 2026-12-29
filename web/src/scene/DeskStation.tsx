@@ -168,3 +168,34 @@ export function DeskStation({
     </group>
   );
 }
+
+/**
+ * Standby studio desk shown when the hub is running in real mode with zero active agents.
+ */
+export function EmptyDeskStation({
+  position,
+}: {
+  position: [number, number, number];
+}) {
+  return (
+    <DeskStation
+      position={position}
+      selected={false}
+      screenBoost={0.6}
+      onSelect={() => {}}
+      session={{
+        sessionId: "standby",
+        hostId: "local",
+        agentKind: "custom",
+        displayName: "Standby",
+        controlMode: "readonly",
+        workspacePath: "~",
+        state: "offline",
+        startedAt: "",
+        lastEventAt: "",
+        metrics: { toolCalls: 0, errors: 0, activeSubagents: 0 },
+        recentActivity: [],
+      }}
+    />
+  );
+}

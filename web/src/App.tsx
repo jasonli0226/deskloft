@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { AlertToggle } from "./alerts/AlertToggle";
 import { connectLabSocket, useLabStore } from "./store";
 import { LoftScene } from "./scene/LoftScene";
+import {
+  OVERVIEW_CAMERA_POS,
+  computeLoftLayout,
+} from "./scene/layout.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
 import { AGENT_ACCENT, STATE_COLOR } from "./types";
 
@@ -18,18 +22,29 @@ export function App() {
   const connected = useLabStore((s) => s.connected);
   const demoMode = useLabStore((s) => s.demoMode);
   const timeMode = useLabStore((s) => s.timeMode);
+  const showOffline = useLabStore((s) => s.showOffline);
+  const hudVisible = useLabStore((s) => s.hudVisible);
+
   const selectSession = useLabStore((s) => s.selectSession);
   const setTimeMode = useLabStore((s) => s.setTimeMode);
+  const toggleShowOffline = useLabStore((s) => s.toggleShowOffline);
+  const toggleHud = useLabStore((s) => s.toggleHud);
 
   const [hidden, setHidden] = useState(false);
-  const [clockMinute, setClockMinute] = useState(() => Math.floor(Date.now() / 60000));
+  const [clockMinute, setClockMinute] = useState(() =>
+    Math.floor(Date.now() / 60_000)
+  );
+  const [cameraResetNonce, setCameraResetNonce] = useState(0);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  const urgentCycleRef = useRef(0);
 
   useEffect(() => {
     const disconnect = connectLabSocket();
     const onVisibility = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     const tick = window.setInterval(() => {
-      setClockMinute(Math.floor(Date.now() / 60000));
+      setClockMinute(Math.floor(Date.now() / 60_000));
     }, 60_000);
     return () => {
       disconnect();
@@ -51,6 +66,11 @@ export function App() {
     [sessionsMap]
   );
 
+  const layout = useMemo(
+    () => computeLoftLayout(sessions, showOffline),
+    [sessions, showOffline]
+  );
+
   const urgentSessions = useMemo(
     () =>
       sessions.filter(
@@ -61,18 +81,96 @@ export function App() {
 
   const workingCount = useMemo(
     () =>
-      sessions.filter(
-        (s) => s.state !== "offline" && s.state !== "idle"
-      ).length,
+      sessions.filter((s) => s.state !== "offline" && s.state !== "idle")
+        .length,
     [sessions]
   );
 
+  const liveCount = useMemo(
+    () => sessions.filter((s) => s.state !== "offline").length,
+    [sessions]
+  );
+
+  const visibleCount = showOffline ? sessions.length : liveCount;
+
+  const resetCamera = useCallback(() => {
+    selectSession(null);
+    setCameraResetNonce((n) => n + 1);
+  }, [selectSession]);
+
+  const jumpToNextUrgent = useCallback(() => {
+    if (urgentSessions.length === 0) return;
+    const next = urgentSessions[urgentCycleRef.current % urgentSessions.length];
+    urgentCycleRef.current += 1;
+    selectSession(next.sessionId);
+  }, [urgentSessions, selectSession]);
+
+  // Global keyboard shortcuts (Space: next alert, 1-9: desk, Esc/0: reset, H: HUD)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey) {
+        return;
+      }
+
+      if (e.code === "Space") {
+        if (urgentSessions.length > 0) {
+          e.preventDefault();
+          jumpToNextUrgent();
+        }
+        return;
+      }
+      if (e.key === "Escape" || e.key === "0") {
+        resetCamera();
+        return;
+      }
+      if (e.key === "h" || e.key === "H") {
+        toggleHud();
+        return;
+      }
+      if (e.key >= "1" && e.key <= "9") {
+        const idx = Number(e.key) - 1;
+        const desk = layout.primaryDesks[idx];
+        if (desk) {
+          selectSession(desk.session.sessionId);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    urgentSessions,
+    jumpToNextUrgent,
+    resetCamera,
+    toggleHud,
+    layout.primaryDesks,
+    selectSession,
+  ]);
+
   const selected = selectedSessionId ? sessionsMap[selectedSessionId] : null;
+  const selectedChildren = useMemo(
+    () =>
+      selected
+        ? sessions.filter((s) => s.parentSessionId === selected.sessionId)
+        : [],
+    [selected, sessions]
+  );
+  const selectedParent =
+    selected?.parentSessionId ? sessionsMap[selected.parentSessionId] : null;
+
+  const copyInstallCmd = () => {
+    const cmd = "deskloft install-hooks --write";
+    void navigator.clipboard?.writeText(cmd).then(() => {
+      setCopiedCmd(true);
+      window.setTimeout(() => setCopiedCmd(false), 1800);
+    });
+  };
 
   return (
     <>
-      {/* Top Status Bar */}
-      <div className="hud-bar">
+      {/* Keep the HUD bar mounted (hidden via CSS) so AlertToggle stays active when HUD is hidden */}
+      <div className={`hud-bar${hudVisible ? "" : " hud-hidden"}`}>
         <div className="hud-pill">
           <span className="brand">DeskLoft</span>
           <span
@@ -82,21 +180,11 @@ export function App() {
           <span>{connected ? "Connected" : "Reconnecting…"}</span>
           <span style={{ color: "#94a3b8" }}>|</span>
           <span>
-            {workingCount} working · {sessions.length} desks
+            {workingCount} working · {visibleCount}{" "}
+            {visibleCount === 1 ? "agent" : "agents"}
           </span>
-          {demoMode && (
-            <span
-              style={{
-                fontSize: 11,
-                padding: "2px 7px",
-                borderRadius: 999,
-                background: "rgba(99, 102, 241, 0.25)",
-                color: "#c7d2fe",
-              }}
-            >
-              DEMO
-            </span>
-          )}
+          {demoMode && <span className="demo-tag">DEMO</span>}
+
           <div className="theme-switch" role="group" aria-label="Scene lighting">
             {TIME_MODES.map((m) => (
               <button
@@ -109,14 +197,36 @@ export function App() {
               </button>
             ))}
           </div>
+
           <AlertToggle />
+
+          {sessions.length - liveCount > 0 && (
+            <button
+              type="button"
+              className="icon-pill-btn"
+              onClick={toggleShowOffline}
+              title="Toggle recently exited offline desks"
+            >
+              {showOffline
+                ? `Hide offline (${sessions.length - liveCount})`
+                : `Show offline (${layout.hiddenOfflineCount})`}
+            </button>
+          )}
+
+          {selectedSessionId && (
+            <button
+              type="button"
+              className="icon-pill-btn"
+              onClick={resetCamera}
+              title="Reset camera overview (Esc / 0)"
+            >
+              Overview
+            </button>
+          )}
         </div>
 
         {urgentSessions.length > 0 && (
-          <button
-            className="alert-btn"
-            onClick={() => selectSession(urgentSessions[0].sessionId)}
-          >
+          <button className="alert-btn" onClick={jumpToNextUrgent}>
             {urgentSessions.length === 1
               ? "1 agent needs attention →"
               : `${urgentSessions.length} agents need attention →`}
@@ -124,23 +234,74 @@ export function App() {
         )}
       </div>
 
+      {!hudVisible && (
+        <button
+          type="button"
+          className="hud-restore-btn"
+          onClick={toggleHud}
+        >
+          Show HUD (H)
+        </button>
+      )}
+
       {/* 3D Procedural Office Loft */}
       <Canvas
         shadows
         dpr={[1, 2]}
         frameloop={hidden ? "demand" : "always"}
-        camera={{ position: [5.4, 5.4, 8.6], fov: 42 }}
+        camera={{ position: OVERVIEW_CAMERA_POS, fov: 42 }}
       >
         <LoftScene
           sessions={sessions}
           selectedSessionId={selectedSessionId}
           onSelectSession={selectSession}
           theme={resolvedTheme}
+          showOffline={showOffline}
+          cameraResetNonce={cameraResetNonce}
         />
       </Canvas>
 
+      {/* Onboarding Empty State (Real Hub Mode with 0 visible agents) */}
+      {hudVisible && connected && visibleCount === 0 && (
+        <div className="empty-card">
+          <div className="empty-title">Loft is ready — waiting for agents</div>
+          <div className="empty-desc">
+            Start a Claude Code session (after installing hooks) or launch the hub
+            with <code>--demo</code> to preview simulated workers.
+          </div>
+          <div className="empty-cmd-row">
+            <code className="empty-cmd">deskloft install-hooks --write</code>
+            <button
+              type="button"
+              className="icon-pill-btn"
+              onClick={copyInstallCmd}
+            >
+              {copiedCmd ? "Copied" : "Copy"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Keyboard Shortcut Strip */}
+      {hudVisible && (
+        <div className="shortcut-bar">
+          <span>
+            <kbd>Space</kbd> Next alert
+          </span>
+          <span>
+            <kbd>1-9</kbd> Desk
+          </span>
+          <span>
+            <kbd>Esc</kbd> Overview
+          </span>
+          <span>
+            <kbd>H</kbd> HUD
+          </span>
+        </div>
+      )}
+
       {/* Right-Side Desk Inspector Drawer */}
-      {selected && (
+      {hudVisible && selected && (
         <aside className="drawer">
           <div className="drawer-header">
             <div>
@@ -157,11 +318,17 @@ export function App() {
               <div className="drawer-sub">
                 {selected.hostId} · {selected.workspacePath}
               </div>
+              {selectedParent && (
+                <button
+                  type="button"
+                  className="link-chip"
+                  onClick={() => selectSession(selectedParent.sessionId)}
+                >
+                  ↑ Parent: {selectedParent.displayName}
+                </button>
+              )}
             </div>
-            <button
-              className="close-btn"
-              onClick={() => selectSession(null)}
-            >
+            <button className="close-btn" onClick={resetCamera}>
               ✕
             </button>
           </div>
@@ -191,6 +358,40 @@ export function App() {
               <div className="meta-value">{selected.controlMode}</div>
             </div>
           </div>
+
+          {selectedChildren.length > 0 && (
+            <div>
+              <div
+                style={{
+                  fontSize: 11,
+                  color: "#94a3b8",
+                  fontWeight: 600,
+                  marginBottom: 6,
+                }}
+              >
+                SUB-AGENTS ({selectedChildren.length})
+              </div>
+              <div className="subagent-list">
+                {selectedChildren.map((child) => (
+                  <button
+                    key={child.sessionId}
+                    type="button"
+                    className="subagent-chip"
+                    onClick={() => selectSession(child.sessionId)}
+                  >
+                    <span
+                      className="dot"
+                      style={{ background: STATE_COLOR[child.state] }}
+                    />
+                    <span>{child.displayName}</span>
+                    <span style={{ color: "#94a3b8" }}>
+                      {child.state.replace("_", " ")}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600 }}>
             RECENT ACTIVITY (REDACTED)

@@ -14,6 +14,7 @@ interface AgentAvatarProps {
   session: AgentSession;
   deskPosition: [number, number, number];
   loungeSpot: LoungeSpot;
+  scale?: number;
   onSelect: () => void;
 }
 
@@ -108,6 +109,7 @@ export function AgentAvatar({
   session,
   deskPosition,
   loungeSpot,
+  scale = 1,
   onSelect,
 }: AgentAvatarProps) {
   const moverRef = useRef<THREE.Group>(null);
@@ -186,12 +188,12 @@ export function AgentAvatar({
     while (diff < -Math.PI) diff += Math.PI * 2;
     moverRef.current.rotation.y += diff * Math.min(1, delta * 6.5);
 
-    // Gentle idle breathing squash-and-stretch
+    // Gentle idle breathing squash-and-stretch (respecting optional sub-agent scale)
     const breathe = Math.sin(t * 2.4) * 0.022;
     bodyRef.current.scale.set(
-      1 - breathe * 0.5,
-      1 + breathe,
-      1 - breathe * 0.5
+      scale * (1 - breathe * 0.5),
+      scale * (1 + breathe),
+      scale * (1 - breathe * 0.5)
     );
     bodyRef.current.position.y = 0;
 
@@ -275,6 +277,12 @@ export function AgentAvatar({
     return null;
   }
 
+  const subtitle =
+    session.state !== "idle"
+      ? [session.activeTool, session.activeTarget].filter(Boolean).join(" · ") ||
+        undefined
+      : undefined;
+
   return (
     <group
       ref={moverRef}
@@ -354,10 +362,11 @@ export function AgentAvatar({
       {/* Overhead 3D Billboard Status Pill travels with the buddy! */}
       <StatusBadge3D
         label={`${session.displayName} · ${STATE_BADGE[session.state]}`}
+        subtitle={subtitle}
         accentColor={color}
         stateColor={stateColor}
         urgent={isUrgent}
-        position={[0, 1.88, 0]}
+        position={[0, 1.9 * scale + (scale < 1 ? 0.16 : 0), 0]}
       />
     </group>
   );
