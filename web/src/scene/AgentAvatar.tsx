@@ -361,7 +361,7 @@ export function AgentAvatar({
 
       {/* Overhead 3D Billboard Status Pill travels with the buddy! */}
       <StatusBadge3D
-        label={`${session.displayName} · ${STATE_BADGE[session.state]}`}
+        label={`${session.parentSessionId ? "↳ " : ""}${session.displayName} · ${STATE_BADGE[session.state]}`}
         subtitle={subtitle}
         accentColor={color}
         stateColor={stateColor}

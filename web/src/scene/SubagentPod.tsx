@@ -75,7 +75,7 @@ export function SubagentPod({
         )}
 
         {/* Compact Round Side Desk */}
-        <group position={[0, 0, 0.34]}>
+        <group position={[0, 0, 0.25]}>
           <mesh position={[0, 0.56, 0]} castShadow receiveShadow>
             <cylinderGeometry args={[0.42, 0.42, 0.055, 24]} />
             <meshStandardMaterial color="#e6ccb2" roughness={0.58} />

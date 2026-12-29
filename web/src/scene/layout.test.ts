@@ -92,3 +92,51 @@ test("computes front-3/4 focus camera framing around a target point", () => {
   assert.deepEqual(focus.position, [3.5, 2.9, 1.9]);
   assert.deepEqual(focus.target, [1, 0.9, -1.9]);
 });
+
+test("keeps working sub-agent pods visible while parent is idle in lounge", () => {
+  const sessions = [
+    makeSession({
+      sessionId: "p1",
+      displayName: "Claude Code",
+      state: "idle",
+    }),
+    makeSession({
+      sessionId: "p1:a1",
+      parentSessionId: "p1",
+      displayName: "Explore",
+      state: "reading",
+    }),
+    makeSession({
+      sessionId: "p1:a2",
+      parentSessionId: "p1",
+      displayName: "Plan",
+      state: "offline",
+    }),
+  ];
+
+  const layout = computeLoftLayout(sessions, false);
+  assert.equal(layout.primaryDesks.length, 1);
+  assert.equal(layout.primaryDesks[0].session.state, "idle");
+  // Active Explore sub-agent remains anchored to parent's desk; finished Plan pod is hidden
+  assert.equal(layout.subagentPods.length, 1);
+  assert.equal(layout.subagentPods[0].session.displayName, "Explore");
+  assert.equal(layout.subagentPods[0].parentSessionId, "p1");
+  assert.equal(layout.hiddenOfflineCount, 1);
+});
+
+test("promotes a still-working sub-agent if its parent goes offline while offline is hidden", () => {
+  const sessions = [
+    makeSession({ sessionId: "p1", state: "offline" }),
+    makeSession({
+      sessionId: "p1:a1",
+      parentSessionId: "p1",
+      displayName: "Explore",
+      state: "coding",
+    }),
+  ];
+
+  const layout = computeLoftLayout(sessions, false);
+  assert.equal(layout.primaryDesks.length, 1);
+  assert.equal(layout.primaryDesks[0].session.sessionId, "p1:a1");
+  assert.equal(layout.subagentPods.length, 0);
+});
