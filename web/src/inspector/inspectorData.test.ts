@@ -128,6 +128,28 @@ test("describeFocusBanner emphasizes waiting_approval and error states", () => {
   assert.equal(idle.toolLabel, null);
 });
 
+test("describeFocusBanner explains the latest error only while in error", () => {
+  const recentActivity: ActivityLogItem[] = [
+    { timestamp: "2026-12-29T10:00:00Z", state: "error", errorMessage: "old" },
+    { timestamp: "2026-12-29T10:00:01Z", state: "error", errorMessage: "no such file" },
+    { timestamp: "2026-12-29T10:00:02Z", state: "thinking" },
+  ];
+  const reasonIn = (overrides: Partial<AgentSession>) =>
+    describeFocusBanner(makeSession({ recentActivity, ...overrides })).errorReason;
+
+  assert.equal(reasonIn({ state: "error" }), "no such file");
+  assert.equal(reasonIn({ state: "thinking" }), null);
+});
+
+test("describeFocusBanner never shows the reason of an older error", () => {
+  const recentActivity: ActivityLogItem[] = [
+    { timestamp: "2026-12-29T10:00:00Z", state: "error", errorMessage: "old" },
+    { timestamp: "2026-12-29T10:00:01Z", state: "error" },
+  ];
+  const banner = describeFocusBanner(makeSession({ state: "error", recentActivity }));
+  assert.equal(banner.errorReason, null);
+});
+
 test("stepSessionId wraps around prev and next across visible sessions", () => {
   const ids = ["a", "b", "c"];
   assert.equal(stepSessionId(ids, "a", 1), "b");

@@ -1,5 +1,5 @@
 //! Claude Code adapter: maps hook payloads to canonical events.
-//! Prompts, tool output, file contents and command arguments are never copied.
+//! Prompts, tool output and file contents are never copied, except the message of a failure.
 
 use std::path::Path;
 
@@ -20,6 +20,9 @@ pub struct HookInput {
     pub tool_name: Option<String>,
     pub tool_input: Value,
     pub is_interrupt: bool,
+    /// Error text of a failed tool, or the error type of a failed turn.
+    pub error: Value,
+    pub error_details: Value,
     pub agent_id: Option<String>,
     pub agent_type: Option<String>,
 }
@@ -124,8 +127,14 @@ fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
         _ => return None,
     };
 
+    let (exit_code, error_message) = match kind {
+        EventKind::Error => failure(input),
+        _ => (None, None),
+    };
     let payload = EventPayload {
         state,
+        exit_code,
+        error_message,
         tool_name: input.tool_name.clone(),
         target: safe_target(input),
         description: safe_description(input),
@@ -134,6 +143,21 @@ fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
         ..Default::default()
     };
     Some((kind, payload))
+}
+
+/// Exit code and reason of a failure (redacted by `redact_event`, stripped by hub on `--lan`).
+fn failure(input: &HookInput) -> (Option<i64>, Option<String>) {
+    let error = input.error.as_str().unwrap_or_default();
+    if input.hook_event_name == "StopFailure" {
+        let parts = [error.replace('_', " "), input.error_details.as_str().unwrap_or("").into()];
+        let parts: Vec<String> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+        return (None, (!parts.is_empty()).then(|| parts.join(": ")));
+    }
+    // Failed commands start with a line such as "Exit code 1".
+    let (first, rest) = error.split_once('\n').unwrap_or((error, ""));
+    let exit_code = first.strip_prefix("Exit code ").and_then(|code| code.trim().parse().ok());
+    let message = if exit_code.is_some() { rest } else { error };
+    (exit_code, (!message.is_empty()).then(|| message.to_string()))
 }
 
 /// Allowlist of displayable tool inputs; anything unknown yields `None`.
@@ -432,5 +456,53 @@ mod tests {
         assert_eq!(agent.target.as_deref(), Some("Explore"));
         assert_eq!(agent.description.as_deref(), Some("Search auth middleware"));
         assert_eq!(agent.detail, None);
+    }
+
+    #[test]
+    fn failures_carry_the_reason_and_exit_code() {
+        let failed = |error: Value| {
+            let payload = map(json!({
+                "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "error": error,
+            }))
+            .unwrap()
+            .1;
+            (payload.exit_code, payload.error_message)
+        };
+        assert_eq!(
+            failed(json!("Exit code 101\nerror: no such command")),
+            (Some(101), Some("error: no such command".into()))
+        );
+        assert_eq!(failed(json!("Exit code 1")), (Some(1), None));
+        assert_eq!(failed(json!("File not found")), (None, Some("File not found".into())));
+        // An unexpected type must not drop the whole event.
+        assert_eq!(failed(json!({"a": 1})), (None, None));
+    }
+
+    #[test]
+    fn a_failed_turn_carries_the_api_error() {
+        let failed = |extra: Value| {
+            let mut value = json!({"hook_event_name": "StopFailure"});
+            value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            map(value).unwrap().1.error_message
+        };
+        assert_eq!(
+            failed(json!({"error": "rate_limit", "error_details": "429 Too Many Requests"})),
+            Some("rate limit: 429 Too Many Requests".into())
+        );
+        assert_eq!(failed(json!({"error": "server_error"})), Some("server error".into()));
+        assert_eq!(failed(json!({})), None);
+    }
+
+    #[test]
+    fn successful_and_interrupted_tools_carry_no_error() {
+        for (event, interrupted) in [("PostToolUse", false), ("PostToolUseFailure", true)] {
+            let payload = map(json!({
+                "hook_event_name": event, "tool_name": "Bash", "error": "hunter2",
+                "is_interrupt": interrupted,
+            }))
+            .unwrap()
+            .1;
+            assert_eq!(payload.error_message, None, "{event}");
+        }
     }
 }

@@ -52,6 +52,15 @@ export interface FocusBannerModel {
   headline: string;
   toolLabel: string | null;
   detail: string | null;
+  /** Reason of the latest error, only while the session is in `error`. */
+  errorReason: string | null;
+}
+
+export const NO_ERROR_DETAILS = "No details reported by the agent";
+
+function latestErrorReason(session: AgentSession): string | null {
+  const errors = session.recentActivity.filter((item) => item.state === "error");
+  return errors[errors.length - 1]?.errorMessage ?? null;
 }
 
 export function defaultInspectorWidth(viewportWidth: number): number {
@@ -187,6 +196,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       headline: "Needs your approval",
       toolLabel,
       detail: detail ?? "Waiting for user confirmation in the agent session",
+      errorReason: null,
     };
   }
   if (session.state === "error") {
@@ -194,7 +204,8 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       tone: "error",
       headline: "Recent tool or turn error",
       toolLabel,
-      detail: detail ?? "Check the timeline or agent terminal for error details",
+      detail,
+      errorReason: latestErrorReason(session),
     };
   }
   if (session.state === "idle") {
@@ -203,6 +214,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       headline: "Idle in lounge",
       toolLabel: null,
       detail: "Standing by for the next prompt or sub-agent task",
+      errorReason: null,
     };
   }
   if (session.state === "offline") {
@@ -211,6 +223,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       headline: "Session offline",
       toolLabel: null,
       detail: "Process ended or timed out",
+      errorReason: null,
     };
   }
   return {
@@ -218,6 +231,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
     headline: STATE_LABEL[session.state],
     toolLabel,
     detail: detail ?? (toolLabel ? `Running ${toolLabel}` : "Processing current step"),
+    errorReason: null,
   };
 }
 

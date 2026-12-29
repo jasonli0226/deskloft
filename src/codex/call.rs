@@ -154,6 +154,13 @@ pub fn exit_code(output: &Value) -> Option<i64> {
     exit_code_header(output)?.parse::<i64>().ok()
 }
 
+/// What the command printed, which explains a failure.
+pub fn printed_output(output: &Value) -> Option<String> {
+    let text = output.as_str().or_else(|| output.pointer("/0/text")?.as_str())?;
+    let (_, printed) = text.split_once(&format!("{OUTPUT_MARKER}\n"))?;
+    (!printed.is_empty()).then(|| printed.to_string())
+}
+
 /// Whether the header Codex puts above command output reports a non-zero exit code.
 pub fn has_failed(output: &Value) -> bool {
     exit_code_header(output).is_some_and(|code| code != "0")

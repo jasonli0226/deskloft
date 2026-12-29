@@ -1,5 +1,6 @@
 //! Translates Pi session log lines to canonical events.
-//! Messages, thinking, tool output and command arguments are never copied.
+//! Messages, thinking, tool output and command arguments are never copied, except the message of a
+//! failure.
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -26,6 +27,7 @@ struct Message {
     stop_reason: Option<String>,
     tool_call_id: Option<String>,
     is_error: bool,
+    error_message: Value,
 }
 
 #[derive(Deserialize)]
@@ -75,7 +77,10 @@ impl Translator {
         self.unfinished = if self.turn_active { calls(&message.content) } else { Vec::new() };
         match stop_reason {
             Some("toolUse") => self.start_first().into_iter().collect(),
-            Some("error") => vec![(EventKind::Error, EventPayload::default())],
+            Some("error") => {
+                let error_message = message.error_message.as_str().map(str::to_string);
+                vec![(EventKind::Error, EventPayload { error_message, ..Default::default() })]
+            }
             _ => vec![(EventKind::StateChange, state(ActivityState::Idle))],
         }
     }
@@ -89,7 +94,8 @@ impl Translator {
         let finished = self.unfinished.remove(index);
         let mut events = Vec::new();
         if message.is_error {
-            events.push((EventKind::Error, finished.payload()));
+            let error_message = text(&message.content);
+            events.push((EventKind::Error, EventPayload { error_message, ..finished.payload() }));
         }
         // Calls can finish out of order; only the shown one changes the desk.
         if index == 0 {
@@ -128,6 +134,12 @@ impl Call {
 
 fn state(state: ActivityState) -> EventPayload {
     EventPayload { state: Some(state), ..Default::default() }
+}
+
+fn text(content: &Value) -> Option<String> {
+    let blocks = content.as_array()?;
+    let texts: Vec<&str> = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
 /// Other content blocks, such as text, do not match `Call` and are skipped.
@@ -249,5 +261,21 @@ mod tests {
             run(&mut t, assistant("toolUse", &[call])),
             [tool(EventKind::ToolStart, "my_extension", None)]
         );
+    }
+
+    #[test]
+    fn only_failures_carry_a_reason() {
+        let mut t = Translator::default();
+        let mut reason = |message: Value| {
+            let line = json!({"type": "message", "timestamp": "2026-01-01T00:00:00Z", "message": message});
+            t.translate(&line.to_string()).into_iter().find_map(|(_, _, p)| p.error_message)
+        };
+        let calls = [("a", "ls", json!({})), ("b", "ls", json!({}))];
+        assert_eq!(reason(assistant("toolUse", &calls)), None);
+        assert_eq!(reason(result("a", "ls", false)), None);
+        assert_eq!(reason(result("b", "ls", true)).as_deref(), Some("hunter2"));
+        let mut failed = assistant("error", &[]);
+        failed["errorMessage"] = json!("limit reached");
+        assert_eq!(reason(failed).as_deref(), Some("limit reached"));
     }
 }

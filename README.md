@@ -87,7 +87,7 @@ deskloft install-hooks --write    # apply it (existing hooks are kept)
 
 Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks exit silently without blocking. If the hub uses a token, add `--token <token>` (or set `DESKLOFT_TOKEN`) when running `install-hooks --write`.
 
-Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent.
+Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent. When a tool or turn fails, a short redacted error message is sent too, which can quote command output; the hub drops it with `--lan`.
 
 ### Zero-Setup Local Watchers (Antigravity, Codex, `jas`, Pi)
 

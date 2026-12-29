@@ -79,6 +79,7 @@ export function formatActivityMarkdown(session: AgentSession): string {
     if (item.detail && item.detail !== item.target) {
       line += `\n  - Detail: \`${item.detail}\``;
     }
+    if (item.errorMessage) line += `\n  - Error: ${item.errorMessage}`;
     lines.push(line);
   }
 

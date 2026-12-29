@@ -75,8 +75,10 @@ impl LabStore {
     pub async fn ingest(&self, raw_event: AgentEvent) -> AgentSession {
         let mut event = redact_event(&raw_event);
         if self.lan_mode {
-            // Command previews stay on loopback only so raw arguments never cross the LAN.
+            // Command previews and error messages stay on loopback only, so raw arguments and
+            // command output never cross the LAN.
             event.payload.detail = None;
+            event.payload.error_message = None;
         }
         let (updated, evicted, opened_window) = {
             let mut guard = self.sessions.write().await;
@@ -458,6 +460,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         detail: event.payload.detail.clone(),
         duration_ms: computed_duration_ms,
         exit_code: event.payload.exit_code,
+        error_message: event.payload.error_message.clone(),
     });
     if session.recent_activity.len() > MAX_RECENT_ACTIVITY {
         let excess = session.recent_activity.len() - MAX_RECENT_ACTIVITY;
@@ -831,6 +834,17 @@ mod tests {
         let session = store.ingest(event).await;
         assert_eq!(session.recent_activity[0].description.as_deref(), Some("Build project"));
         assert_eq!(session.recent_activity[0].detail, None);
+    }
+
+    #[tokio::test]
+    async fn error_messages_reach_the_activity_only_without_lan() {
+        for (lan, expected) in [(false, Some("no such file")), (true, None)] {
+            let store = LabStore::with_lan(false, lan);
+            let mut event = sample_event("s1", EventKind::Error, Some("Bash"), Utc::now());
+            event.payload.error_message = Some("no such file".into());
+            let session = store.ingest(event).await;
+            assert_eq!(session.recent_activity[0].error_message.as_deref(), expected);
+        }
     }
 
     #[tokio::test]

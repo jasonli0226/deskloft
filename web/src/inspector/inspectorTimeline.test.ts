@@ -139,3 +139,19 @@ test("formatStepDuration formats milliseconds, seconds, and minutes cleanly", ()
   assert.equal(formatStepDuration(12_000), "12s");
   assert.equal(formatStepDuration(125_000), "2m 05s");
 });
+
+test("timeline groups keep the error message of each occurrence", () => {
+  const failed = (timestamp: string, errorMessage: string): ActivityLogItem => ({
+    timestamp,
+    state: "error",
+    toolName: "Bash",
+    target: "cargo test",
+    errorMessage,
+  });
+  const [group] = buildTimelineGroups(
+    [failed("2026-12-29T10:00:00Z", "first"), failed("2026-12-29T10:00:01Z", "second")],
+    "errors"
+  );
+  assert.equal(group.errorMessage, "second");
+  assert.deepEqual(group.entries.map((entry) => entry.errorMessage), ["second", "first"]);
+});

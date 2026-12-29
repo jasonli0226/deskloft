@@ -109,6 +109,13 @@ test("formatActivityMarkdown renders metadata and newest-first activity lines", 
   assert.match(md, /Check CLI flags/);
 });
 
+test("formatActivityMarkdown includes the reason of an error", () => {
+  const recentActivity = [
+    { timestamp: "2026-12-29T10:00:00Z", state: "error" as const, errorMessage: "no such file" },
+  ];
+  assert.match(formatActivityMarkdown(makeSession({ recentActivity })), /Error: no such file/);
+});
+
 test("formatActivityJson and exportFilename produce valid JSON and safe filenames", () => {
   const session = makeSession({ displayName: "Claude / Reviewer #2" });
   const raw = formatActivityJson(session, "2026-12-29T10:10:00Z");

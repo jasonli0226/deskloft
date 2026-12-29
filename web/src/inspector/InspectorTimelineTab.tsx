@@ -5,7 +5,7 @@ import {
   formatActivityJson,
   formatActivityMarkdown,
 } from "./inspectorActions";
-import { STATE_LABEL, formatRelativeTime } from "./inspectorData";
+import { NO_ERROR_DETAILS, STATE_LABEL, formatRelativeTime } from "./inspectorData";
 import {
   TIMELINE_FILTERS,
   buildTimelineGroups,
@@ -19,13 +19,15 @@ import { downloadTextFile, useCopyFeedback } from "./useCopyFeedback";
 export interface InspectorTimelineTabProps {
   session: AgentSession;
   nowMs: number;
+  initialFilter: TimelineFilter;
 }
 
 export function InspectorTimelineTab({
   session,
   nowMs,
+  initialFilter,
 }: InspectorTimelineTabProps) {
-  const [filter, setFilter] = useState<TimelineFilter>("all");
+  const [filter, setFilter] = useState<TimelineFilter>(initialFilter);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const { copiedKey, copy } = useCopyFeedback();
 
@@ -206,6 +208,28 @@ function TimelineGroupRow({
 
       {expanded && (
         <div className="detail-panel">
+          {group.state === "error" && (
+            <div className="detail-block">
+              <div className="detail-panel-head">
+                <span className="meta-label">Error</span>
+                {group.errorMessage && (
+                  <button
+                    type="button"
+                    className="mini-copy-btn"
+                    onClick={() => onCopy(`${copyId}:error`, group.errorMessage!)}
+                  >
+                    {copiedKey === `${copyId}:error` ? "Copied" : "Copy"}
+                  </button>
+                )}
+              </div>
+              {group.errorMessage ? (
+                <code className="detail-code detail-error">{group.errorMessage}</code>
+              ) : (
+                <div className="detail-desc">{NO_ERROR_DETAILS}</div>
+              )}
+            </div>
+          )}
+
           {group.description && (
             <div className="detail-block">
               <span className="meta-label">Description</span>
@@ -307,6 +331,11 @@ function TimelineGroupRow({
                       )}
                       {entry.detail && entry.detail !== entry.target && (
                         <code className="detail-code">{entry.detail}</code>
+                      )}
+                      {entry.errorMessage && (
+                        <code className="detail-code detail-error">
+                          {entry.errorMessage}
+                        </code>
                       )}
                     </div>
                   );

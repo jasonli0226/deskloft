@@ -1,5 +1,6 @@
 //! Translates jas event log lines to canonical events.
-//! Messages, tool output, diffs and command arguments are never copied.
+//! Messages, tool output, diffs and command arguments are never copied, except the message of a
+//! failure.
 
 use std::collections::HashSet;
 
@@ -28,6 +29,8 @@ pub struct Line {
     pub status: Option<String>,
     pub exit_code: Option<i64>,
     pub content: Value,
+    pub output: Value,
+    pub reason: Value,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +65,7 @@ impl Translator {
             target: line.tool.as_deref().and_then(|tool| safe_target(tool, &line.args)),
             ..Default::default()
         };
+        let text = |value: &Value| value.as_str().map(str::to_string);
         let event = match line.kind.as_str() {
             "session_started" | "session_resumed" => {
                 (EventKind::SessionStart, state(ActivityState::Idle))
@@ -69,13 +73,16 @@ impl Translator {
             "turn_started" | "approval" => (EventKind::StateChange, state(ActivityState::Thinking)),
             "tool_started" => (EventKind::ToolStart, tool_payload()),
             "tool_result" if line.status.as_deref() == Some("error") => {
-                (EventKind::Error, tool_payload())
+                (EventKind::Error, EventPayload { error_message: text(&line.output), ..tool_payload() })
             }
             "tool_result" => (EventKind::ToolEnd, EventPayload::default()),
             "turn_ended" if matches!(line.exit_code, None | Some(0 | EXIT_INTERRUPTED)) => {
                 (EventKind::StateChange, state(ActivityState::Idle))
             }
-            "turn_ended" => (EventKind::Error, EventPayload::default()),
+            "turn_ended" => {
+                let error_message = text(&line.reason);
+                (EventKind::Error, EventPayload { error_message, ..Default::default() })
+            }
             "session_ended" => (EventKind::SessionEnd, EventPayload::default()),
             _ => return None,
         };
@@ -289,5 +296,21 @@ mod tests {
             let event = row(Translator::default().translate_line(&started)).unwrap();
             assert_eq!(event.3.as_deref(), target, "{tool}");
         }
+    }
+
+    #[test]
+    fn only_failures_carry_a_reason() {
+        let mut t = Translator::default();
+        let mut reason = |kind: &str, extra: Value| {
+            t.translate_line(&line(kind, extra)).and_then(|(_, p)| p.error_message)
+        };
+        let failed = json!({"status": "error", "output": "no such file"});
+        assert_eq!(reason("tool_result", failed).as_deref(), Some("no such file"));
+        assert_eq!(reason("tool_result", json!({"status": "ok"})), None);
+        let ended = |code: i64| json!({"exit_code": code, "reason": "timeout"});
+        assert_eq!(reason("turn_ended", ended(7)).as_deref(), Some("timeout"));
+        assert_eq!(reason("turn_ended", ended(0)), None);
+        // An unexpected type must not drop the whole event.
+        assert_eq!(reason("tool_result", json!({"status": "error", "output": {"a": 1}})), None);
     }
 }

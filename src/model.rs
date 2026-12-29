@@ -76,6 +76,9 @@ pub struct ActivityLogItem {
     pub duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i64>,
+    /// Short redacted reason of a failure; never set when the hub runs with `--lan`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +144,8 @@ pub struct EventPayload {
     pub duration_ms: Option<u64>,
     #[serde(default)]
     pub exit_code: Option<i64>,
+    #[serde(default)]
+    pub error_message: Option<String>,
     pub parent_session_id: Option<String>,
     pub workspace_path: Option<String>,
     pub git_branch: Option<String>,

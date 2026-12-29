@@ -1,11 +1,11 @@
 //! Translates Codex rollout lines to canonical events.
-//! Messages, reasoning, tool output, patches and command arguments are never copied.
+//! Messages, reasoning, tool output and patches are never copied, except the message of a failure.
 
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::call::{exit_code, has_failed, Call};
+use super::call::{exit_code, has_failed, printed_output, Call};
 use crate::follow::{TimedEvent, Translate};
 use crate::model::{ActivityState, EventKind, EventPayload};
 
@@ -78,6 +78,7 @@ impl Translator {
         if has_failed(&item["output"]) {
             let mut payload = finished.payload();
             payload.exit_code = code;
+            payload.error_message = printed_output(&item["output"]);
             events.push((EventKind::Error, payload));
         }
         events.extend(self.show_if_changed(shown));
@@ -107,12 +108,15 @@ impl Translator {
         shown.map(Pending::event).into_iter().collect()
     }
 
-    fn end_turn(&mut self, failed: bool) -> Vec<Event> {
+    fn end_turn(&mut self, error: &Value) -> Vec<Event> {
+        let failed = !error.is_null();
         self.turn_active = false;
         self.pending.clear();
         let mut events = Vec::new();
         if failed {
-            events.push((EventKind::Error, EventPayload::default()));
+            let message = error["message"].as_str().or(error.as_str()).map(str::to_string);
+            let payload = EventPayload { error_message: message, ..Default::default() };
+            events.push((EventKind::Error, payload));
         }
         // Sub-agents work on one task, so their desks are cleared after it.
         if self.is_subagent {
@@ -141,9 +145,9 @@ impl Translate for Translator {
                 vec![(EventKind::StateChange, state(ActivityState::Thinking))]
             }
             ("event_msg", Some("task_complete" | "turn_complete")) => {
-                self.end_turn(!payload["error"].is_null())
+                self.end_turn(&payload["error"])
             }
-            ("event_msg", Some("turn_aborted")) => self.end_turn(false),
+            ("event_msg", Some("turn_aborted")) => self.end_turn(&Value::Null),
             ("response_item", _) => self.response_item(&payload, timestamp),
             _ => Vec::new(),
         };
@@ -359,5 +363,26 @@ mod tests {
         assert!(event(&mut t, "agent_message").is_empty());
         assert!(run(&mut t, "compacted", json!({"message": "hunter2"})).is_empty());
         assert!(t.translate("not json").is_empty());
+    }
+
+    #[test]
+    fn failures_carry_the_reason() {
+        let mut t = Translator::new(false);
+        let mut reason = |kind: &str, payload: Value| {
+            let line = json!({"timestamp": T0, "type": kind, "payload": payload}).to_string();
+            t.translate(&line).into_iter().find_map(|(_, _, p)| p.error_message)
+        };
+        let call = json!({"type": "function_call", "call_id": "a", "name": "exec_command",
+            "arguments": r#"{"cmd":"ls"}"#});
+        let output = |code: i32| json!({"type": "function_call_output", "call_id": "a",
+            "output": format!("Process exited with code {code}\nOutput:\nno such file\n")});
+        assert_eq!(reason("response_item", call.clone()), None);
+        assert_eq!(reason("response_item", output(1)).as_deref(), Some("no such file\n"));
+        assert_eq!(reason("response_item", call), None);
+        assert_eq!(reason("response_item", output(0)), None);
+        for error in [json!({"message": "limit reached"}), json!("limit reached")] {
+            let ended = json!({"type": "task_complete", "error": error});
+            assert_eq!(reason("event_msg", ended).as_deref(), Some("limit reached"));
+        }
     }
 }

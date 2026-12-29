@@ -34,6 +34,7 @@ export interface TimelineGroup {
   detail?: string;
   durationMs?: number;
   exitCode?: number;
+  errorMessage?: string;
   /** Latest timestamp in this collapsed group. */
   timestamp: string;
   /** Earliest timestamp in this collapsed group. */
@@ -144,6 +145,7 @@ export function buildTimelineGroups(
       detail: entry.detail,
       durationMs: entry.durationMs,
       exitCode: entry.exitCode,
+      errorMessage: entry.errorMessage,
       timestamp: entry.timestamp,
       firstTimestamp: entry.timestamp,
       stepDeltaMs: entry.stepDeltaMs,

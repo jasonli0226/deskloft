@@ -9,6 +9,7 @@ import { InspectorTimelineTab } from "./InspectorTimelineTab";
 import {
   AGENT_KIND_LABEL,
   INSPECTOR_WIDE_WIDTH,
+  NO_ERROR_DETAILS,
   STATE_LABEL,
   clampInspectorWidth,
   defaultInspectorWidth,
@@ -17,6 +18,7 @@ import {
   formatErrorRate,
   formatRelativeTime,
 } from "./inspectorData";
+import { useCopyFeedback } from "./useCopyFeedback";
 
 type InspectorTab = "overview" | "timeline" | "subagents";
 
@@ -72,6 +74,8 @@ export function InspectorPanel({
   const [width, setWidth] = useState<number>(loadInitialWidth);
   const [dragging, setDragging] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("overview");
+  /** Session whose Errors count was clicked, so its timeline opens with that filter. */
+  const [errorsOpenedFor, setErrorsOpenedFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [dismissing, setDismissing] = useState(false);
   const [dismissError, setDismissError] = useState<string | null>(null);
@@ -80,6 +84,7 @@ export function InspectorPanel({
   const activeSessionRef = useRef(session.sessionId);
   activeSessionRef.current = session.sessionId;
 
+  const { copiedKey, copy } = useCopyFeedback();
   const isMuted = useSessionMuted(session.sessionId);
 
   const hasSubagentTab =
@@ -92,6 +97,7 @@ export function InspectorPanel({
     setNowMs(Date.now());
     setDismissing(false);
     setDismissError(null);
+    setErrorsOpenedFor(null);
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [session.sessionId]);
@@ -327,6 +333,21 @@ export function InspectorPanel({
         {banner.detail && (
           <div className="focus-banner-detail">{banner.detail}</div>
         )}
+        {banner.errorReason && (
+          <div className="focus-banner-reason">
+            <code className="detail-code detail-error">{banner.errorReason}</code>
+            <button
+              type="button"
+              className="mini-copy-btn"
+              onClick={() => copy("error", banner.errorReason!)}
+            >
+              {copiedKey === "error" ? "Copied" : "Copy"}
+            </button>
+          </div>
+        )}
+        {banner.tone === "error" && !banner.errorReason && (
+          <div className="focus-banner-detail">{NO_ERROR_DETAILS}</div>
+        )}
       </section>
 
       {/* Tabs */}
@@ -349,7 +370,10 @@ export function InspectorPanel({
           role="tab"
           aria-selected={activeTab === "timeline"}
           className={`inspector-tab${activeTab === "timeline" ? " active" : ""}`}
-          onClick={() => setTab("timeline")}
+          onClick={() => {
+            setErrorsOpenedFor(null);
+            setTab("timeline");
+          }}
         >
           Timeline
           <span className="tab-count">{session.recentActivity.length}</span>
@@ -382,6 +406,10 @@ export function InspectorPanel({
             nowMs={nowMs}
             onSelectSession={onSelectSession}
             onOpenSubagents={() => setTab("subagents")}
+            onOpenErrors={() => {
+              setErrorsOpenedFor(session.sessionId);
+              setTab("timeline");
+            }}
           />
         )}
 
@@ -390,6 +418,7 @@ export function InspectorPanel({
             key={session.sessionId}
             session={session}
             nowMs={nowMs}
+            initialFilter={errorsOpenedFor === session.sessionId ? "errors" : "all"}
           />
         )}
 
