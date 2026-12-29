@@ -3,45 +3,24 @@
 mod log;
 
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::io;
+use std::path::PathBuf;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use uuid::Uuid;
 
-use self::log::{Line, Translator};
-use crate::git;
-use crate::model::{AgentEvent, AgentKind, EventKind, EventPayload};
-use crate::redact::redact_event;
-use crate::tail::JsonlTail;
+use self::log::Translator;
+use crate::follow::{read_header, Follower, Identity, RECENT};
+use crate::model::{AgentEvent, AgentKind};
 use crate::watch::{modified_since, Source};
 
 const EVENT_LOG: &str = "events.jsonl";
-/// Sessions quiet for longer than this are not picked up.
-const RECENT: Duration = Duration::minutes(10);
-/// How far back to read a session that was already going on.
-const BACKFILL_BYTES: u64 = 256 * 1024;
-const BACKFILL_EVENTS: usize = 30;
-/// Nothing is logged while the model answers or a tool runs.
-const HEARTBEAT: Duration = Duration::seconds(15);
-const MAX_SILENCE: Duration = Duration::minutes(15);
 
 pub struct JasLogs {
     sessions_dir: PathBuf,
     host_id: String,
-    sessions: HashMap<String, Session>,
-}
-
-struct Session {
-    tail: JsonlTail,
-    translator: Translator,
-    display_name: String,
-    root: Option<PathBuf>,
-    backfilled: bool,
-    last_line_at: DateTime<Utc>,
-    last_event_at: DateTime<Utc>,
+    sessions: HashMap<String, Follower<Translator>>,
 }
 
 /// Details found only on the first line of a log.
@@ -52,8 +31,6 @@ struct Header {
     profile: Option<String>,
     kind: Option<String>,
 }
-
-type TimedEvent = (DateTime<Utc>, EventKind, EventPayload);
 
 /// `$JAS_HOME/sessions`, or `~/.jas/sessions`.
 pub fn sessions_dir() -> Option<PathBuf> {
@@ -80,7 +57,7 @@ impl JasLogs {
             if self.sessions.contains_key(&id) || !modified_since(&path, now - RECENT) {
                 continue;
             }
-            match Session::open(path, now) {
+            match self.open(&id, path, now) {
                 Ok(Some(session)) => {
                     self.sessions.insert(id, session);
                 }
@@ -90,108 +67,37 @@ impl JasLogs {
             }
         }
     }
-}
 
-impl Source for JasLogs {
-    fn poll(&mut self, now: DateTime<Utc>) -> Vec<AgentEvent> {
-        self.discover(now);
-        let mut events = Vec::new();
-        for (id, session) in &mut self.sessions {
-            for (timestamp, kind, payload) in session.poll(now) {
-                events.push(redact_event(&AgentEvent {
-                    event_id: Uuid::new_v4().to_string(),
-                    session_id: format!("jas:{id}"),
-                    host_id: self.host_id.clone(),
-                    agent_kind: AgentKind::Jas,
-                    timestamp,
-                    kind,
-                    payload,
-                }));
-            }
-        }
-        events
-    }
-}
-
-impl Session {
-    fn open(path: PathBuf, now: DateTime<Utc>) -> io::Result<Option<Self>> {
-        let Some(header) = read_header(&path)? else {
+    fn open(
+        &self,
+        id: &str,
+        path: PathBuf,
+        now: DateTime<Utc>,
+    ) -> io::Result<Option<Follower<Translator>>> {
+        let Some(header) = read_header::<Header>(&path)? else {
             return Ok(None);
         };
         let display_name = match header.profile.as_deref() {
             None | Some("" | "default") => "jas".to_string(),
             Some(profile) => format!("jas ({profile})"),
         };
-        Ok(Some(Self {
-            tail: JsonlTail::open(path, BACKFILL_BYTES)?,
-            translator: Translator::new(header.kind.as_deref() == Some("run")),
-            display_name,
+        let identity = Identity {
+            session_id: format!("jas:{id}"),
+            host_id: self.host_id.clone(),
+            agent_kind: AgentKind::Jas,
+            display_name: Some(display_name),
             root: header.root,
-            backfilled: false,
-            last_line_at: now,
-            last_event_at: now,
-        }))
-    }
-
-    fn poll(&mut self, now: DateTime<Utc>) -> Vec<TimedEvent> {
-        let lines = self.tail.read_new().unwrap_or_else(|error| {
-            tracing::debug!(%error, "cannot read jas event log");
-            Vec::new()
-        });
-        if !lines.is_empty() {
-            self.last_line_at = now;
-        }
-        let mut events: Vec<TimedEvent> = lines
-            .iter()
-            .filter_map(|line| serde_json::from_str::<Line>(line).ok())
-            .filter_map(|line| {
-                let (kind, payload) = self.translator.translate(&line)?;
-                Some((if self.backfilled { now } else { line.ts }, kind, payload))
-            })
-            .collect();
-        if !std::mem::replace(&mut self.backfilled, true) && events.len() > BACKFILL_EVENTS {
-            events.drain(..events.len() - BACKFILL_EVENTS);
-        }
-        if let Some((kind, payload)) = self.translator.check_approval(now) {
-            events.push((now, kind, payload));
-        }
-        if events.is_empty() && self.needs_heartbeat(now) {
-            // Without a state, this only refreshes the time of the last event.
-            events.push((now, EventKind::StateChange, EventPayload::default()));
-        }
-        if !events.is_empty() {
-            self.last_event_at = now;
-        }
-        events
-            .into_iter()
-            .map(|(at, kind, payload)| (at, kind, self.describe(payload)))
-            .collect()
-    }
-
-    fn needs_heartbeat(&self, now: DateTime<Utc>) -> bool {
-        self.translator.turn_active()
-            && now - self.last_line_at < MAX_SILENCE
-            && now - self.last_event_at >= HEARTBEAT
-    }
-
-    fn describe(&self, payload: EventPayload) -> EventPayload {
-        EventPayload {
-            display_name: Some(self.display_name.clone()),
-            workspace_path: self.root.as_ref().map(|root| root.display().to_string()),
-            git_branch: self.root.as_deref().and_then(git::branch),
-            ..payload
-        }
+        };
+        let translator = Translator::new(header.kind.as_deref() == Some("run"));
+        Follower::open(path, translator, identity, now).map(Some)
     }
 }
 
-/// Returns `None` while the first line is incomplete.
-fn read_header(path: &Path) -> io::Result<Option<Header>> {
-    let mut line = String::new();
-    BufReader::new(File::open(path)?).read_line(&mut line)?;
-    if !line.ends_with('\n') {
-        return Ok(None);
+impl Source for JasLogs {
+    fn poll(&mut self, now: DateTime<Utc>) -> Vec<AgentEvent> {
+        self.discover(now);
+        self.sessions.values_mut().flat_map(|session| session.poll(now)).collect()
     }
-    Ok(Some(serde_json::from_str(&line).unwrap_or_default()))
 }
 
 #[cfg(test)]

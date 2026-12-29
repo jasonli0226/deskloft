@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::claude::url_host;
 use crate::command_summary::summarize_command;
+use crate::follow::{TimedEvent, Translate};
 use crate::model::{ActivityState, EventKind, EventPayload};
 
 /// jas logs a requested tool at once, and its start right after unless it has to ask first.
@@ -54,7 +55,7 @@ impl Translator {
         Self { headless, ..Default::default() }
     }
 
-    pub fn translate(&mut self, line: &Line) -> Option<(EventKind, EventPayload)> {
+    fn translate_line(&mut self, line: &Line) -> Option<(EventKind, EventPayload)> {
         self.track(line);
         let tool_payload = || EventPayload {
             tool_name: line.tool.clone(),
@@ -115,7 +116,7 @@ impl Translator {
     }
 
     /// Reports a tool that was requested but did not start, once per wait.
-    pub fn check_approval(&mut self, now: DateTime<Utc>) -> Option<(EventKind, EventPayload)> {
+    fn check_approval(&mut self, now: DateTime<Utc>) -> Option<(EventKind, EventPayload)> {
         let blocked = !self.headless
             && !self.waiting_reported
             && self.running.is_empty()
@@ -129,9 +130,23 @@ impl Translator {
         };
         Some((EventKind::ApprovalRequested, payload))
     }
+}
 
-    pub fn turn_active(&self) -> bool {
+impl Translate for Translator {
+    fn translate(&mut self, line: &str) -> Vec<TimedEvent> {
+        let Ok(line) = serde_json::from_str::<Line>(line) else {
+            return Vec::new();
+        };
+        let event = self.translate_line(&line);
+        event.into_iter().map(|(kind, payload)| (line.ts, kind, payload)).collect()
+    }
+
+    fn turn_active(&self) -> bool {
         self.turn_active
+    }
+
+    fn check_silence(&mut self, now: DateTime<Utc>) -> Option<(EventKind, EventPayload)> {
+        self.check_approval(now)
     }
 }
 
@@ -196,7 +211,7 @@ mod tests {
     #[test]
     fn maps_turns_and_tools() {
         let mut t = Translator::default();
-        let mut run = |kind, extra| row(t.translate(&line(kind, extra)));
+        let mut run = |kind, extra| row(t.translate_line(&line(kind, extra)));
         assert_eq!(
             run("session_started", json!({})),
             Some((EventKind::SessionStart, Some(ActivityState::Idle), None, None))
@@ -220,9 +235,9 @@ mod tests {
     fn tracks_whether_a_turn_is_active() {
         let mut t = Translator::default();
         assert!(!t.turn_active());
-        t.translate(&line("turn_started", json!({})));
+        t.translate_line(&line("turn_started", json!({})));
         assert!(t.turn_active());
-        t.translate(&line("turn_ended", json!({"exit_code": 0})));
+        t.translate_line(&line("turn_ended", json!({"exit_code": 0})));
         assert!(!t.turn_active());
     }
 
@@ -230,7 +245,7 @@ mod tests {
     fn requested_tool_that_does_not_start_is_waiting_for_approval() {
         let mut t = Translator::default();
         let args = json!({"command": "git push hunter2"});
-        t.translate(&request(&[("a", "shell", args), ("b", "edit", json!({"path": "x.go"}))]));
+        t.translate_line(&request(&[("a", "shell", args), ("b", "edit", json!({"path": "x.go"}))]));
         assert_eq!(row(t.check_approval(after(0))), None);
         assert_eq!(
             row(t.check_approval(after(1))),
@@ -240,23 +255,23 @@ mod tests {
 
         // While the first tool runs, the second is queued rather than waiting.
         assert_eq!(
-            row(t.translate(&line("approval", json!({"call_id": "a"})))),
+            row(t.translate_line(&line("approval", json!({"call_id": "a"})))),
             state(ActivityState::Thinking)
         );
-        t.translate(&line("tool_started", json!({"call_id": "a", "tool": "shell"})));
+        t.translate_line(&line("tool_started", json!({"call_id": "a", "tool": "shell"})));
         assert_eq!(row(t.check_approval(after(9))), None);
-        t.translate(&line("tool_result", json!({"call_id": "a", "status": "ok"})));
+        t.translate_line(&line("tool_result", json!({"call_id": "a", "status": "ok"})));
         assert_eq!(row(t.check_approval(after(9))).unwrap().2.as_deref(), Some("edit"));
 
         // A denied call gets a result without ever starting.
-        t.translate(&line("tool_result", json!({"call_id": "b", "status": "denied"})));
+        t.translate_line(&line("tool_result", json!({"call_id": "b", "status": "denied"})));
         assert_eq!(row(t.check_approval(after(9))), None);
     }
 
     #[test]
     fn headless_runs_never_wait() {
         let mut t = Translator::new(true);
-        t.translate(&request(&[("a", "shell", json!({}))]));
+        t.translate_line(&request(&[("a", "shell", json!({}))]));
         assert_eq!(row(t.check_approval(after(9))), None);
     }
 
@@ -271,7 +286,7 @@ mod tests {
             ("research", json!({"prompt": "hunter2"}), None),
         ] {
             let started = line("tool_started", json!({"tool": tool, "args": args}));
-            let event = row(Translator::default().translate(&started)).unwrap();
+            let event = row(Translator::default().translate_line(&started)).unwrap();
             assert_eq!(event.3.as_deref(), target, "{tool}");
         }
     }

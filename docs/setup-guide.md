@@ -104,7 +104,7 @@ Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the rem
 | `--lan` | `false` | Bind `0.0.0.0` instead of `127.0.0.1` (requires `--token` / `DESKLOFT_TOKEN`) |
 | `--token <SECRET>` | none | Bearer token required for `/api/v1/state`, `/api/v1/events`, and `/ws` (or set `DESKLOFT_TOKEN`) |
 | `--demo` | `false` | Spawn 4 simulated agents and disable local transcript watchers |
-| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity and `jas`) |
+| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity, `jas`, and Pi) |
 | `--static-dir <DIR>` | `./web/dist` if present | Directory of built frontend files to serve |
 
 ---
@@ -119,7 +119,7 @@ Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the rem
 | **Google Antigravity** | Supported | Automatic (zero setup) |
 | **`jas` (`jas-agent`)** | Supported | Automatic (zero setup) |
 | **Custom / Any Agent (Webhook)** | Supported | `POST /api/v1/events` |
-| **Pi Agent (`pi`)** | In progress ([#6](https://github.com/jasonli0226/deskloft/issues/6)) | Upcoming extension + session tailer |
+| **Pi Agent (`pi`)** | Supported | Automatic (zero setup) |
 | **Codex CLI** | Planned ([#5](https://github.com/jasonli0226/deskloft/issues/5)) | Upcoming rollout JSONL tailer + notify hook |
 
 ---
@@ -173,7 +173,14 @@ No setup is required. `deskloft hub` automatically watches `~/.jas/sessions` (or
 
 - Sessions appear with their own `jas` accent color and profile name.
 - Chats waiting for approval are inferred within ~2 seconds when a requested tool does not start immediately.
-- Pass `--no-watch` to `deskloft hub` to disable this watcher along with Antigravity.
+- Pass `--no-watch` to `deskloft hub` to disable this watcher along with the other automatic ones.
+
+### Pi Agent (`pi`)
+
+No setup is required. `deskloft hub` automatically watches `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions` when set) read-only.
+
+- Pi does not log when it exits, so its desk goes offline 10 minutes after the last activity.
+- Sessions stored elsewhere (`--session-dir`, `sessionDir`, or `PI_CODING_AGENT_SESSION_DIR`) are not picked up.
 
 ---
 
@@ -250,7 +257,7 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 | :--- | :--- |
 | **`http://127.0.0.1:4517` returns `404`** | The frontend bundle has not been built or `deskloft hub` was started outside the repo. Run `cd web && pnpm build`, then start `deskloft hub --static-dir /path/to/deskloft/web/dist`. |
 | **Claude Code is running, but no desk appears** | 1. Verify hooks are installed: `deskloft install-hooks` should print `Already up to date.`<br>2. Check hub health: `curl http://127.0.0.1:4517/api/v1/health`.<br>3. Test hook delivery with verbose stderr: `echo '{"session_id":"test","hook_event_name":"SessionStart"}' \| deskloft hook --verbose`.<br>4. If using a custom port or `DESKLOFT_TOKEN`, ensure both the hub and hooks match. |
-| **Antigravity or `jas` session does not appear** | Make sure `deskloft hub` was started *without* `--demo` and *without* `--no-watch`, and that the conversation had activity within the last 10 minutes. |
+| **Antigravity, `jas`, or Pi session does not appear** | Make sure `deskloft hub` was started *without* `--demo` and *without* `--no-watch`, and that the conversation had activity within the last 10 minutes. |
 | **`Address already in use` on port `4517`** | Another `deskloft hub` instance is already running. Stop the existing process or choose another port with `deskloft hub --port 4518` (and update Claude hooks via `deskloft install-hooks --port 4518 --write`). |
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |

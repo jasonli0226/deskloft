@@ -14,6 +14,8 @@
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
 - `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
 - `src/jas/` — jas adapter: read-only event log watcher; infers approval prompts from requested tools that do not start.
+- `src/pi/` — Pi adapter: read-only session log watcher.
+- `src/follow.rs` — Follows one session log: backfill, heartbeats and session details. Shared by the jas and Pi adapters.
 - `src/watch.rs` — Polling loop shared by transcript adapters.
 - `src/tail.rs` — Incremental JSONL reader shared by transcript adapters.
 - `src/git.rs` — Repository root and branch lookup without spawning `git`.

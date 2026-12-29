@@ -94,7 +94,7 @@ Claude Code sub-agents are separate sessions (`<session>:<agent>`) linked by `pa
 | **Claude Code** | Hooks via `deskloft hook` (lifecycle, tool, `PermissionRequest`, sub-agent events) + incremental `~/.claude/projects/*/*.jsonl` tail | Native (`SubagentStart` + `parentUuid`) | `deskloft run claude` (PTY), `tmux send-keys`, or `claude -p --resume <id>` |
 | **Codex CLI** | Incremental `~/.codex/sessions/**/rollout-*.jsonl` tail + `notify` hook + process check | Rollout event metadata | `deskloft run codex` (PTY), `tmux send-keys`, or `codex exec` |
 | **Google Antigravity** | Incremental `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` tail + read-only `conversation_summaries.db`. Hooks are avoided: a `PreToolUse` hook that states no decision allows the tool | `parent_conversation_id` in the summary database | Antigravity local conversations HTTP API / `agy` CLI |
-| **Pi Agent (`pi`)** | Pi TypeScript extension hooks (`agent_start`, `tool_execution_start/end`, `agent_end`) + `~/.pi/agent/sessions/*/*.jsonl` tail | Sub-process / extension correlation | `deskloft run pi` (PTY), `tmux`, or Pi RPC/extension socket |
+| **Pi Agent (`pi`)** | Incremental `~/.pi/agent/sessions/*/*.jsonl` tail (no extension needed: the logs cover tool starts, results, errors, and turn ends) | Sub-process / extension correlation | `deskloft run pi` (PTY), `tmux`, or Pi RPC/extension socket |
 | **Generic / Custom** (`jas-agent`, OpenCode, etc.) | `POST /api/v1/events` webhook or configured JSONL glob + process watcher | Optional `parentSessionId` | `deskloft run <cmd>` (PTY) or `tmux` target |
 
 ---

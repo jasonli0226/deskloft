@@ -2,12 +2,14 @@ mod antigravity;
 mod claude;
 mod command_summary;
 mod demo;
+mod follow;
 mod git;
 mod hook;
 mod install;
 mod jas;
 mod model;
 mod origin;
+mod pi;
 mod process;
 mod redact;
 mod server;
@@ -57,7 +59,7 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         demo: bool,
 
-        /// Do not read local agent transcripts (Antigravity, jas)
+        /// Do not read local agent transcripts (Antigravity, jas, Pi)
         #[arg(long, default_value_t = false)]
         no_watch: bool,
 
@@ -148,6 +150,10 @@ async fn main() {
             if !demo && !no_watch {
                 if let Some(sessions) = jas::sessions_dir() {
                     let logs = jas::JasLogs::new(sessions, hook::host_name());
+                    tokio::spawn(watch::watch(store.clone(), logs));
+                }
+                if let Some(sessions) = pi::sessions_dir() {
+                    let logs = pi::PiLogs::new(sessions, hook::host_name());
                     tokio::spawn(watch::watch(store.clone(), logs));
                 }
                 for root in antigravity::data_dirs() {
