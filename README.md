@@ -19,9 +19,9 @@
 Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **`jas`**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
 
 <p align="center">
-  <img src="docs/assets/deskloft-demo.gif" alt="DeskLoft 3D Loft live demo showing Day overview, Agent Inspector panel with Timeline, and Evening lighting" width="100%" />
+  <img src="docs/assets/deskloft-demo.gif" alt="DeskLoft 3D Loft live demo showing urgency-sorted Wall Screen, idle lounge animations, Agent Inspector with expandable Timeline, and Evening lighting" width="100%" />
   <br />
-  <em>Live demo (<code>deskloft hub --demo</code>): Day overview &rarr; smooth camera focus + resizable Agent Inspector (Overview &amp; filterable Timeline) &rarr; Evening loft glow.</em>
+  <em>Live demo (<code>scripts/start.sh --demo</code>): Day loft &amp; urgency Wall Screen &rarr; focused desk + enriched Agent Inspector (Overview &amp; expandable Timeline) &rarr; Evening loft glow.</em>
 </p>
 
 ## Highlights
@@ -106,6 +106,12 @@ DeskLoft can start your agents too, so you do not need a window for each of them
 ```bash
 deskloft hub --control
 ```
+
+<p align="center">
+  <img src="docs/assets/deskloft-control.gif" alt="Launching an agent from the DeskLoft New agent dialog and interacting with its live tmux terminal in the Inspector Control tab" width="100%" />
+  <br />
+  <em>Local command plane (<code>deskloft hub --control</code>): click <strong>New agent</strong>, pick an agent and folder, and interact directly in the Inspector's live xterm.js <strong>Control</strong> tab.</em>
+</p>
 
 The hub prints a control token. Open `http://127.0.0.1:4517`, click **New agent**, enter the token, and choose an agent and a folder. Its terminal then opens in the loft. Agents keep running when the hub restarts.
 

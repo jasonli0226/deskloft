@@ -25,18 +25,19 @@ One Rust binary powers both the central **Hub** (hosting the 3D web app and aggr
 
 ![DeskLoft System Architecture](assets/architecture.svg)
 
-### Multi-Host Topology (Hub + Remote Node)
+### Multi-Host Topology (Hub + Local Control + Remote Node)
 
 ```mermaid
 flowchart LR
     subgraph HostA["Host A (Ubuntu / macOS) — Hub + Local Node"]
         A1["Claude Code / Codex / Antigravity / jas / Pi"]
         AD1["Local Adapters + Redactor"]
-        CMD1["PTY / tmux / RPC Executor (Phase 3)"]
-        HUB["DeskLoft Hub (Axum + State Reducer)"]
-        UI["3D Web UI (React + Three.js)"]
+        CMD1["Private tmux Server (--control, loopback only)"]
+        HUB["DeskLoft Hub (Axum + State & Desk Reducer)"]
+        UI["3D Web UI (React + Three.js + xterm.js)"]
         A1 --> AD1 --> HUB
-        HUB -.-> CMD1 -.-> A1
+        HUB <--> CMD1
+        CMD1 <--> A1
         HUB --- UI
     end
 
@@ -48,9 +49,9 @@ flowchart LR
         CMD2 -.-> B1
     end
 
-    subgraph Browser["Any Browser on LAN / Tailscale"]
+    subgraph Browser["Browser (Localhost or LAN / Tailscale)"]
         R3F["React + Three.js (R3F) 3D Loft"]
-        HUD["Inspector Drawer + Approval Alerts"]
+        HUD["Inspector Drawer + Alerts (+ Control Tab on 127.0.0.1)"]
     end
 
     AD2 -- "Authenticated HTTP/WS (Events)" --> HUB
@@ -61,7 +62,7 @@ flowchart LR
 
 ### Event Ingestion & Privacy Pipeline
 
-Every hook payload, tailed log line, and webhook call passes through command summarization, secret/path redaction, and request validation before entering hub state or reaching connected browsers:
+Every hook payload, tailed log line, and webhook call passes through command summarization, secret/path redaction, and request validation before entering hub state or reaching connected browsers. When `--control` is enabled on loopback, live terminal bytes travel on a separate unredacted WebSocket (`/ws/terminals/{id}`) gated by its own control token and never enter logs or `/ws`:
 
 ```mermaid
 sequenceDiagram
@@ -69,19 +70,19 @@ sequenceDiagram
     participant Agent as Coding Agent / Log File
     participant Adapter as Adapter + Command Summary
     participant Redact as Redactor (src/redact.rs)
-    participant Guard as Origin & Auth Guard
-    participant Store as LabStore Reducer (src/state.rs)
+    participant Guard as Origin, Auth & Framing Guard
+    participant Store as LabStore + Desk Reducer
     participant Client as 3D Loft Web Client (/ws)
 
     Agent->>Adapter: Tool call / hook JSON / JSONL line
     Adapter->>Adapter: Strip args, prompts, file contents (keep tool + target + cmd verb)
     Adapter->>Redact: Canonical AgentEvent
     Redact->>Redact: Scrub ~ paths, API keys, Bearer tokens, PEM headers, .env values
-    Redact->>Guard: Sanitized event (≤ 256 KiB)
-    Guard->>Store: Verify Host/Origin & Bearer token (dedup eventId, cap 500 sessions)
-    Store->>Store: Apply 800ms dwell / urgent bypass & update session ring buffer
+    Redact->>Guard: Sanitized event (≤ 256 KiB; detail & errorMessage stripped if --lan)
+    Guard->>Store: Verify Host/Origin, Bearer token & frame-ancestors 'none' (dedup, 500 cap + 32 ctl)
+    Store->>Store: Apply 800ms dwell / urgent bypass, match launched desk, keep 150-entry log
     Store-->>Client: Broadcast WS frame (session_upsert / session_removed)
-    Client->>Client: Update Zustand store, 3D avatar animation, Inspector & Alerts
+    Client->>Client: Update Zustand store, 3D avatar/lounge/Wall Screen, Inspector & Alerts
 ```
 
 ### Technology Stack
@@ -215,8 +216,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
    - Procedural 3D chibi office loft (`web/`) with Day/Evening/Auto lighting, lounge walk-over for idle agents, sub-agent hot-desk pods, smooth camera rig, HUD shortcuts, offline desk toggle, and approval chime/browser notifications.
    - First real adapters: **Claude Code** (`deskloft hook`, `deskloft install-hooks`, native sub-agent child sessions) and **Google Antigravity** (`transcript.jsonl` tailer + `conversation_summaries.db` sub-agent correlation).
 2. **Phase 2 — Inspector, Multi-Agent & Multi-PC LAN (In Progress):**
-   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, per-session alert mute, and idle **Lounge Activity** pin/Auto picker); expressive 3D idle lounge animations (napping with snoring bubble & `Zzz`s, phone, coffee, headphones/music notes, stretching); hardened hub API/origin/token handling and secure per-port hook token storage; one-command source setup (`scripts/start.sh`).
-   - **Remaining:** Hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost); configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
+   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner with failure `errorMessage`, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, manual **Dismiss**, per-session alert mute, and idle **Lounge Activity** pin/Auto picker); **hub telemetry enrichment** (redacted `description`, loopback-only `detail` & `errorMessage`, `durationMs`, `exitCode`, `150`-entry history, `DELETE /api/v1/sessions/{id}`); dynamic growing loft (up to 16 desks + top-bar overflow menu), urgency-sorted back-wall status screen, and expressive 3D idle lounge animations; hardened hub API/origin/token/framing handling, secure per-port hook token storage, and one-command source setup (`scripts/start.sh`).
+   - **Remaining:** Optional `model`, context window utilization, and cost telemetry; configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
 3. **Phase 3 — Bi-Directional Command Plane & Packaging (In Progress):**
    - **Shipped, for `tmux`:** `deskloft hub --control` with its own token, the **New agent** dialog that launches agents from the loft, and a browser terminal in the Inspector Control tab ([design](superpowers/specs/2026-12-30-command-plane-design.md)).
    - **Remaining:** `deskloft run <agent>` and a PTY backend without tmux.
