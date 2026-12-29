@@ -9,7 +9,7 @@ When an agent is running on your Ubuntu or macOS machine (or another PC on your 
 ### Goals
 - **At-a-glance situational awareness** across heterogeneous coding agents and multiple Ubuntu/macOS hosts on the same LAN or Tailscale network.
 - **Passive observation + opt-in control:** watches unmanaged CLI sessions read-only via hooks/transcripts, and enables bi-directional input for `deskloft`-launched (PTY), `tmux`, or RPC-capable sessions.
-- **High-signal interruptions:** diegetic 3D beacons and optional audio/browser alerts when an agent hits `waiting_approval` or `error`.
+- **High-signal interruptions:** diegetic 3D beacons and optional audio/browser alerts when an agent hits `waiting_approval`. `error` stays visual only, because routine tool failures such as a failing test also report it.
 - **Single-binary deployment:** one Rust binary (`deskloft`) serves/embeds the 3D web UI and runs in either `hub` or `node` mode with minimal RAM/CPU overhead.
 
 ### Non-Goals (MVP)

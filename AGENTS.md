@@ -19,6 +19,7 @@
 - `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).
 - `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`) and `/ws` broadcaster with localhost/token/Origin checks.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
+- `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `docs/design-spec.md` — System design spec and roadmap.
 
 ## Engineering Rules
@@ -27,4 +28,4 @@
 - Prefer TDD (failing test first) for reducers, redactors, adapters, and protocol parsers.
 - Never emit raw file contents, full prompts, or unredacted secrets over HTTP/WebSockets or in logs.
 - Keep `127.0.0.1` as the default bind address; require explicit `--lan` + bearer token before accepting non-loopback traffic.
-- Verify Rust changes with `cargo test` and frontend changes with `cd web && pnpm build`.
+- Verify Rust changes with `cargo test` and frontend changes with `cd web && pnpm test && pnpm build`.

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
+import { AlertToggle } from "./alerts/AlertToggle";
 import { connectLabSocket, useLabStore } from "./store";
 import { LoftScene } from "./scene/LoftScene";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
@@ -108,6 +109,7 @@ export function App() {
               </button>
             ))}
           </div>
+          <AlertToggle />
         </div>
 
         {urgentSessions.length > 0 && (

@@ -40,11 +40,15 @@ Desks appear when a session starts or sends its next event. Undo with `deskloft 
 
 Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent.
 
+## Approval Alerts
+
+Click **Alerts off** in the top bar to turn alerts on. When an agent waits for approval for more than 1.5 seconds, DeskLoft plays a chime and, if its tab is not focused, shows a browser notification. Clicking the notification selects that desk. The tab must stay open. Notifications need `localhost` or HTTPS; over plain HTTP on a LAN only the chime works.
+
 ## Running Tests
 
 ```bash
 cargo test
-cd web && pnpm build
+cd web && pnpm test && pnpm build
 ```
 
 ## Security Defaults
