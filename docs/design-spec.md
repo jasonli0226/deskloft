@@ -23,36 +23,65 @@ When an agent is running on your Ubuntu or macOS machine (or another PC on your 
 
 One Rust binary powers both the central **Hub** (hosting the 3D web app and aggregating state) and remote **Nodes** (running on other Ubuntu/macOS machines on your LAN). On a single PC, `deskloft hub` runs both the local collector and the web server in one process.
 
+![DeskLoft System Architecture](assets/architecture.svg)
+
+### Multi-Host Topology (Hub + Remote Node)
+
 ```mermaid
 flowchart LR
     subgraph HostA["Host A (Ubuntu / macOS) — Hub + Local Node"]
-        A1["Claude Code / Codex / Antigravity / Pi"]
+        A1["Claude Code / Codex / Antigravity / jas / Pi"]
         AD1["Local Adapters + Redactor"]
-        CMD1["PTY / tmux / RPC Executor"]
+        CMD1["PTY / tmux / RPC Executor (Phase 3)"]
         HUB["DeskLoft Hub (Axum + State Reducer)"]
         UI["3D Web UI (React + Three.js)"]
         A1 --> AD1 --> HUB
-        HUB --> CMD1 --> A1
+        HUB -.-> CMD1 -.-> A1
         HUB --- UI
     end
 
-    subgraph HostB["Host B (Remote Ubuntu / macOS) — Node"]
+    subgraph HostB["Host B (Remote Ubuntu / macOS) — Node (Phase 2)"]
         B1["Local Coding Agents"]
         AD2["Node Adapters + Redactor"]
-        CMD2["PTY / tmux / RPC Executor"]
+        CMD2["PTY / tmux / RPC Executor (Phase 3)"]
         B1 --> AD2
-        CMD2 --> B1
+        CMD2 -.-> B1
     end
 
-    subgraph Browser["Any Browser on LAN (Ubuntu / macOS)"]
+    subgraph Browser["Any Browser on LAN / Tailscale"]
         R3F["React + Three.js (R3F) 3D Loft"]
-        HUD["Inspector Drawer + Command Box"]
+        HUD["Inspector Drawer + Approval Alerts"]
     end
 
-    AD2 -- "Authenticated WS (Events)" --> HUB
-    HUB -- "Authenticated WS (Commands)" --> CMD2
+    AD2 -- "Authenticated HTTP/WS (Events)" --> HUB
+    HUB -. "Authenticated WS (Commands)" .-> CMD2
     HUB <--> R3F
     HUB <--> HUD
+```
+
+### Event Ingestion & Privacy Pipeline
+
+Every hook payload, tailed log line, and webhook call passes through command summarization, secret/path redaction, and request validation before entering hub state or reaching connected browsers:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Agent as Coding Agent / Log File
+    participant Adapter as Adapter + Command Summary
+    participant Redact as Redactor (src/redact.rs)
+    participant Guard as Origin & Auth Guard
+    participant Store as LabStore Reducer (src/state.rs)
+    participant Client as 3D Loft Web Client (/ws)
+
+    Agent->>Adapter: Tool call / hook JSON / JSONL line
+    Adapter->>Adapter: Strip args, prompts, file contents (keep tool + target + cmd verb)
+    Adapter->>Redact: Canonical AgentEvent
+    Redact->>Redact: Scrub ~ paths, API keys, Bearer tokens, PEM headers, .env values
+    Redact->>Guard: Sanitized event (≤ 256 KiB)
+    Guard->>Store: Verify Host/Origin & Bearer token (dedup eventId, cap 500 sessions)
+    Store->>Store: Apply 800ms dwell / urgent bypass & update session ring buffer
+    Store-->>Client: Broadcast WS frame (session_upsert / session_removed)
+    Client->>Client: Update Zustand store, 3D avatar animation, Inspector & Alerts
 ```
 
 ### Technology Stack
@@ -68,6 +97,34 @@ flowchart LR
 ## 3. Canonical Data Model & State Machine
 
 All adapters emit normalized events into one canonical schema so the 3D client remains completely agent-agnostic.
+
+![DeskLoft Canonical Activity State Machine](assets/state-machine.svg)
+
+```mermaid
+stateDiagram-v2
+    [*] --> offline
+    offline --> idle : session_start
+    idle --> Active : tool_start / activity
+    Active --> idle : 30s quiet (15m w/ running tool or live PID)
+    idle --> offline : 10m decay / PID exit / session_end
+    Active --> offline : PID exit / session_end
+
+    state Active {
+        [*] --> thinking
+        thinking --> reading : Read / grep / glob
+        reading --> coding : Write / edit / patch
+        coding --> terminal : Shell / build / test
+        terminal --> browsing : Web / browser tool
+        browsing --> thinking : Next reasoning turn
+    }
+
+    Active --> waiting_approval : approval_requested (immediate bypass)
+    Active --> error : tool error (immediate bypass)
+    waiting_approval --> Active : approved / next tool
+    error --> Active : retry / next tool
+    waiting_approval --> offline : PID exit / session_end
+    error --> offline : PID exit / session_end
+```
 
 ### Activity States
 - `offline` — No running session
@@ -157,8 +214,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
    - Procedural 3D chibi office loft (`web/`) with Day/Evening/Auto lighting, lounge walk-over for idle agents, sub-agent hot-desk pods, smooth camera rig, HUD shortcuts, offline desk toggle, and approval chime/browser notifications.
    - First real adapters: **Claude Code** (`deskloft hook`, `deskloft install-hooks`, native sub-agent child sessions) and **Google Antigravity** (`transcript.jsonl` tailer + `conversation_summaries.db` sub-agent correlation).
 2. **Phase 2 — Inspector, Multi-Agent & Multi-PC LAN (In Progress):**
-   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1 foundation** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, and `[`/`]` agent stepping); hardened hub API/origin/token handling.
-   - **Remaining:** Inspector V1 timeline filters, quick copy/export/mute actions, and click-for-details; hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost); configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
+   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, and per-session alert mute); hardened hub API/origin/token handling and secure per-port hook token storage.
+   - **Remaining:** Hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost); configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
 3. **Phase 3 — Bi-Directional Command Plane & Packaging:**
    - `deskloft run <agent>` PTY wrapper + `tmux` bridge + Inspector Control tab (Approve/Deny, prompt input, interrupt).
    - Repo-grouped office islands, single-binary embedded `web/dist` (`rust-embed`), and GitHub Actions release binaries for Ubuntu and macOS.

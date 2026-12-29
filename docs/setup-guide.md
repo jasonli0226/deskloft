@@ -100,6 +100,18 @@ Do not put the token in the address. Links with `?token=` still work: the page t
 
 **Behind an HTTPS proxy:** The proxy must keep the original `Host` header and send `X-Forwarded-Proto: https`. Otherwise the hub answers `403` and the page stays on "Reconnecting…".
 
+```mermaid
+flowchart LR
+    subgraph Local["Default Mode (Loopback Only)"]
+        LB["Local Browser"] -- "http://127.0.0.1:4517\n(No token needed)" --> LH["deskloft hub\n127.0.0.1:4517"]
+    end
+
+    subgraph Remote["LAN / Tailscale Mode (--lan --token)"]
+        RB["Remote Browser"] -- "HTTPS (Tailscale Serve / TLS Proxy)\nToken via sessionStorage + WS subprotocol" --> PX["Reverse Proxy\nPreserves Host +\nX-Forwarded-Proto: https"]
+        PX --> RH["deskloft hub --lan\n0.0.0.0:4517\nValidates Origin + Bearer"]
+    end
+```
+
 ### Hub CLI Flags
 
 | Flag | Default | Purpose |
@@ -114,6 +126,19 @@ Do not put the token in the address. Links with `?token=` still work: the page t
 ---
 
 ## 4. Setting Up Agents
+
+### How Agents Connect
+
+```mermaid
+flowchart LR
+    CC["Claude Code"] -- "deskloft hook\n(one-time install-hooks)" --> HUB["deskloft hub\n(:4517)"]
+    CX["Codex CLI\n~/.codex/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
+    AG["Google Antigravity\n~/.gemini/"] -. "read-only tail\n(zero setup)" .-> HUB
+    JS["jas\n~/.jas/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
+    PI["Pi Agent\n~/.pi/agent/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
+    CU["Custom / Scripts"] -- "POST /api/v1/events\n(JSON webhook)" --> HUB
+    HUB -- "WebSocket /ws\n(deskloft.v1)" --> UI["3D Loft Web UI\n& Agent Inspector"]
+```
 
 ### Agent Support Overview
 
@@ -236,6 +261,8 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 ---
 
 ## 5. Using the 3D Loft UI
+
+![DeskLoft 3D Loft UI and Agent Inspector Demo](assets/deskloft-demo.gif)
 
 ### Camera & Selection
 - **Left-drag:** Orbit camera around the loft
