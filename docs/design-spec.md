@@ -172,10 +172,10 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
 
 ### Information Architecture
 - **Header:** Agent kind badge (`Claude Code`, `Codex CLI`, `Antigravity`, `Pi Agent`, `Custom`), display name, live status pill, session uptime (`startedAt`), live-ticking last activity (`lastEventAt`), prev/next arrows, expand, and close.
-- **Live Focus Banner:** Prominent callout showing `activeTool` + full wrapped `activeTarget`. Highlights in amber on `waiting_approval` and red on `error` so the user immediately sees why attention is required.
+- **Live Focus Banner:** Prominent callout showing `activeTool` + full wrapped `activeTarget`. Highlights in amber on `waiting_approval` and red on `error` so the user immediately sees why attention is required. In `error` it also shows the redacted error message.
 - **Environment & Runtime:** Full wrapped `workspacePath`, `gitBranch`, `hostId`, `pid`, copyable short `sessionId`, and `controlMode`.
 - **Activity Summary:** Tool calls, error count and error rate, active sub-agents, a proportional state-breakdown bar (`Reading / Coding / Terminal / Browsing / Thinking`), and a deduplicated **Recent Files & Commands** list derived from redacted activity events. Clicking any target row expands all recent calls touching that target with tool, status, description, and timestamp.
-- **Improved Timeline:** Filter pills (`All`, `Coding`, `Terminal`, `Reading`, `Errors`, `Approvals`), elapsed duration between steps, collapsible consecutive duplicate states, and clickable rows that expand full item details (agent description, wrapped redacted command/target detail with Copy, exact timestamp, duration, and exit code).
+- **Improved Timeline:** Filter pills (`All`, `Coding`, `Terminal`, `Reading`, `Errors`, `Approvals`), elapsed duration between steps, collapsible consecutive duplicate states, and clickable rows that expand full item details (error message with Copy, agent description, wrapped redacted command/target detail with Copy, exact timestamp, duration, and exit code).
 
 ### Actions & Controls
 - **Immediate (Web-only):**
@@ -185,9 +185,10 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - Export recent activity log (copy Markdown summary or download JSON).
 - **Hub-Enriched (Phase 2):**
   - Rich safe activity metadata: redacted agent-authored `description` (`Bash`/`Agent` description, `run_command` `toolSummary`, `invoke_subagent` role, `Read` line range), loopback-only redacted command `detail` (automatically stripped by the hub when `--lan` is enabled), per-tool `durationMs`, `exitCode`, and improved multi-segment command summarization (handling `git -C <dir>` flags and chained `&&` segments).
+  - Failure reasons: a redacted `errorMessage` (at most 400 characters, keeping the start and the end) on `error` events from the Claude Code, Antigravity, Codex, `jas`, and Pi adapters. It can quote command output, so it is loopback-only like `detail`.
   - Deeper activity ring buffer (`150` entries, up from `30`).
   - Manual desk dismissal via `DELETE /api/v1/sessions/:id` so stuck or finished desks can be cleared immediately.
-  - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `lastError` / `approvalDetail`.
+  - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `approvalDetail`.
 - **Bi-Directional Control (Phase 3, managed sessions only):**
   - Inline **Approve / Deny** actions inside the `waiting_approval` banner.
   - Prompt input bar and **Interrupt (`Ctrl+C`)** for `pty`, `tmux`, and `rpc` sessions (read-only desks omit the disabled input box).
@@ -202,7 +203,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
 - **Token handling in the browser:** The web client keeps the token in session storage and sends it as a WebSocket subprotocol (`deskloft.token.<hex>`), next to `deskloft.v1`, which the hub selects. The hub does not accept tokens in URLs.
 - **Token handling in hooks:** `install-hooks --token` stores the token per port in `~/.config/deskloft/` with mode `0600`. `deskloft hook` reads it unless `DESKLOFT_TOKEN` is set. The token is never written to Claude Code's settings.
 - **Bounded ingestion:** Event bodies are limited to 256 KiB, live sessions to 500, and redelivered event IDs are ignored. `/api/v1/health` reports the session count only to authorized callers.
-- **Strict Redaction Pipeline:** Runs inside each Node before events leave the host. Strips home directories, API keys, bearer tokens, private key headers, and `.env` assignments. Never emits raw file contents or full prompt bodies by default.
+- **Strict Redaction Pipeline:** Runs inside each Node before events leave the host. Strips home directories, API keys, bearer tokens, private key headers, and `.env` assignments. Never emits raw file contents or full prompt bodies by default. Error messages are the one place where command output can appear; they are redacted, cut to 400 characters, and dropped with `--lan`.
 - **Resource Budgets:** Rust daemon `< 1%` CPU and `< 15 MB` RSS; 3D client targets 60 FPS active and pauses when hidden.
 
 ---

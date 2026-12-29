@@ -31,6 +31,7 @@ export interface InspectorOverviewTabProps {
   nowMs: number;
   onSelectSession: (sessionId: string) => void;
   onOpenSubagents: () => void;
+  onOpenErrors: () => void;
 }
 
 export function InspectorOverviewTab({
@@ -41,6 +42,7 @@ export function InspectorOverviewTab({
   nowMs,
   onSelectSession,
   onOpenSubagents,
+  onOpenErrors,
 }: InspectorOverviewTabProps) {
   const [expandedTarget, setExpandedTarget] = useState<string | null>(null);
   const { copiedKey, copy } = useCopyFeedback();
@@ -80,7 +82,12 @@ export function InspectorOverviewTab({
           <div className="meta-label">Tool Calls</div>
           <div className="kpi-value">{session.metrics.toolCalls}</div>
         </div>
-        <div className="meta-card">
+        <button
+          type="button"
+          className="meta-card meta-card-button"
+          onClick={onOpenErrors}
+          title="Show the errors in the timeline"
+        >
           <div className="meta-label">Errors</div>
           <div className="kpi-value">
             <span
@@ -92,7 +99,7 @@ export function InspectorOverviewTab({
             </span>
             <span className="kpi-sub">{errorRate}</span>
           </div>
-        </div>
+        </button>
         <div className="meta-card">
           <div className="meta-label">Sub-Agents</div>
           <div className="kpi-value">{subagentCount}</div>

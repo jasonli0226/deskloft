@@ -7,6 +7,20 @@ use crate::model::AgentEvent;
 const MAX_TARGET_LEN: usize = 120;
 const MAX_DESCRIPTION_LEN: usize = 180;
 const MAX_DETAIL_LEN: usize = 320;
+const MAX_ERROR_LEN: usize = 400;
+/// Share of a long error message taken from its start; the rest comes from its end.
+const ERROR_HEAD_LEN: usize = 140;
+/// Parts of a very long error message that are looked at, in bytes. The last one is large enough
+/// that a private key cut by it ends long before the text that is kept.
+const ERROR_HEAD_WINDOW: usize = 4 * 1024;
+const ERROR_TAIL_WINDOW: usize = 32 * 1024;
+
+fn terminal_escape_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").expect("valid static terminal escape regex")
+    })
+}
 
 fn url_userinfo_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
@@ -102,6 +116,39 @@ fn redact_non_empty(input: &str, max_len: usize) -> Option<String> {
     (!cleaned.is_empty()).then_some(cleaned)
 }
 
+/// Reduces an error message to one short line. Command errors often explain themselves at the end,
+/// so a long message keeps its start and its end. Secrets are scrubbed before anything is cut.
+fn redact_error(input: &str) -> Option<String> {
+    let plain = terminal_escape_pattern().replace_all(&error_window(input), "").into_owned();
+    let one_line = plain
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let cleaned = redact_non_empty(&one_line, usize::MAX)?;
+
+    let length = cleaned.chars().count();
+    if length <= MAX_ERROR_LEN {
+        return Some(cleaned);
+    }
+    let separator = " … ";
+    let tail_len = MAX_ERROR_LEN - ERROR_HEAD_LEN - separator.chars().count();
+    let head: String = cleaned.chars().take(ERROR_HEAD_LEN).collect();
+    let tail: String = cleaned.chars().skip(length - tail_len).collect();
+    Some(format!("{}{separator}{}", head.trim_end(), tail.trim_start()))
+}
+
+/// Drops the middle of very long text, so that the hook stays fast.
+fn error_window(input: &str) -> String {
+    if input.len() <= ERROR_HEAD_WINDOW + ERROR_TAIL_WINDOW {
+        return input.to_string();
+    }
+    let boundary = |from: usize| (from..=input.len()).find(|i| input.is_char_boundary(*i));
+    let head = boundary(ERROR_HEAD_WINDOW).unwrap_or(0);
+    let tail = boundary(input.len() - ERROR_TAIL_WINDOW).unwrap_or(input.len());
+    format!("{} {}", &input[..head], &input[tail..])
+}
+
 /// Returns a new event with all user-facing string fields redacted.
 pub fn redact_event(event: &AgentEvent) -> AgentEvent {
     let mut next = event.clone();
@@ -118,6 +165,7 @@ pub fn redact_event(event: &AgentEvent) -> AgentEvent {
         .detail
         .as_deref()
         .and_then(|s| redact_non_empty(s, MAX_DETAIL_LEN));
+    next.payload.error_message = next.payload.error_message.as_deref().and_then(redact_error);
     next.payload.workspace_path = next.payload.workspace_path.as_deref().map(redact_text);
     next.payload.tool_name = next.payload.tool_name.as_deref().map(redact_text);
     next
@@ -228,5 +276,57 @@ mod tests {
         assert!(!detail.contains("secretvalue123"), "{detail}");
         assert!(!detail.contains("pass"), "{detail}");
         assert!(detail.contains("[REDACTED]"), "{detail}");
+    }
+
+    fn redacted_error(raw: &str) -> Option<String> {
+        let event: AgentEvent = serde_json::from_value(serde_json::json!({
+            "eventId": "e", "sessionId": "s", "hostId": "h", "agentKind": "custom",
+            "timestamp": "2026-01-01T00:00:00Z", "type": "error",
+            "payload": { "errorMessage": raw },
+        }))
+        .unwrap();
+        let once = redact_event(&event);
+        // Hook events are redacted by the hook and again by the hub.
+        assert_eq!(redact_event(&once).payload.error_message, once.payload.error_message);
+        once.payload.error_message
+    }
+
+    #[test]
+    fn error_messages_are_flattened_and_scrubbed() {
+        let raw = "\u{1b}[31merror\u{1b}[0m: no access\n    TOKEN=hunter2\r\n  at main\u{7}\n";
+        assert_eq!(
+            redacted_error(raw).as_deref(),
+            Some("error: no access [REDACTED] at main")
+        );
+        assert_eq!(redacted_error(" \n "), None);
+    }
+
+    #[test]
+    fn long_error_messages_keep_the_start_and_the_end() {
+        let raw = format!("first line\n{}\nlast line", "x ".repeat(100_000));
+        let cleaned = redacted_error(&raw).unwrap();
+        assert!(cleaned.starts_with("first line"), "{cleaned}");
+        assert!(cleaned.ends_with("last line"), "{cleaned}");
+        let length = cleaned.chars().count();
+        assert!((MAX_ERROR_LEN - 2..=MAX_ERROR_LEN).contains(&length), "{length}");
+    }
+
+    #[test]
+    fn error_messages_are_scrubbed_before_they_are_cut() {
+        for padding in 0..MAX_ERROR_LEN {
+            for raw in [
+                format!("PASSWORD=hunter2hunter2hunter2 {}", "y".repeat(padding)),
+                format!("{} PASSWORD=hunter2hunter2hunter2 {}", "x".repeat(padding), "y".repeat(600)),
+                format!("{} PASSWORD=hunter2hunter2hunter2 {}", "x".repeat(600), "y".repeat(padding)),
+            ] {
+                assert!(!redacted_error(&raw).unwrap().contains("hunter"), "{padding}");
+            }
+        }
+        let key = format!(
+            "{} -----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY----- end",
+            "x".repeat(600),
+            "SECRETKEY\n".repeat(300)
+        );
+        assert!(!redacted_error(&key).unwrap().contains("SECRETKEY"));
     }
 }

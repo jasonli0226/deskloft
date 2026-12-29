@@ -142,6 +142,8 @@ pub fn spawn_demo_simulator(store: LabStore) {
                         description: description.map(str::to_string),
                         detail: detail.map(str::to_string),
                         exit_code,
+                        error_message: (kind == EventKind::Error)
+                            .then(|| "--- FAIL: TestReplay: want 3 events, got 2".to_string()),
                         ..Default::default()
                     },
                 })

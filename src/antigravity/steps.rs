@@ -1,5 +1,6 @@
 //! Translates Antigravity transcript steps to canonical events.
-//! Message text, thinking, tool output and file contents are never copied.
+//! Message text, thinking, tool output and file contents are never copied, except the message of a
+//! failure.
 
 use std::collections::VecDeque;
 
@@ -10,6 +11,9 @@ use serde_json::{Map, Value};
 use crate::command_summary::summarize_command;
 use crate::model::{ActivityState, EventKind, EventPayload};
 
+/// Everything after this line was printed by the command itself.
+const OUTPUT_MARKER: &str = "Command output:\n";
+
 #[derive(Debug, Deserialize)]
 pub struct Step {
     #[serde(rename = "type")]
@@ -19,6 +23,10 @@ pub struct Step {
     pub created_at: DateTime<Utc>,
     pub exit_code: Option<i64>,
     #[serde(default)]
+    pub error: Value,
+    #[serde(default)]
+    pub content: Value,
+    #[serde(default)]
     pub tool_calls: Vec<ToolCall>,
 }
 
@@ -27,6 +35,15 @@ pub struct ToolCall {
     pub name: String,
     #[serde(default)]
     pub args: Map<String, Value>,
+}
+
+impl Step {
+    /// The reported error, or else what the failed command printed.
+    fn error_message(&self) -> Option<String> {
+        let printed = || Some(self.content.as_str()?.split_once(OUTPUT_MARKER)?.1);
+        let message = self.error.as_str().or_else(printed)?;
+        (!message.is_empty()).then(|| message.to_string())
+    }
 }
 
 /// Follows one conversation. Tool calls are listed together but run one after another.
@@ -50,16 +67,18 @@ impl Translator {
                 self.queue = step.tool_calls.into();
                 self.start_next().into_iter().collect()
             }
-            "ERROR_MESSAGE" => vec![(EventKind::Error, EventPayload::default())],
-            "GENERIC" => self.finish_tool(
-                step.status == "ERROR" || step.exit_code.unwrap_or(0) != 0,
-                step.exit_code,
-            ),
+            "ERROR_MESSAGE" => {
+                let error_message = step.error_message();
+                vec![(EventKind::Error, EventPayload { error_message, ..Default::default() })]
+            }
+            "GENERIC" => self.finish_tool(&step),
             _ => Vec::new(),
         }
     }
 
-    fn finish_tool(&mut self, failed: bool, exit_code: Option<i64>) -> Vec<(EventKind, EventPayload)> {
+    fn finish_tool(&mut self, step: &Step) -> Vec<(EventKind, EventPayload)> {
+        let exit_code = step.exit_code;
+        let failed = step.status == "ERROR" || exit_code.unwrap_or(0) != 0;
         let Some(finished) = self.queue.pop_front() else {
             return Vec::new();
         };
@@ -70,6 +89,7 @@ impl Translator {
                 description: finished.safe_description(),
                 detail: finished.command_detail(),
                 exit_code,
+                error_message: step.error_message(),
                 tool_name: Some(finished.name),
                 ..Default::default()
             };
@@ -285,5 +305,29 @@ mod tests {
         let failed = t.translate(step("GENERIC", json!({"exit_code": 2})));
         assert_eq!(failed[0].0, EventKind::Error);
         assert_eq!(failed[0].1.exit_code, Some(2));
+    }
+
+    #[test]
+    fn only_failures_carry_a_reason() {
+        let reason = |kind: &str, extra: Value| {
+            let mut t = Translator::default();
+            t.translate(calls(json!([{"name": "run_command", "args": {}}])));
+            t.translate(step(kind, extra)).into_iter().find_map(|(_, p)| p.error_message)
+        };
+        let command = "Completed At: now\nCommand exited with code 1.\nCommand output:\nno such file";
+        assert_eq!(
+            reason("GENERIC", json!({"exit_code": 1, "content": command})).as_deref(),
+            Some("no such file")
+        );
+        assert_eq!(
+            reason("GENERIC", json!({"status": "ERROR", "error": "denied"})).as_deref(),
+            Some("denied")
+        );
+        assert_eq!(reason("GENERIC", json!({"exit_code": 0, "content": command})), None);
+        // Text without the marker may be anything, so it is not shown.
+        assert_eq!(reason("GENERIC", json!({"exit_code": 1})), None);
+        let failed = json!({"error": "model overloaded"});
+        assert_eq!(reason("ERROR_MESSAGE", failed).as_deref(), Some("model overloaded"));
+        assert_eq!(reason("ERROR_MESSAGE", json!({"error": 5})), None);
     }
 }

@@ -587,6 +587,20 @@ body,
   font-weight: 600;
 }
 
+.focus-banner-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.focus-banner-reason .detail-code {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
 .focus-banner-detail {
   font-size: 12px;
   line-height: 1.45;
@@ -706,6 +720,16 @@ body,
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: #94a3b8;
+}
+
+.meta-card-button {
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.meta-card-button:hover {
+  background: rgba(51, 65, 85, 0.6);
 }
 
 .kpi-value {
@@ -938,6 +962,10 @@ body,
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.detail-code.detail-error {
+  color: #fca5a5;
 }
 
 .mini-copy-btn {

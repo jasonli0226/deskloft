@@ -9,7 +9,7 @@ DeskLoft is designed to run locally on a developer workstation or across a priva
 - **No tokens in URLs:** The web client stores the hub token in browser `sessionStorage` and authenticates WebSockets via the `deskloft.token.<hex>` subprotocol rather than query strings.
 - **Host & Origin protection:** HTTP and WebSocket endpoints validate `Host` and `Origin` headers (honoring `X-Forwarded-Proto` behind a TLS reverse proxy) to guard against cross-site WebSocket hijacking and DNS rebinding.
 - **Read-only local watchers:** Built-in transcript adapters (Antigravity, Codex, `jas`, Pi) only read local session logs and never modify them.
-- **Redaction before ingestion:** Home directory paths, API keys, bearer tokens, private key headers, and `.env` assignments are scrubbed before events enter hub state. Hooks and adapters do not forward raw file contents, full prompts, or command arguments.
+- **Redaction before ingestion:** Home directory paths, API keys, bearer tokens, private key headers, and `.env` assignments are scrubbed before events enter hub state. Hooks and adapters do not forward raw file contents, full prompts, or command output, except a short redacted error message when a tool or turn fails. The hub drops error messages and command previews when `--lan` is enabled.
 - **Bounded ingestion:** HTTP event payloads are capped at 256 KiB and live hub sessions at 500.
 
 ## Supported Versions

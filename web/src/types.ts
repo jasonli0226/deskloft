@@ -34,6 +34,8 @@ export interface ActivityLogItem {
   detail?: string;
   durationMs?: number;
   exitCode?: number;
+  /** Short redacted reason of a failure. */
+  errorMessage?: string;
 }
 
 export interface AgentSession {
