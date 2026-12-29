@@ -160,7 +160,7 @@ fn relative_path(path: &str, input: &HookInput) -> String {
 }
 
 /// Host and port only: user info, path and query may hold credentials.
-fn url_host(url: &str) -> Option<String> {
+pub fn url_host(url: &str) -> Option<String> {
     let uri: Uri = url.parse().ok()?;
     let host = uri.host()?;
     Some(match uri.port() {

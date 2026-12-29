@@ -46,6 +46,10 @@ Nothing to set up. `deskloft hub` reads local Antigravity transcripts under `~/.
 
 Antigravity does not log permission prompts, so a command waiting for permission looks like a running command. Questions the agent asks do show as waiting for approval.
 
+## Watching jas
+
+Nothing to set up. `deskloft hub` reads the event logs in `~/.jas/sessions` (or `$JAS_HOME/sessions`) and never changes them. Chats waiting for your approval are detected within about two seconds. `--no-watch` turns this off too.
+
 ## Approval Alerts
 
 Click **Alerts off** in the top bar to turn alerts on. When an agent waits for approval for more than 1.5 seconds, DeskLoft plays a chime and, if its tab is not focused, shows a browser notification. Clicking the notification selects that desk. The tab must stay open. Notifications need `localhost` or HTTPS; over plain HTTP on a LAN only the chime works.

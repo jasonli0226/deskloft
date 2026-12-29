@@ -3,6 +3,7 @@ export type AgentKind =
   | "codex"
   | "antigravity"
   | "pi-agent"
+  | "jas"
   | "custom";
 
 export type ControlMode = "readonly" | "pty" | "tmux" | "rpc";
@@ -60,6 +61,7 @@ export const AGENT_ACCENT: Record<AgentKind, string> = {
   codex: "#22d39b",
   antigravity: "#32b8ff",
   "pi-agent": "#a855f7",
+  jas: "#ec4899",
   custom: "#fbbf24",
 };
 

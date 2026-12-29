@@ -8,6 +8,7 @@ pub enum AgentKind {
     Codex,
     Antigravity,
     PiAgent,
+    Jas,
     Custom,
 }
 

@@ -16,10 +16,9 @@ use self::steps::{Step, Translator};
 use crate::git;
 use crate::model::{AgentEvent, AgentKind, EventKind, EventPayload};
 use crate::redact::redact_event;
-use crate::state::LabStore;
 use crate::tail::JsonlTail;
+use crate::watch::{modified_since, Source};
 
-const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 const TRANSCRIPT: &str = ".system_generated/logs/transcript.jsonl";
 /// Conversations quiet for longer than this are not picked up.
 const RECENT: Duration = Duration::minutes(10);
@@ -49,33 +48,6 @@ struct Conversation {
     last_event_at: Option<DateTime<Utc>>,
 }
 
-/// Forwards activity to the store until the process exits.
-pub async fn watch(store: LabStore, root: PathBuf, host_id: String) {
-    let mut watcher = Watcher::new(root, host_id);
-    let mut interval = tokio::time::interval(POLL_INTERVAL);
-    loop {
-        interval.tick().await;
-        let polled = tokio::task::spawn_blocking(move || {
-            let events = watcher.poll(Utc::now());
-            (watcher, events)
-        })
-        .await;
-        let events = match polled {
-            Ok((returned, events)) => {
-                watcher = returned;
-                events
-            }
-            Err(error) => {
-                tracing::error!(%error, "Antigravity watcher stopped");
-                return;
-            }
-        };
-        for event in events {
-            store.ingest(event).await;
-        }
-    }
-}
-
 /// Data directories of the Antigravity app, CLI and IDE.
 pub fn data_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
@@ -97,32 +69,6 @@ impl Watcher {
             summaries: HashMap::new(),
             summaries_read_at: None,
         }
-    }
-
-    /// Returns events for everything written since the last call.
-    pub fn poll(&mut self, now: DateTime<Utc>) -> Vec<AgentEvent> {
-        self.discover(now);
-        if self.conversations.is_empty() {
-            return Vec::new();
-        }
-        self.refresh_summaries(now);
-
-        let mut events = Vec::new();
-        for (id, conversation) in &mut self.conversations {
-            let summary = self.summaries.get(id).cloned().unwrap_or_default();
-            for (timestamp, kind, payload) in conversation.poll(now, &summary) {
-                events.push(redact_event(&AgentEvent {
-                    event_id: Uuid::new_v4().to_string(),
-                    session_id: id.clone(),
-                    host_id: self.host_id.clone(),
-                    agent_kind: AgentKind::Antigravity,
-                    timestamp,
-                    kind,
-                    payload,
-                }));
-            }
-        }
-        events
     }
 
     fn discover(&mut self, now: DateTime<Utc>) {
@@ -154,6 +100,33 @@ impl Watcher {
             Ok(summaries) => self.summaries = summaries,
             Err(error) => tracing::debug!(%error, "cannot read Antigravity summaries"),
         }
+    }
+}
+
+impl Source for Watcher {
+    fn poll(&mut self, now: DateTime<Utc>) -> Vec<AgentEvent> {
+        self.discover(now);
+        if self.conversations.is_empty() {
+            return Vec::new();
+        }
+        self.refresh_summaries(now);
+
+        let mut events = Vec::new();
+        for (id, conversation) in &mut self.conversations {
+            let summary = self.summaries.get(id).cloned().unwrap_or_default();
+            for (timestamp, kind, payload) in conversation.poll(now, &summary) {
+                events.push(redact_event(&AgentEvent {
+                    event_id: Uuid::new_v4().to_string(),
+                    session_id: id.clone(),
+                    host_id: self.host_id.clone(),
+                    agent_kind: AgentKind::Antigravity,
+                    timestamp,
+                    kind,
+                    payload,
+                }));
+            }
+        }
+        events
     }
 }
 
@@ -242,12 +215,6 @@ impl Conversation {
         payload.parent_session_id = summary.parent_id.clone();
         payload
     }
-}
-
-fn modified_since(path: &Path, limit: DateTime<Utc>) -> bool {
-    path.metadata()
-        .and_then(|metadata| metadata.modified())
-        .is_ok_and(|modified| DateTime::<Utc>::from(modified) >= limit)
 }
 
 #[cfg(test)]

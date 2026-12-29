@@ -50,6 +50,9 @@ pub fn classify_tool(tool_name: &str) -> ActivityState {
     {
         return ActivityState::Browsing;
     }
+    if lower == "ls" {
+        return ActivityState::Reading;
+    }
     if ["read", "view", "grep", "glob", "find", "list", "search"]
         .iter()
         .any(|k| lower.contains(k))
@@ -66,6 +69,7 @@ fn default_display_name(kind: AgentKind) -> &'static str {
         AgentKind::Codex => "Codex CLI",
         AgentKind::Antigravity => "Antigravity",
         AgentKind::PiAgent => "Pi Agent",
+        AgentKind::Jas => "jas",
         AgentKind::Custom => "Custom Agent",
     }
 }
@@ -544,6 +548,7 @@ mod tests {
     #[test]
     fn task_tools_are_not_approvals() {
         assert_eq!(classify_tool("TaskCreate"), ActivityState::Thinking);
+        assert_eq!(classify_tool("ls"), ActivityState::Reading);
         assert_eq!(classify_tool("AskUserQuestion"), ActivityState::WaitingApproval);
     }
 

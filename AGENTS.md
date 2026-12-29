@@ -13,6 +13,8 @@
 - `src/state.rs` — State store, tool-to-activity classification, debounce/TTL rules, and broadcast channel.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
 - `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
+- `src/jas/` — jas adapter: read-only event log watcher; infers approval prompts from requested tools that do not start.
+- `src/watch.rs` — Polling loop shared by transcript adapters.
 - `src/tail.rs` — Incremental JSONL reader shared by transcript adapters.
 - `src/git.rs` — Repository root and branch lookup without spawning `git`.
 - `src/command_summary.rs` — Reduces shell commands to program + subcommand; arguments never leave the hook.
