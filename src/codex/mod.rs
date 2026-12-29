@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use self::log::Translator;
-use crate::follow::{read_header, Follower, Identity, RECENT};
+use crate::follow::{parse_time, read_header, Follower, Identity, RECENT};
 use crate::model::{AgentEvent, AgentKind};
 use crate::watch::{modified_since, Source};
 
@@ -31,6 +31,7 @@ pub struct CodexLogs {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Header {
+    timestamp: Value,
     payload: Meta,
 }
 
@@ -67,7 +68,7 @@ impl CodexLogs {
                 continue;
             }
             match read_header::<Header>(&path) {
-                Ok(Some(header)) => match self.open(&path, header.payload, now) {
+                Ok(Some(header)) => match self.open(&path, header, now) {
                     Ok(session) => {
                         self.sessions.insert(path, session);
                     }
@@ -83,9 +84,10 @@ impl CodexLogs {
     fn open(
         &self,
         path: &Path,
-        meta: Meta,
+        header: Header,
         now: DateTime<Utc>,
     ) -> io::Result<Option<Follower<Translator>>> {
+        let Header { timestamp, payload: meta } = header;
         if meta.is_background() {
             return Ok(None);
         }
@@ -105,6 +107,7 @@ impl CodexLogs {
             display_name,
             parent_session_id,
             root: meta.cwd,
+            started_at: parse_time(&timestamp),
         };
         Follower::open(path.to_path_buf(), translator, identity, now).map(Some)
     }
@@ -223,6 +226,24 @@ mod tests {
         fixture.write("u1", "event_msg", json!({"type": "task_complete"}));
         assert_eq!(logs.poll(Utc::now())[0].kind, EventKind::StateChange);
         assert!(fixture.logs().poll(Utc::now() + Duration::hours(1)).is_empty());
+    }
+
+    #[test]
+    fn reports_the_start_time() {
+        let fixture = Fixture::new();
+        let started = Utc::now() - Duration::hours(5);
+        let path = fixture.0.join("sessions/2026/01/01/rollout-2026-01-01T00-00-00-u1.jsonl");
+        let meta = json!({"id": "u1", "cwd": "/work", "source": "cli"});
+        for (timestamp, expected) in [(json!(started), Some(started)), (json!("soon"), None)] {
+            let header = json!({"timestamp": timestamp, "type": "session_meta", "payload": meta});
+            fs::write(&path, format!("{header}\n")).unwrap();
+            fixture.write("u1", "event_msg", json!({"type": "task_complete"}));
+            let events = fixture.logs().poll(Utc::now());
+            let last = events.last().unwrap();
+            assert_eq!(last.session_id, "codex:u1");
+            assert_eq!(last.payload.session_started_at, expected);
+            assert_eq!(last.payload.workspace_path.as_deref(), Some("/work"));
+        }
     }
 
     #[test]

@@ -42,6 +42,8 @@ struct Conversation {
     tail: JsonlTail,
     translator: Translator,
     workspace: Option<PathBuf>,
+    /// Time of the first step, if the transcript was read from its beginning.
+    started_at: Option<DateTime<Utc>>,
     backfilled: bool,
     last_step_at: DateTime<Utc>,
     /// Time of the last event sent, if any.
@@ -138,6 +140,7 @@ impl Conversation {
             tail,
             translator: Translator::default(),
             workspace: None,
+            started_at: None,
             backfilled: false,
             last_step_at: now,
             last_event_at: None,
@@ -160,10 +163,14 @@ impl Conversation {
     }
 
     fn read_steps(&mut self, now: DateTime<Utc>, summary: &Summary) -> Vec<TimedEvent> {
+        let at_start = self.tail.is_at_start();
         let lines = self.tail.read_new().unwrap_or_else(|error| {
             tracing::debug!(%error, "cannot read Antigravity transcript");
             Vec::new()
         });
+        if let Some(first) = lines.first().filter(|_| at_start) {
+            self.started_at = serde_json::from_str::<Step>(first).ok().map(|step| step.created_at);
+        }
         let mut events: Vec<TimedEvent> = Vec::new();
         for step in lines.iter().filter_map(|line| serde_json::from_str::<Step>(line).ok()) {
             self.last_step_at = now;
@@ -213,6 +220,7 @@ impl Conversation {
         }
         payload.display_name = summary.agent_name.clone();
         payload.parent_session_id = summary.parent_id.clone();
+        payload.session_started_at = self.started_at;
         payload
     }
 }
@@ -286,6 +294,42 @@ mod tests {
         assert_eq!(live[0].kind, EventKind::ToolEnd);
         assert_eq!(live[0].timestamp, now);
         assert!(live[0].payload.workspace_path.is_some());
+    }
+
+    #[test]
+    fn reports_the_start_time() {
+        let started = |fixture: &Fixture| {
+            let mut watcher = Watcher::new(fixture.root.clone(), "h1".into());
+            let mut events = watcher.poll(Utc::now());
+            fixture.write("c1", "USER_INPUT", "");
+            events.extend(watcher.poll(Utc::now()));
+            assert!(events.len() >= 2);
+            let first = events[0].payload.session_started_at;
+            assert!(events.iter().all(|e| e.payload.session_started_at == first));
+            first
+        };
+        let fixture = Fixture::new();
+        // The first step sends no event, but it is the start.
+        fixture.write("c1", "CONVERSATION_HISTORY", "");
+        let path = fixture.root.join("brain/c1").join(TRANSCRIPT);
+        let earlier = fs::read_to_string(&path).unwrap().replace("2026-01-01", "2025-12-31");
+        fs::write(&path, earlier).unwrap();
+        fixture.write("c1", "USER_INPUT", "");
+        assert_eq!(started(&fixture), Some("2025-12-31T00:00:00Z".parse().unwrap()));
+
+        // A first line that cannot be read hides the start.
+        let fixture = Fixture::new();
+        fixture.write("c1", "USER_INPUT", "");
+        let broken = format!("oops\n{}", fs::read_to_string(fixture.root.join("brain/c1").join(TRANSCRIPT)).unwrap());
+        fs::write(fixture.root.join("brain/c1").join(TRANSCRIPT), broken).unwrap();
+        assert_eq!(started(&fixture), None);
+
+        // So does a transcript that is too long to be read from its beginning.
+        let fixture = Fixture::new();
+        let padding = format!(r#","padding":"{}""#, "x".repeat(BACKFILL_BYTES as usize));
+        fixture.write("c1", "USER_INPUT", &padding);
+        fixture.write("c1", "USER_INPUT", "");
+        assert_eq!(started(&fixture), None);
     }
 
     #[test]

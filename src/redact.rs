@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -109,6 +110,17 @@ pub fn redact_text_with_limit(input: &str, max_len: usize) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// The path as `redact_text` shows it, or `None` if it does more than shorten the home folder.
+/// Then other paths can look the same.
+pub fn exact_path_text(path: &Path) -> Option<String> {
+    let path = path.to_str()?;
+    let whole = match home_dir_prefix() {
+        Some(home) => path.replace(&home, "~"),
+        None => path.to_string(),
+    };
+    (redact_text(path) == whole).then_some(whole)
 }
 
 fn redact_non_empty(input: &str, max_len: usize) -> Option<String> {

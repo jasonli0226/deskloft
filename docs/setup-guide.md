@@ -290,7 +290,7 @@ curl -X POST http://127.0.0.1:4517/api/v1/events \
 
 If the hub was started with `--token` / `DESKLOFT_TOKEN`, include `-H "Authorization: Bearer $DESKLOFT_TOKEN"`.
 
-Use a new `eventId` for every event: the hub ignores an ID it has already seen for that session, so retries are safe. Event bodies are limited to 256 KiB, and the hub keeps at most 500 sessions (offline ones, then the oldest, are removed first).
+Use a new `eventId` for every event: the hub ignores an ID it has already seen for that session, so retries are safe. Event bodies are limited to 256 KiB, and the hub keeps at most 500 sessions (offline ones, then the oldest, are removed first). Desks of [launched agents](#desks-of-launched-agents) are never removed for this limit, so they can add up to 32.
 
 **Canonical values:**
 - `agentKind`: `claude-code`, `codex`, `antigravity`, `pi-agent`, `jas`, `custom`
@@ -397,14 +397,22 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 Each launched agent gets a desk at once, even before it reports any activity.
 
 - **Running:** The desk stays, also when the agent is quiet for hours. It then shows as idle.
-- **Exited:** The agent has ended. The desk goes offline and stays, so you can still read the last screen.
+- **Exited:** The agent has ended. The desk goes offline and stays until you remove it. Like other offline desks, it is hidden until you turn on **Show offline**. To read the last screen, use the `capture-pane` command under [Troubleshooting](#7-troubleshooting).
 - **Lost:** tmux no longer has the terminal, for example after `kill-server`. The desk goes offline and stays while the hub runs. After a hub restart it is gone.
 
 Only you remove these desks. **Dismiss** in the loft does not work for them. For now, use the `DELETE` request [above](#launch--stop) with the `terminalId`. It also stops the agent if it still runs. The desks of its sub-agents go too. You can dismiss a sub-agent desk by itself.
 
 `GET /api/v1/state` shows the `terminalId` and the `terminalStatus` (`running`, `exited` or `lost`) of these desks.
 
-**Known limit:** The activity of a launched agent is not linked to this desk yet. If DeskLoft also watches the agent, for example through the Claude Code hooks, you see a second desk with its activity.
+**One desk per agent:** When a launched agent reports its first activity, that session takes over the desk. How well this works depends on the agent:
+
+- **Claude Code** links reliably if the [hooks](#claude-code) are installed. The hub compares process IDs. After `/clear` or `/resume`, the desk follows the new session. The old session goes offline and leaves after 15 minutes. Without the hooks, the desk shows no activity.
+- **Pi** links reliably. The hub chooses the session ID at the launch. A session that you start later inside Pi gets its own desk.
+- **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link.
+
+If more than one session or launch fits, the hub links none of them, also not later. You then see one desk for the terminal and another one for the activity. To get one desk, remove the terminal and launch the agent again. The hub also never links folders with a very long path, or with a path that looks like it contains a secret.
+
+**Known limit:** You launch Codex, jas or Antigravity, and then start the same kind of agent yourself in the same folder. If yours reports first, the hub can link it by mistake. The desk then shows the activity of your agent, but its terminal is that of the launched one. After a hub restart, the hub links again by the same rules, so this can happen then too.
 
 ### Attach from a Normal Terminal
 
@@ -489,7 +497,7 @@ These commands only hang up. Unlike the hub, they do not use force on an agent t
 - **Approval Alerts (`Alerts off / Alerts on / Sound only`):** When enabled, DeskLoft plays a chime and shows a desktop notification whenever an agent stays in `waiting_approval` for more than 1.5 seconds while the tab is unfocused. Clicking the notification focuses that desk.
   - Keep the DeskLoft tab open for alerts to fire.
   - Browser notifications require `localhost` or HTTPS; over plain HTTP on a LAN, only the audio chime plays.
-- **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Toggle this button to inspect recently exited sessions.
+- **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Desks of [launched agents](#desks-of-launched-agents) stay until you remove them. Toggle this button to inspect recently exited sessions.
 
 ### Many Agents
 The room grows with the number of main agents, and the overview camera moves back to show all of it:

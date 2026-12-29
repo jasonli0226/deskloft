@@ -114,8 +114,6 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
     if args.demo {
         info!("starting synthetic multi-agent demo simulator");
         spawn_demo_simulator(store.clone());
-    } else if !args.no_watch {
-        spawn_watchers(&store);
     }
     tokio::spawn(sweep_periodically(store.clone()));
 
@@ -126,6 +124,10 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
         }
         None => None,
     };
+    if !args.demo && !args.no_watch {
+        // After the launched agents are known. A quiet one may send no second event for a link.
+        spawn_watchers(&store);
+    }
     let auth_token = args.hub_token().map(str::to_string);
     let viewers = control.as_ref().map(|control| control.viewers.clone());
     let state = AppState { store, auth_token, control };

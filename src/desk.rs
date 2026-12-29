@@ -1,26 +1,45 @@
 //! Desks of launched agents. Such a desk has a `terminal_id` and follows its terminal: it stays
 //! until the terminal is removed, and is offline only when the agent has ended.
 //!
+//! A launch desk (`launch:<terminal_id>`) stands in until the agent reports activity. Then that
+//! session takes over the terminal, and the launch desk goes away.
+//!
 //! Always look a desk up by its `terminal_id`. Its session ID may be that of a telemetry session.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use uuid::Uuid;
 
-use crate::model::{ActivityState, AgentSession, ControlMode, ServerMessage, SessionMetrics};
+pub(crate) use self::matching::Launch;
+use self::matching::{holder, mark_ambiguous, matching_terminal, replaced_in};
+use crate::model::{
+    ActivityState, AgentEvent, AgentSession, ControlMode, ServerMessage, SessionMetrics,
+};
 use crate::redact::redact_text;
 use crate::state::{default_display_name, LabStore};
 use crate::terminal::{run_blocking, Terminal, TerminalStatus, Terminals};
 use crate::{git, hook};
 
+mod matching;
+
 const SESSION_PREFIX: &str = "launch:";
-/// A folder on a network drive that hangs costs the desk its branch, but does not block others.
-const BRANCH_TIME_LIMIT: Duration = Duration::from_secs(2);
+/// A folder on a network drive that hangs costs the desk its branch and the match by repository
+/// root, but does not block others.
+const FOLDER_TIME_LIMIT: Duration = Duration::from_secs(2);
 
 type Sessions = BTreeMap<String, AgentSession>;
+
+/// What the disk says about a launch folder.
+#[derive(Default)]
+struct FolderFacts {
+    branch: Option<String>,
+    repo_root: Option<PathBuf>,
+}
 
 impl LabStore {
     /// Brings the desks up to date with `terminals`. Overlapping calls take turns, and each one
@@ -34,7 +53,7 @@ impl LabStore {
     /// Broadcasts only real changes. Callers that can overlap use `sync_desks` instead.
     pub async fn sync_terminals(&self, terminals: &[Terminal]) {
         // Reads files, so it comes before the lock.
-        let mut branches = self.branches_of_new_desks(terminals).await;
+        let mut facts = self.folders_of_new_desks(terminals).await;
         let host_id = hook::host_name();
 
         let mut sessions = self.sessions.write().await;
@@ -42,6 +61,7 @@ impl LabStore {
             sessions.remove(&session_id);
             let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
         }
+        update_launches(&mut self.launches(), terminals, &facts);
         let mut desks = desks_by_terminal(&sessions);
         for terminal in terminals {
             let terminal_id = terminal.meta.terminal_id;
@@ -50,7 +70,7 @@ impl LabStore {
                     .get_mut(&session_id)
                     .and_then(|desk| follow(desk, terminal).then(|| desk.clone())),
                 None => {
-                    let branch = branches.remove(&terminal_id);
+                    let branch = facts.remove(&terminal_id).and_then(|facts| facts.branch);
                     let desk = launch_desk(terminal, host_id.clone(), branch);
                     sessions.insert(desk.session_id.clone(), desk.clone());
                     Some(desk)
@@ -62,22 +82,138 @@ impl LabStore {
         }
     }
 
-    async fn branches_of_new_desks(&self, terminals: &[Terminal]) -> HashMap<Uuid, String> {
+    async fn folders_of_new_desks(&self, terminals: &[Terminal]) -> HashMap<Uuid, FolderFacts> {
         let known = desks_by_terminal(&*self.sessions.read().await);
         let lookups = terminals
             .iter()
             .filter(|terminal| !known.contains_key(&terminal.meta.terminal_id.to_string()))
             .map(|terminal| async {
                 let folder = terminal.meta.workspace.clone();
-                let branch = run_blocking(BRANCH_TIME_LIMIT, move || branch_of(&folder)).await;
-                Some((terminal.meta.terminal_id, branch.ok()??))
+                let facts = run_blocking(FOLDER_TIME_LIMIT, move || folder_facts(&folder)).await;
+                (terminal.meta.terminal_id, facts.unwrap_or_default())
             });
-        join_all(lookups).await.into_iter().flatten().collect()
+        join_all(lookups).await.into_iter().collect()
+    }
+
+    fn launches(&self) -> MutexGuard<'_, Vec<Launch>> {
+        self.launches.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives the sessions of `applied` their terminals, then broadcasts every session that
+    /// changed once. Each entry is an event and whether it created its session.
+    pub(crate) fn link_and_broadcast(
+        &self,
+        sessions: &mut Sessions,
+        applied: &[(&AgentEvent, bool)],
+    ) {
+        let mut launches = self.launches();
+        mark_ambiguous(sessions, &mut launches);
+        let mut changed: Vec<String> = Vec::new();
+        let mut removed = Vec::new();
+        for (event, is_new) in applied {
+            changed.push(event.session_id.clone());
+            if let Some(id) = matching_terminal(event, *is_new, sessions, &launches) {
+                let launch = launches.iter_mut().find(|launch| launch.id() == id);
+                match launch.and_then(|launch| link(sessions, event, launch)) {
+                    Some(Previous::LaunchDesk(session_id)) => removed.push(session_id),
+                    Some(Previous::Session(session_id)) => changed.push(session_id),
+                    None => {}
+                }
+            } else {
+                let pid = replaced_in(event, sessions, &launches);
+                if let Some(session) = sessions.get_mut(&event.session_id) {
+                    set_replaced(session, pid);
+                }
+            }
+        }
+        let mut sent = HashSet::new();
+        // Some may be gone again, because the store was full.
+        for session in changed.iter().filter_map(|session_id| sessions.get(session_id)) {
+            if sent.insert(&session.session_id) {
+                let _ = self.tx.send(ServerMessage::SessionUpsert { session: session.clone() });
+            }
+        }
+        // Last, so there is always a desk for the terminal.
+        for session_id in removed {
+            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+        }
     }
 }
 
-fn branch_of(folder: &Path) -> Option<String> {
-    git::branch(folder).as_deref().map(redact_text)
+/// What had the terminal before a link.
+enum Previous {
+    /// Removed.
+    LaunchDesk(String),
+    /// Goes on without the terminal.
+    Session(String),
+}
+
+/// Moves the terminal to the session of `event`. `None` if it was already there.
+fn link(sessions: &mut Sessions, event: &AgentEvent, launch: &mut Launch) -> Option<Previous> {
+    let previous = holder(sessions, launch.id())?.session_id.clone();
+    if previous == event.session_id {
+        return None;
+    }
+    let session = sessions.get_mut(&event.session_id)?;
+    session.terminal_id = Some(launch.id().to_string());
+    session.replaced_in = None;
+    follow(session, &launch.terminal);
+    launch.linked_at = Some(event.timestamp);
+
+    if previous == launch_desk_id(launch.id()) {
+        sessions.remove(&previous);
+        return Some(Previous::LaunchDesk(previous));
+    }
+    let left = sessions.get_mut(&previous)?;
+    unlink(left, launch.terminal.pid, event.timestamp);
+    Some(Previous::Session(previous))
+}
+
+/// Takes the terminal from a session that its agent has left at `ended_at`.
+fn unlink(session: &mut AgentSession, pane_pid: Option<u32>, ended_at: DateTime<Utc>) {
+    session.terminal_id = None;
+    session.terminal_status = None;
+    session.control_mode = ControlMode::Readonly;
+    // It is removed some time after its end, not after its last activity.
+    session.last_event_at = session.last_event_at.max(ended_at);
+    set_replaced(session, pane_pid);
+}
+
+/// Ends a session whose agent went on to another one in the process `pid`. That process lives
+/// on, so its PID must not keep this session alive. `None` if this has not happened.
+fn set_replaced(session: &mut AgentSession, pid: Option<u32>) {
+    session.replaced_in = pid;
+    if pid.is_some() {
+        session.pid = None;
+        set_state(session, ActivityState::Offline);
+    }
+}
+
+fn update_launches(
+    launches: &mut Vec<Launch>,
+    terminals: &[Terminal],
+    facts: &HashMap<Uuid, FolderFacts>,
+) {
+    let updated = terminals.iter().map(|terminal| {
+        let id = terminal.meta.terminal_id;
+        let known = launches.iter().find(|launch| launch.id() == id);
+        known.map(|launch| launch.updated(terminal)).unwrap_or_else(|| {
+            let repo_root = facts.get(&id).and_then(|facts| facts.repo_root.clone());
+            Launch::new(terminal, repo_root)
+        })
+    });
+    *launches = updated.collect();
+}
+
+fn folder_facts(folder: &Path) -> FolderFacts {
+    FolderFacts {
+        branch: git::branch(folder).as_deref().map(redact_text),
+        repo_root: git::repo_root(folder),
+    }
+}
+
+fn launch_desk_id(terminal_id: Uuid) -> String {
+    format!("{SESSION_PREFIX}{terminal_id}")
 }
 
 /// Session IDs by terminal ID.
@@ -115,7 +251,7 @@ fn ended_desks(sessions: &Sessions, terminals: &[Terminal]) -> BTreeSet<String> 
 fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>) -> AgentSession {
     let meta = &terminal.meta;
     let mut desk = AgentSession {
-        session_id: format!("{SESSION_PREFIX}{}", meta.terminal_id),
+        session_id: launch_desk_id(meta.terminal_id),
         host_id,
         agent_kind: meta.agent_kind,
         display_name: default_display_name(meta.agent_kind).to_string(),
@@ -137,6 +273,9 @@ fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>)
         dwell_window: 0,
         seen_event_ids: VecDeque::new(),
         active_tool_started_at: None,
+        session_started_at: None,
+        workspace_known: true,
+        replaced_in: None,
     };
     follow(&mut desk, terminal);
     desk
@@ -162,6 +301,11 @@ pub(crate) fn enforce_status(session: &mut AgentSession) {
     if state == session.state && !has_ended {
         return;
     }
+    set_state(session, state);
+}
+
+/// Sets the state of a session that does nothing.
+fn set_state(session: &mut AgentSession, state: ActivityState) {
     session.state = state;
     session.pending_state = None;
     session.active_tool = None;

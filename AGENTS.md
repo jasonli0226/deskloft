@@ -18,7 +18,7 @@
 - `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `bindings.rs` (what the mouse and keys may do in tmux), `environment.rs` (what agents do not inherit), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
-- `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules.
+- `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
 - `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
 - `src/codex/` — Codex adapter: read-only rollout log watcher; infers approval prompts from escalated calls without a result.

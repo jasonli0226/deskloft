@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::git;
@@ -45,6 +46,8 @@ pub struct Identity {
     pub display_name: Option<String>,
     pub parent_session_id: Option<String>,
     pub root: Option<PathBuf>,
+    /// Time of the first log line. A resumed session keeps the time of its first start.
+    pub started_at: Option<DateTime<Utc>>,
 }
 
 pub struct Follower<T> {
@@ -109,7 +112,7 @@ impl<T: Translate> Follower<T> {
     }
 
     fn finish(&self, (timestamp, kind, payload): TimedEvent) -> AgentEvent {
-        let Identity { session_id, host_id, agent_kind, display_name, parent_session_id, root } =
+        let Identity { session_id, host_id, agent_kind, display_name, parent_session_id, root, .. } =
             &self.identity;
         let target = payload.target.map(|target| {
             let relative = root.as_ref().and_then(|root| Path::new(&target).strip_prefix(root).ok());
@@ -128,10 +131,16 @@ impl<T: Translate> Follower<T> {
                 parent_session_id: parent_session_id.clone(),
                 workspace_path: root.as_ref().map(|root| root.display().to_string()),
                 git_branch: root.as_deref().and_then(git::branch),
+                session_started_at: self.identity.started_at,
                 ..payload
             },
         })
     }
+}
+
+/// The time in a log line, if it can be read. A bad one must not hide the rest of the line.
+pub fn parse_time(value: &Value) -> Option<DateTime<Utc>> {
+    value.as_str()?.parse().ok()
 }
 
 /// Reads the first line of a log. Returns `None` while it is still being written.

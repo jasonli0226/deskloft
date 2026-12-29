@@ -120,6 +120,15 @@ pub struct AgentSession {
     /// Start timestamp of the currently running tool, used to compute duration on completion.
     #[serde(skip)]
     pub active_tool_started_at: Option<DateTime<Utc>>,
+    /// The start according to the agent's own log; `None` if unknown, or if the session ended.
+    #[serde(skip)]
+    pub session_started_at: Option<DateTime<Utc>>,
+    /// Whether `workspace_path` was reported, or is only a placeholder.
+    #[serde(skip)]
+    pub workspace_known: bool,
+    /// PID of the launched agent that left this session for another one.
+    #[serde(skip)]
+    pub replaced_in: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,6 +167,9 @@ pub struct EventPayload {
     pub workspace_path: Option<String>,
     pub git_branch: Option<String>,
     pub pid: Option<u32>,
+    /// When the agent started this session, from its own log. Outside clients cannot set it.
+    #[serde(skip)]
+    pub session_started_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

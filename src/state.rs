@@ -5,7 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 use crate::classify::classify_tool;
-use crate::desk::{allowed_state, enforce_status};
+use crate::desk::{allowed_state, enforce_status, Launch};
 use crate::model::{
     ActivityLogItem, ActivityState, AgentEvent, AgentKind, AgentSession, ControlMode, EventKind,
     ServerMessage, SessionMetrics,
@@ -50,6 +50,8 @@ pub struct LabStore {
     pub(crate) sessions: Arc<RwLock<BTreeMap<String, AgentSession>>>,
     /// Held by `sync_desks` while it takes and applies a list of terminals.
     pub(crate) desk_order: Arc<Mutex<()>>,
+    /// The terminals that `sync_terminals` applied last. Locked only while `sessions` is.
+    pub(crate) launches: Arc<std::sync::Mutex<Vec<Launch>>>,
     pub(crate) tx: broadcast::Sender<ServerMessage>,
     demo_mode: bool,
     lan_mode: bool,
@@ -65,6 +67,7 @@ impl LabStore {
         Self {
             sessions: Arc::new(RwLock::new(BTreeMap::new())),
             desk_order: Arc::default(),
+            launches: Arc::default(),
             tx,
             demo_mode,
             lan_mode,
@@ -86,51 +89,73 @@ impl LabStore {
 
     /// Applies an event and broadcasts the result. A redelivered event changes nothing.
     pub async fn ingest(&self, raw_event: AgentEvent) -> AgentSession {
-        let mut event = redact_event(&raw_event);
+        let event = self.redacted(&raw_event);
+        let mut sessions = self.sessions.write().await;
+        self.apply_all(&mut sessions, std::slice::from_ref(&event));
+        sessions[&event.session_id].clone()
+    }
+
+    /// Applies events that were found together. Sessions are linked to launched agents only
+    /// after all of them, so the first one does not get a terminal that fits another one too.
+    pub async fn ingest_all(&self, raw_events: Vec<AgentEvent>) {
+        let events: Vec<_> = raw_events.iter().map(|event| self.redacted(event)).collect();
+        let mut sessions = self.sessions.write().await;
+        self.apply_all(&mut sessions, &events);
+    }
+
+    fn redacted(&self, raw_event: &AgentEvent) -> AgentEvent {
+        let mut event = redact_event(raw_event);
         if self.lan_mode {
             // Command previews and error messages stay on loopback only, so raw arguments and
             // command output never cross the LAN.
             event.payload.detail = None;
             event.payload.error_message = None;
         }
-        let (updated, opened_window) = {
-            let mut guard = self.sessions.write().await;
-            let existing = guard.get(&event.session_id);
-            if let Some(session) = existing.filter(|s| s.seen_event_ids.contains(&event.event_id)) {
-                return session.clone();
-            }
-            let evicted = match existing {
-                None if guard.len() >= MAX_SESSIONS => eviction_candidate(&guard),
-                _ => None,
-            };
-            let previous_window = existing.map_or(0, |s| s.dwell_window);
-            let mut next = reduce_session(existing, &event);
-            enforce_status(&mut next);
-            if let Some(session_id) = &evicted {
-                guard.remove(session_id);
-            }
-            guard.insert(next.session_id.clone(), next.clone());
-            // Sent under the lock, here and below. Otherwise this could arrive after the removal
-            // or the end of a launched desk, and no later message would correct it.
-            if let Some(session_id) = evicted {
-                tracing::warn!(limit = MAX_SESSIONS, "session limit reached; removed the oldest");
-                let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
-            }
-            let _ = self.tx.send(ServerMessage::SessionUpsert { session: next.clone() });
-            let opened_window = next.dwell_window != previous_window;
-            (next, opened_window)
-        };
+        event
+    }
 
-        if opened_window {
+    /// Broadcasts happen under the lock, here and below. Otherwise an update could arrive after
+    /// the removal or the end of a launched desk, and no later message would correct it.
+    fn apply_all(&self, sessions: &mut BTreeMap<String, AgentSession>, events: &[AgentEvent]) {
+        let mut applied = Vec::with_capacity(events.len());
+        for event in events {
+            let is_new = !sessions.contains_key(&event.session_id);
+            if self.apply(sessions, event) {
+                applied.push((event, is_new));
+            }
+        }
+        self.link_and_broadcast(sessions, &applied);
+    }
+
+    /// Returns false for a redelivered event. The caller broadcasts the new state.
+    fn apply(&self, sessions: &mut BTreeMap<String, AgentSession>, event: &AgentEvent) -> bool {
+        let existing = sessions.get(&event.session_id);
+        if existing.is_some_and(|s| s.seen_event_ids.contains(&event.event_id)) {
+            return false;
+        }
+        let evicted = match existing {
+            None if sessions.len() >= MAX_SESSIONS => eviction_candidate(sessions),
+            _ => None,
+        };
+        let previous_window = existing.map_or(0, |s| s.dwell_window);
+        let mut next = reduce_session(existing, event);
+        enforce_status(&mut next);
+        let window = next.dwell_window;
+        sessions.insert(next.session_id.clone(), next);
+        if let Some(session_id) = evicted {
+            sessions.remove(&session_id);
+            tracing::warn!(limit = MAX_SESSIONS, "session limit reached; removed the oldest");
+            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+        }
+        if window != previous_window {
             let store = self.clone();
-            let session_id = updated.session_id.clone();
-            let window = updated.dwell_window;
+            let session_id = event.session_id.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(MIN_STATE_DWELL).await;
                 store.apply_pending_state(&session_id, window).await;
             });
         }
-        updated
+        true
     }
 
     /// Ends a dwell window, unless it was already closed and another one opened since.
@@ -330,6 +355,9 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             dwell_window: 0,
             seen_event_ids: VecDeque::new(),
             active_tool_started_at: None,
+            session_started_at: None,
+            workspace_known: false,
+            replaced_in: None,
         },
     };
 
@@ -342,10 +370,14 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     }
     if let Some(workspace) = &event.payload.workspace_path {
         session.workspace_path = workspace.clone();
+        session.workspace_known = true;
     }
     if let Some(branch) = &event.payload.git_branch {
         session.git_branch = Some(branch.clone());
     }
+    // A session that has ended is not what a running agent works on.
+    session.session_started_at =
+        event.payload.session_started_at.filter(|_| event.kind != EventKind::SessionEnd);
     // The PID of a launched desk comes from its terminal.
     if let Some(pid) = event.payload.pid.filter(|_| session.terminal_id.is_none()) {
         session.pid = Some(pid);

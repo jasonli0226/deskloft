@@ -19,7 +19,9 @@ use crate::terminal::tests::{forget, insert, terminal};
 use crate::terminal::tmux::Tmux;
 use crate::terminal::TerminalStatus::{self, Exited, Lost, Running};
 
+mod claude_link;
 mod lifetime;
+mod log_link;
 mod ordering;
 
 const PID: u32 = 4242;
@@ -82,6 +84,13 @@ async fn link(store: &LabStore, session_id: &str, terminal: &Terminal) {
 
 fn received(rx: &mut broadcast::Receiver<ServerMessage>) -> Vec<ServerMessage> {
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+/// The sessions that have `terminal`.
+async fn desks_of(store: &LabStore, terminal: &Terminal) -> Vec<String> {
+    let id = Some(terminal.meta.terminal_id.to_string());
+    let sessions = store.snapshot().await;
+    sessions.into_iter().filter(|s| s.terminal_id == id).map(|s| s.session_id).collect()
 }
 
 fn removed_ids(messages: &[ServerMessage]) -> Vec<&str> {

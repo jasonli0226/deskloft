@@ -9,9 +9,10 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
+use serde_json::Value;
 
 use self::log::Translator;
-use crate::follow::{read_header, Follower, Identity, RECENT};
+use crate::follow::{parse_time, read_header, Follower, Identity, RECENT};
 use crate::model::{AgentEvent, AgentKind};
 use crate::watch::{modified_since, Source};
 
@@ -30,6 +31,7 @@ struct Header {
     root: Option<PathBuf>,
     profile: Option<String>,
     kind: Option<String>,
+    ts: Value,
 }
 
 /// `$JAS_HOME/sessions`, or `~/.jas/sessions`.
@@ -88,6 +90,7 @@ impl JasLogs {
             display_name: Some(display_name),
             parent_session_id: None,
             root: header.root,
+            started_at: parse_time(&header.ts),
         };
         let translator = Translator::new(header.kind.as_deref() == Some("run"));
         Follower::open(path, translator, identity, now).map(Some)
@@ -106,7 +109,7 @@ mod tests {
     use super::*;
     use crate::model::{AgentKind, EventKind};
     use chrono::Duration;
-    use serde_json::{json, Value};
+    use serde_json::json;
     use std::fs::{self, OpenOptions};
     use std::io::Write;
 
@@ -166,6 +169,28 @@ mod tests {
         assert_eq!(first.payload.git_branch.as_deref(), Some("main"));
         assert!(first.payload.workspace_path.as_deref().unwrap().ends_with("/repo"));
         assert!(logs.poll(now).is_empty());
+    }
+
+    #[test]
+    fn reports_the_start_time() {
+        let fixture = Fixture::new();
+        let now = Utc::now();
+        let started = now - Duration::hours(5);
+        fixture.start(started, "default", "");
+        fixture.write("session_resumed", now, json!({}));
+        let events = fixture.logs().poll(now);
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.payload.session_started_at == Some(started)));
+
+        // Without a time, the rest of the first line still counts.
+        for ts in [json!("soon"), json!(null)] {
+            let fixture = Fixture::new();
+            fixture.write("session_started", now, json!({"root": "/work", "ts": ts}));
+            fixture.write("turn_started", now, json!({}));
+            let events = fixture.logs().poll(now);
+            assert_eq!(events[0].payload.session_started_at, None);
+            assert_eq!(events[0].payload.workspace_path.as_deref(), Some("/work"));
+        }
     }
 
     #[test]
