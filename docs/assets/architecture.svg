@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-label="DeskLoft System Architecture Diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" role="img" aria-label="DeskLoft System Architecture Diagram">
   <defs>
     <linearGradient id="archBg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0b1120"/>
@@ -13,174 +13,178 @@
     <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
     </marker>
-    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    <marker id="arrowPink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f472b6"/>
     </marker>
   </defs>
 
   <!-- Canvas -->
-  <rect x="2" y="2" width="1196" height="556" rx="18" fill="url(#archBg)" stroke="#26344f" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="616" rx="18" fill="url(#archBg)" stroke="#26344f" stroke-width="2"/>
 
   <!-- Header -->
-  <text x="36" y="42" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800">DeskLoft System Architecture</text>
-  <text x="36" y="64" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13">Single-binary Rust hub (127.0.0.1:4517 default) + read-only log watchers + strict redaction + procedural 3D React Three Fiber client</text>
+  <text x="36" y="40" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800">DeskLoft System Architecture</text>
+  <text x="36" y="62" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13">Single-binary Rust hub (127.0.0.1:4517 default) · read-only watchers + redaction · opt-in local tmux control plane · procedural 3D R3F client</text>
 
-  <!-- Column 1: Local AI Agents -->
-  <g transform="translate(32, 86)">
-    <rect x="0" y="0" width="246" height="360" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
-    <text x="16" y="26" fill="#e2e8f0" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">1. CODING AGENTS</text>
+  <!-- Column 1: Coding Agents -->
+  <g transform="translate(32, 82)">
+    <rect x="0" y="0" width="246" height="338" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+    <text x="16" y="25" fill="#e2e8f0" font-family="Inter, -apple-system, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em">1. CODING AGENTS</text>
 
-    <!-- Claude Code -->
-    <rect x="14" y="42" width="218" height="44" rx="8" fill="#182235" stroke="#ff5f45" stroke-opacity="0.6" stroke-width="1.2"/>
-    <circle cx="28" cy="58" r="4.5" fill="#ff5f45"/>
-    <text x="40" y="62" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Claude Code</text>
-    <text x="40" y="77" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">deskloft hook (stdin → HTTP)</text>
+    <rect x="14" y="38" width="218" height="42" rx="8" fill="#182235" stroke="#ff5f45" stroke-opacity="0.6" stroke-width="1.2"/>
+    <circle cx="28" cy="53" r="4.5" fill="#ff5f45"/>
+    <text x="40" y="57" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Claude Code</text>
+    <text x="40" y="72" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">deskloft hook (stdin → HTTP)</text>
 
-    <!-- Codex CLI -->
-    <rect x="14" y="94" width="218" height="44" rx="8" fill="#182235" stroke="#22d39b" stroke-opacity="0.6" stroke-width="1.2"/>
-    <circle cx="28" cy="110" r="4.5" fill="#22d39b"/>
-    <text x="40" y="114" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Codex CLI</text>
-    <text x="40" y="129" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">~/.codex/sessions (read-only)</text>
+    <rect x="14" y="87" width="218" height="42" rx="8" fill="#182235" stroke="#22d39b" stroke-opacity="0.6" stroke-width="1.2"/>
+    <circle cx="28" cy="102" r="4.5" fill="#22d39b"/>
+    <text x="40" y="106" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Codex CLI</text>
+    <text x="40" y="121" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">~/.codex/sessions (read-only)</text>
 
-    <!-- Antigravity -->
-    <rect x="14" y="146" width="218" height="44" rx="8" fill="#182235" stroke="#32b8ff" stroke-opacity="0.6" stroke-width="1.2"/>
-    <circle cx="28" cy="162" r="4.5" fill="#32b8ff"/>
-    <text x="40" y="166" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Google Antigravity</text>
-    <text x="40" y="181" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">~/.gemini/ transcripts + DB</text>
+    <rect x="14" y="136" width="218" height="42" rx="8" fill="#182235" stroke="#32b8ff" stroke-opacity="0.6" stroke-width="1.2"/>
+    <circle cx="28" cy="151" r="4.5" fill="#32b8ff"/>
+    <text x="40" y="155" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Google Antigravity</text>
+    <text x="40" y="170" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">~/.gemini/ transcripts + DB</text>
 
-    <!-- jas -->
-    <rect x="14" y="198" width="218" height="44" rx="8" fill="#182235" stroke="#ec4899" stroke-opacity="0.6" stroke-width="1.2"/>
-    <circle cx="28" cy="214" r="4.5" fill="#ec4899"/>
-    <text x="40" y="218" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">jas (jas-agent)</text>
-    <text x="40" y="233" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">~/.jas/sessions (read-only)</text>
+    <rect x="14" y="185" width="218" height="42" rx="8" fill="#182235" stroke="#ec4899" stroke-opacity="0.6" stroke-width="1.2"/>
+    <circle cx="28" cy="200" r="4.5" fill="#ec4899"/>
+    <text x="40" y="204" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">jas (jas-agent)</text>
+    <text x="40" y="219" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">~/.jas/sessions (read-only)</text>
 
-    <!-- Pi Agent -->
-    <rect x="14" y="250" width="218" height="44" rx="8" fill="#182235" stroke="#a855f7" stroke-opacity="0.6" stroke-width="1.2"/>
-    <circle cx="28" cy="266" r="4.5" fill="#a855f7"/>
-    <text x="40" y="270" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Pi Agent</text>
-    <text x="40" y="285" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">~/.pi/agent/sessions</text>
+    <rect x="14" y="234" width="218" height="42" rx="8" fill="#182235" stroke="#a855f7" stroke-opacity="0.6" stroke-width="1.2"/>
+    <circle cx="28" cy="249" r="4.5" fill="#a855f7"/>
+    <text x="40" y="253" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Pi Agent</text>
+    <text x="40" y="268" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">~/.pi/agent/sessions</text>
 
-    <!-- Custom Webhook -->
-    <rect x="14" y="302" width="218" height="44" rx="8" fill="#182235" stroke="#fbbf24" stroke-opacity="0.6" stroke-width="1.2"/>
-    <circle cx="28" cy="318" r="4.5" fill="#fbbf24"/>
-    <text x="40" y="322" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Custom / Scripts</text>
-    <text x="40" y="337" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">POST /api/v1/events (JSON)</text>
+    <rect x="14" y="283" width="218" height="42" rx="8" fill="#182235" stroke="#fbbf24" stroke-opacity="0.6" stroke-width="1.2"/>
+    <circle cx="28" cy="298" r="4.5" fill="#fbbf24"/>
+    <text x="40" y="302" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Custom / Scripts</text>
+    <text x="40" y="317" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">POST /api/v1/events (JSON)</text>
   </g>
 
   <!-- Column 2: Privacy & Security Boundary -->
-  <g transform="translate(324, 86)">
-    <rect x="0" y="0" width="224" height="360" rx="14" fill="#101829" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 4"/>
-    <text x="16" y="26" fill="#fde68a" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">2. PRIVACY BOUNDARY</text>
+  <g transform="translate(324, 82)">
+    <rect x="0" y="0" width="224" height="338" rx="14" fill="#101829" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="16" y="25" fill="#fde68a" font-family="Inter, -apple-system, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em">2. PRIVACY BOUNDARY</text>
 
-    <!-- Command Summarizer -->
-    <rect x="14" y="48" width="196" height="82" rx="10" fill="#182235" stroke="#475569" stroke-width="1.2"/>
-    <text x="26" y="70" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Command Summarizer</text>
-    <text x="26" y="88" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10.5">src/command_summary.rs</text>
-    <text x="26" y="106" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Keeps program + subcmd</text>
-    <text x="26" y="120" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Drops args, prompts, files</text>
+    <rect x="14" y="40" width="196" height="80" rx="10" fill="#182235" stroke="#475569" stroke-width="1.2"/>
+    <text x="26" y="61" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Command Summarizer</text>
+    <text x="26" y="77" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">src/command_summary.rs</text>
+    <text x="26" y="95" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Keeps program + subcmd</text>
+    <text x="26" y="109" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Drops args, prompts, files</text>
 
-    <!-- Redactor -->
-    <rect x="14" y="144" width="196" height="92" rx="10" fill="#182235" stroke="#22c55e" stroke-opacity="0.55" stroke-width="1.2"/>
-    <text x="26" y="166" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Redaction Pipeline</text>
-    <text x="26" y="184" fill="#86efac" font-family="ui-monospace, Menlo, monospace" font-size="10.5">src/redact.rs</text>
-    <text x="26" y="202" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Scrubs home paths (~),</text>
-    <text x="26" y="216" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">API keys, Bearer tokens,</text>
-    <text x="26" y="230" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">PEM headers &amp; .env values</text>
+    <rect x="14" y="130" width="196" height="92" rx="10" fill="#182235" stroke="#22c55e" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="26" y="151" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Redaction Pipeline</text>
+    <text x="26" y="167" fill="#86efac" font-family="ui-monospace, Menlo, monospace" font-size="10">src/redact.rs</text>
+    <text x="26" y="185" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Scrubs ~, API keys, tokens,</text>
+    <text x="26" y="199" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">PEM headers &amp; .env values</text>
+    <text x="26" y="213" fill="#fde68a" font-family="Inter, sans-serif" font-size="10">detail &amp; errorMsg: loopback</text>
 
-    <!-- Origin & Token Guard -->
-    <rect x="14" y="250" width="196" height="94" rx="10" fill="#182235" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.2"/>
-    <text x="26" y="272" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Origin &amp; Auth Guard</text>
-    <text x="26" y="290" fill="#fde68a" font-family="ui-monospace, Menlo, monospace" font-size="10.5">src/origin.rs · hook_token</text>
-    <text x="26" y="308" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Loopback Host/Origin check</text>
-    <text x="26" y="322" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Bearer + WS subprotocol</text>
-    <text x="26" y="336" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">256 KiB payload cap</text>
+    <rect x="14" y="232" width="196" height="92" rx="10" fill="#182235" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="26" y="253" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Origin, Auth &amp; Framing</text>
+    <text x="26" y="269" fill="#fde68a" font-family="ui-monospace, Menlo, monospace" font-size="10">origin · auth · framing</text>
+    <text x="26" y="287" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Host/Origin + Bearer/WS auth</text>
+    <text x="26" y="301" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">frame-ancestors 'none' / DENY</text>
+    <text x="26" y="315" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">256 KiB cap · no proxy ctl</text>
   </g>
 
-  <!-- Column 3: Rust Hub (deskloft) -->
-  <g transform="translate(594, 86)">
-    <rect x="0" y="0" width="254" height="360" rx="14" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.6"/>
-    <text x="16" y="26" fill="#7dd3fc" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">3. RUST HUB (TOKIO + AXUM)</text>
+  <!-- Column 3: Rust Hub -->
+  <g transform="translate(594, 82)">
+    <rect x="0" y="0" width="254" height="338" rx="14" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.6"/>
+    <text x="16" y="25" fill="#7dd3fc" font-family="Inter, -apple-system, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em">3. RUST HUB (TOKIO + AXUM)</text>
 
-    <!-- State Reducer -->
-    <rect x="14" y="48" width="226" height="106" rx="10" fill="#182235" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.2"/>
-    <text x="26" y="70" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Canonical State Reducer</text>
-    <text x="26" y="88" fill="#7dd3fc" font-family="ui-monospace, Menlo, monospace" font-size="10.5">src/state.rs · src/classify.rs</text>
-    <text x="26" y="106" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• 9 canonical activity states</text>
-    <text x="26" y="122" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• 800ms dwell + urgent bypass</text>
-    <text x="26" y="138" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Event dedup &amp; 500 session cap</text>
+    <rect x="14" y="40" width="226" height="104" rx="10" fill="#182235" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.2"/>
+    <text x="26" y="61" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">State &amp; Desk Reducer</text>
+    <text x="26" y="77" fill="#7dd3fc" font-family="ui-monospace, Menlo, monospace" font-size="10">state · classify · desk</text>
+    <text x="26" y="95" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">• 9 states · 800ms dwell · 150 logs</text>
+    <text x="26" y="110" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">• Links launched tmux desks</text>
+    <text x="26" y="125" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">• Dedup + 500 session cap (+32 ctl)</text>
 
-    <!-- Liveness Sweeper -->
-    <rect x="14" y="168" width="226" height="72" rx="10" fill="#182235" stroke="#475569" stroke-width="1.2"/>
-    <text x="26" y="190" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">PID &amp; TTL Sweeper (5s)</text>
-    <text x="26" y="208" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">src/process.rs · src/git.rs</text>
-    <text x="26" y="226" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Local PID liveness + branch lookup</text>
+    <rect x="14" y="154" width="226" height="66" rx="10" fill="#182235" stroke="#475569" stroke-width="1.2"/>
+    <text x="26" y="175" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">PID &amp; TTL Sweeper (5s)</text>
+    <text x="26" y="191" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">src/process.rs · src/git.rs</text>
+    <text x="26" y="208" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Local PID liveness + branch lookup</text>
 
-    <!-- HTTP / WS Server -->
-    <rect x="14" y="254" width="226" height="90" rx="10" fill="#182235" stroke="#22c55e" stroke-opacity="0.55" stroke-width="1.2"/>
-    <text x="26" y="276" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Axum HTTP + WS Server</text>
-    <text x="26" y="294" fill="#86efac" font-family="ui-monospace, Menlo, monospace" font-size="10.5">src/server.rs (:4517)</text>
-    <text x="26" y="312" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10.5">GET /api/v1/{health,state}</text>
-    <text x="26" y="328" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10.5">WS  /ws (deskloft.v1 deltas)</text>
+    <rect x="14" y="230" width="226" height="94" rx="10" fill="#182235" stroke="#22c55e" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="26" y="251" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Axum HTTP + WS Server</text>
+    <text x="26" y="267" fill="#86efac" font-family="ui-monospace, Menlo, monospace" font-size="10">src/server.rs (:4517)</text>
+    <text x="26" y="284" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">GET /api/v1/{health,state}</text>
+    <text x="26" y="299" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">DELETE /api/v1/sessions/{id}</text>
+    <text x="26" y="314" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">WS /ws (deskloft.v1 deltas)</text>
   </g>
 
   <!-- Column 4: 3D Web Client -->
-  <g transform="translate(894, 86)">
-    <rect x="0" y="0" width="274" height="360" rx="14" fill="#0f172a" stroke="#a855f7" stroke-opacity="0.65" stroke-width="1.6"/>
-    <text x="16" y="26" fill="#d8b4fe" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">4. 3D WEB CLIENT (R3F)</text>
+  <g transform="translate(894, 82)">
+    <rect x="0" y="0" width="274" height="338" rx="14" fill="#0f172a" stroke="#a855f7" stroke-opacity="0.65" stroke-width="1.6"/>
+    <text x="16" y="25" fill="#d8b4fe" font-family="Inter, -apple-system, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em">4. 3D WEB CLIENT (R3F)</text>
 
-    <!-- Zustand Store -->
-    <rect x="14" y="48" width="246" height="62" rx="10" fill="#182235" stroke="#a855f7" stroke-opacity="0.45" stroke-width="1.2"/>
-    <text x="26" y="70" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Zustand Live Store</text>
-    <text x="26" y="88" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10.5">store.ts · auth.ts · reconnect.ts</text>
-    <text x="26" y="102" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Zero-jank WS snapshot &amp; delta sync</text>
+    <rect x="14" y="40" width="246" height="58" rx="10" fill="#182235" stroke="#a855f7" stroke-opacity="0.45" stroke-width="1.2"/>
+    <text x="26" y="60" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Zustand Live Stores</text>
+    <text x="26" y="76" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">store · auth · controlStore</text>
+    <text x="26" y="90" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10">WS delta sync + terminal state</text>
 
-    <!-- Procedural 3D Loft -->
-    <rect x="14" y="122" width="246" height="84" rx="10" fill="#182235" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2"/>
-    <text x="26" y="144" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Procedural 3D Loft Scene</text>
-    <text x="26" y="162" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Chibi avatars, desks &amp; lounge sofa</text>
-    <text x="26" y="178" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Tethered sub-agent hot-desk pods</text>
-    <text x="26" y="194" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Auto / Day / Evening lighting</text>
+    <rect x="14" y="108" width="246" height="86" rx="10" fill="#182235" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="26" y="128" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Dynamic 3D Loft Scene</text>
+    <text x="26" y="145" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">• Scales to 16 desks + overflow menu</text>
+    <text x="26" y="160" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">• Urgency Wall Screen + sub-agent pods</text>
+    <text x="26" y="175" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">• Expressive lounge idle + Day/Evening</text>
 
-    <!-- Agent Inspector -->
-    <rect x="14" y="218" width="246" height="62" rx="10" fill="#182235" stroke="#22c55e" stroke-opacity="0.5" stroke-width="1.2"/>
-    <text x="26" y="240" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Agent Inspector Panel</text>
-    <text x="26" y="258" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">Overview · Filterable Timeline · Sub-Agents</text>
-    <text x="26" y="272" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">Resizable drawer, copy &amp; JSON/MD export</text>
+    <rect x="14" y="204" width="246" height="62" rx="10" fill="#182235" stroke="#22c55e" stroke-opacity="0.5" stroke-width="1.2"/>
+    <text x="26" y="224" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Agent Inspector &amp; Launcher</text>
+    <text x="26" y="241" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">Overview · Timeline · Sub-Agents · Control</text>
+    <text x="26" y="256" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10">Error reasons, Dismiss, New agent dialog</text>
 
-    <!-- Approval Alerts -->
-    <rect x="14" y="292" width="246" height="52" rx="10" fill="#182235" stroke="#fbbf24" stroke-opacity="0.6" stroke-width="1.2"/>
-    <text x="26" y="314" fill="#fde68a" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Approval Alerts (Opt-In)</text>
-    <text x="26" y="332" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">1.5s dwell chime + desktop notification</text>
+    <rect x="14" y="276" width="246" height="48" rx="10" fill="#182235" stroke="#fbbf24" stroke-opacity="0.6" stroke-width="1.2"/>
+    <text x="26" y="296" fill="#fde68a" font-family="Inter, sans-serif" font-size="12" font-weight="700">Approval Alerts (Opt-In)</text>
+    <text x="26" y="313" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">1.5s dwell chime + alert + per-desk mute</text>
   </g>
 
-  <!-- Horizontal Flow Arrows -->
-  <!-- Col 1 -> Col 2 -->
-  <line x1="278" y1="266" x2="320" y2="266" stroke="#fbbf24" stroke-width="2.5" marker-end="url(#arrowAmber)"/>
-  <!-- Col 2 -> Col 3 -->
-  <line x1="548" y1="266" x2="590" y2="266" stroke="#22c55e" stroke-width="2.5" marker-end="url(#arrowGreen)"/>
-  <!-- Col 3 -> Col 4 -->
-  <line x1="848" y1="266" x2="890" y2="266" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arrowCyan)"/>
+  <!-- Main Telemetry Flow Arrows -->
+  <line x1="278" y1="250" x2="320" y2="250" stroke="#fbbf24" stroke-width="2.4" marker-end="url(#arrowAmber)"/>
+  <line x1="548" y1="250" x2="590" y2="250" stroke="#22c55e" stroke-width="2.4" marker-end="url(#arrowGreen)"/>
+  <line x1="848" y1="250" x2="890" y2="250" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#arrowCyan)"/>
 
-  <!-- Bottom Strip: LAN / Tailscale & Roadmap -->
-  <g transform="translate(32, 468)">
-    <rect x="0" y="0" width="1136" height="68" rx="12" fill="#0f172a" stroke="#26344f" stroke-width="1.4"/>
+  <!-- Row 2: Bi-Directional Control Plane (--control, shipped!) -->
+  <g transform="translate(32, 434)">
+    <rect x="0" y="0" width="1136" height="92" rx="14" fill="#1a1122" stroke="#f472b6" stroke-opacity="0.6" stroke-width="1.5"/>
+    <text x="18" y="23" fill="#f9a8d4" font-family="Inter, -apple-system, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em">OPT-IN LOCAL COMMAND PLANE (deskloft hub --control · LOOPBACK ONLY · SEPARATE CONTROL TOKEN · NO --lan OR PROXY)</text>
 
-    <!-- Left pill: Localhost -->
-    <rect x="16" y="14" width="320" height="40" rx="8" fill="#172554" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/>
-    <circle cx="32" cy="34" r="5" fill="#22c55e"/>
-    <text x="45" y="31" fill="#f8fafc" font-family="Inter, sans-serif" font-size="12" font-weight="700">Default: Single-Host Loopback</text>
-    <text x="45" y="46" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10.5">deskloft hub → http://127.0.0.1:4517</text>
+    <!-- Box 1: Browser Control UI -->
+    <rect x="16" y="34" width="270" height="46" rx="8" fill="#231630" stroke="#f472b6" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="28" y="53" fill="#fdf2f8" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">New Agent Dialog &amp; xterm.js Tab</text>
+    <text x="28" y="69" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">web/src/control/ (token in tab)</text>
 
-    <!-- Middle pill: LAN / Tailscale -->
-    <rect x="352" y="14" width="402" height="40" rx="8" fill="#1f1b13" stroke="#fbbf24" stroke-opacity="0.5" stroke-width="1"/>
-    <circle cx="368" cy="34" r="5" fill="#fbbf24"/>
-    <text x="381" y="31" fill="#fde68a" font-family="Inter, sans-serif" font-size="12" font-weight="700">Remote Browser: LAN / Tailscale Serve</text>
-    <text x="381" y="46" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">--lan --token $DESKLOFT_TOKEN (WS subprotocol)</text>
+    <!-- Box 2: Control API & Terminal Socket -->
+    <rect x="330" y="34" width="336" height="46" rx="8" fill="#231630" stroke="#f472b6" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="342" y="53" fill="#fdf2f8" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Control API &amp; Terminal WS (Unredacted)</text>
+    <text x="342" y="69" fill="#fbcfe8" font-family="ui-monospace, Menlo, monospace" font-size="10">/api/v1/{control,terminals} · /ws/terminals/{id}</text>
 
-    <!-- Right pill: Remote Node -->
-    <rect x="770" y="14" width="350" height="40" rx="8" fill="#1b1528" stroke="#a855f7" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="4 3"/>
-    <circle cx="786" cy="34" r="5" fill="#a855f7"/>
-    <text x="799" y="31" fill="#e9d5ff" font-family="Inter, sans-serif" font-size="12" font-weight="700">Multi-PC Node (Phase 2 Roadmap)</text>
-    <text x="799" y="46" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">deskloft node --hub &lt;url&gt; → authenticated push</text>
+    <!-- Box 3: Private tmux Server -->
+    <rect x="710" y="34" width="410" height="46" rx="8" fill="#231630" stroke="#f472b6" stroke-opacity="0.55" stroke-width="1.2"/>
+    <text x="722" y="53" fill="#fdf2f8" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Private tmux Server (src/terminal/ · tmux 3.2+)</text>
+    <text x="722" y="69" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="10.5">Launches claude/codex/agy/pi/jas · up to 32 terminals · survives restart</text>
+
+    <!-- Bidirectional arrows -->
+    <line x1="290" y1="57" x2="326" y2="57" stroke="#f472b6" stroke-width="2.2" marker-start="url(#arrowPink)" marker-end="url(#arrowPink)"/>
+    <line x1="670" y1="57" x2="706" y2="57" stroke="#f472b6" stroke-width="2.2" marker-start="url(#arrowPink)" marker-end="url(#arrowPink)"/>
+  </g>
+
+  <!-- Row 3: Deployment Modes Strip -->
+  <g transform="translate(32, 540)">
+    <rect x="0" y="0" width="1136" height="60" rx="12" fill="#0f172a" stroke="#26344f" stroke-width="1.4"/>
+
+    <rect x="14" y="10" width="332" height="40" rx="8" fill="#172554" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="30" cy="30" r="4.5" fill="#22c55e"/>
+    <text x="42" y="27" fill="#f8fafc" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Default: Loopback Watch-Only</text>
+    <text x="42" y="42" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">scripts/start.sh → http://127.0.0.1:4517</text>
+
+    <rect x="360" y="10" width="366" height="40" rx="8" fill="#231630" stroke="#f472b6" stroke-opacity="0.5" stroke-width="1"/>
+    <circle cx="376" cy="30" r="4.5" fill="#f472b6"/>
+    <text x="388" y="27" fill="#fbcfe8" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Local Launch &amp; Control (--control)</text>
+    <text x="388" y="42" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">deskloft hub --control (127.0.0.1 + tmux)</text>
+
+    <rect x="740" y="10" width="382" height="40" rx="8" fill="#1f1b13" stroke="#fbbf24" stroke-opacity="0.5" stroke-width="1"/>
+    <circle cx="756" cy="30" r="4.5" fill="#fbbf24"/>
+    <text x="768" y="27" fill="#fde68a" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Remote Browser: LAN / Tailscale Serve</text>
+    <text x="768" y="42" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="10">--lan --token $DESKLOFT_TOKEN (read-only)</text>
   </g>
 </svg>

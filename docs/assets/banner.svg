@@ -192,7 +192,7 @@
       Real-time 3D virtual office loft for your AI coding agents.
     </text>
     <text x="2" y="143" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">
-      Watch agents code, run tests, spawn sub-agents, and request approvals — privately on localhost or LAN.
+      Watch, launch, and control AI coding agents in real time — privately on localhost or LAN.
     </text>
 
     <!-- Agent pills row 1 -->
