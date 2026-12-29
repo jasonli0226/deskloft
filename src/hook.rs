@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::claude::{map_hooks, HookInput};
 use crate::git;
+use crate::hook_token;
 use crate::model::{AgentEvent, AgentKind};
 use crate::process::claude_ancestor_pid;
 use crate::redact::redact_event;
@@ -34,6 +35,7 @@ pub fn run(port: u16, token: Option<&str>, verbose: bool) {
 
 fn forward_stdin(port: u16, token: Option<&str>) -> Result<(), String> {
     let raw = read_payload(io::stdin().lock())?;
+    let token = hook_token::resolve(token, hook_token::default_path(port).as_deref())?;
     let mut events = build_events(&raw);
 
     // Process lookup spawns `ps`, so do it once per session or prompt, not per tool call.
@@ -43,7 +45,7 @@ fn forward_stdin(port: u16, token: Option<&str>) -> Result<(), String> {
             event.payload.pid = pid;
         }
     }
-    events.iter().try_for_each(|event| post_event(port, token, event))
+    events.iter().try_for_each(|event| post_event(port, token.as_deref(), event))
 }
 
 fn read_payload(mut input: impl Read) -> Result<String, String> {

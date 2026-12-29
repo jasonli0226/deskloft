@@ -6,13 +6,26 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::claude::HOOK_EVENTS;
+use crate::hook_token;
 
 /// Seconds before Claude Code gives up on the hook; the hook's own timeouts are shorter.
 const HOOK_TIMEOUT_SECS: u32 = 2;
 const COMMAND_MARKER: &str = "deskloft' hook --port ";
 
+pub struct Options {
+    /// Settings file, or `None` for Claude Code's default.
+    pub settings: Option<PathBuf>,
+    pub port: u16,
+    /// Hub token to store for the hooks. Without one, a stored token is kept.
+    pub token: Option<String>,
+    pub token_file: Option<PathBuf>,
+    pub remove: bool,
+    pub write: bool,
+}
+
 /// Prints the planned change, and applies it when `write` is set.
-pub fn run(settings: Option<PathBuf>, port: u16, remove: bool, write: bool) -> Result<(), String> {
+pub fn run(options: Options) -> Result<(), String> {
+    let Options { settings, port, token, token_file, remove, write } = options;
     let path = match settings {
         Some(path) => path,
         None => default_settings_path()?,
@@ -34,8 +47,9 @@ pub fn run(settings: Option<PathBuf>, port: u16, remove: bool, write: bool) -> R
         }
         None => println!("Action:   remove DeskLoft hooks"),
     }
+    update_token(token_file.as_deref(), token.as_deref(), remove, write)?;
     if next == current {
-        println!("Already up to date.");
+        println!("Settings are already up to date.");
     } else if write {
         write_settings(&path, &next)?;
         println!("Written. Existing hooks were kept.");
@@ -44,6 +58,42 @@ pub fn run(settings: Option<PathBuf>, port: u16, remove: bool, write: bool) -> R
     }
     if write {
         remove_old_backup(&path)?;
+    }
+    Ok(())
+}
+
+/// Stores or removes the hub token when `write` is set. Never prints the token itself.
+fn update_token(
+    file: Option<&Path>,
+    token: Option<&str>,
+    remove: bool,
+    write: bool,
+) -> Result<(), String> {
+    let Some(file) = file else {
+        return match token {
+            Some(_) if !remove => Err("cannot store the hub token: HOME is not set".into()),
+            _ => Ok(()),
+        };
+    };
+    let shown = file.display();
+    match token {
+        _ if remove && write => {
+            if hook_token::remove(file)? {
+                println!("Token:    removed {shown}");
+            }
+        }
+        _ if remove => {
+            if file.exists() {
+                println!("Token:    would remove {shown}");
+            }
+        }
+        Some(token) if write => {
+            hook_token::store(file, token)?;
+            println!("Token:    stored in {shown}");
+        }
+        Some(_) => println!("Token:    would be stored in {shown}"),
+        None if file.exists() => println!("Token:    already stored in {shown}"),
+        None => println!("Token:    none (pass --token if the hub requires one)"),
     }
     Ok(())
 }
@@ -203,6 +253,41 @@ mod tests {
         assert_eq!(command, r"'/a b/it'\''s/deskloft' hook --port 4517 || true");
     }
 
+    fn options(dir: &Path, token: Option<&str>, remove: bool, write: bool) -> Options {
+        Options {
+            settings: Some(dir.join("settings.json")),
+            port: 4517,
+            token: token.map(String::from),
+            token_file: Some(dir.join("config/hook-token-4517")),
+            remove,
+            write,
+        }
+    }
+
+    #[test]
+    fn token_is_stored_outside_the_settings_until_removed() {
+        let dir = std::env::temp_dir().join(format!("deskloft-install-{}", uuid::Uuid::new_v4()));
+        let token_file = dir.join("config/hook-token-4517");
+
+        run(options(&dir, Some("t0k-secret"), false, false)).unwrap();
+        let after_dry_run = token_file.exists();
+        run(options(&dir, Some("t0k-secret"), false, true)).unwrap();
+        run(options(&dir, None, false, true)).unwrap();
+        let stored = hook_token::resolve(None, Some(&token_file));
+        let settings = fs::read_to_string(dir.join("settings.json")).unwrap();
+        run(options(&dir, Some("t0k-secret"), true, false)).unwrap();
+        let after_dry_removal = token_file.exists();
+        run(options(&dir, Some("t0k-secret"), true, true)).unwrap();
+        let after_removal = token_file.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!after_dry_run);
+        assert_eq!(stored.unwrap().as_deref(), Some("t0k-secret"));
+        assert!(!settings.contains("t0k-secret"));
+        assert!(after_dry_removal);
+        assert!(!after_removal);
+    }
+
     #[test]
     fn writing_leaves_no_copies_of_the_settings_behind() {
         let dir = std::env::temp_dir().join(format!("deskloft-install-{}", uuid::Uuid::new_v4()));
@@ -212,7 +297,7 @@ mod tests {
         // Left by an older DeskLoft version.
         fs::write(dir.join("settings.json.deskloft-backup"), "{}").unwrap();
 
-        run(Some(path.clone()), 4517, false, true).unwrap();
+        run(options(&dir, None, false, true)).unwrap();
 
         let files: Vec<_> = fs::read_dir(&dir)
             .unwrap()
