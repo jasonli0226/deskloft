@@ -1,5 +1,10 @@
 import * as THREE from "three";
 import type { ActivityState } from "../types";
+import {
+  idleActivityExpression,
+  type IdleActivity,
+  type IdleExpressionKind,
+} from "./idleActivity";
 
 export type ExpressionKind =
   | "happy_work"
@@ -8,10 +13,17 @@ export type ExpressionKind =
   | "terminal"
   | "excited"
   | "dizzy"
-  | "sleepy"
-  | "blink";
+  | IdleExpressionKind;
 
-export function stateToExpression(state: ActivityState, blinking: boolean): ExpressionKind {
+export function stateToExpression(
+  state: ActivityState,
+  blinking: boolean,
+  idleActivity?: IdleActivity,
+  isYawning = false
+): ExpressionKind {
+  if (state === "idle" && idleActivity) {
+    return idleActivityExpression(idleActivity, blinking, isYawning);
+  }
   if (blinking && state !== "error" && state !== "idle") {
     return "blink";
   }
@@ -173,6 +185,66 @@ function drawFace(expr: ExpressionKind): HTMLCanvasElement {
       ctx.moveTo(rx - 28, ey + 4);
       ctx.lineTo(rx + 28, ey + 4);
       ctx.stroke();
+      break;
+    }
+    case "sleeping": {
+      // Peaceful downward-curved closed eyes + cute round snoring 'o' mouth
+      ctx.lineWidth = 20;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.ellipse(lx, ey + 6, 34, 18, 0, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(rx, ey + 6, 34, 18, 0, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(260, 218, 16, 0, Math.PI * 2);
+      ctx.lineWidth = 11;
+      ctx.stroke();
+      break;
+    }
+    case "phone": {
+      // Focused downward-glancing bright oval eyes + tiny amused smile
+      ctx.beginPath();
+      ctx.ellipse(lx, ey + 14, 24, 29, 0, 0, Math.PI * 2);
+      ctx.ellipse(rx, ey + 14, 24, 29, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(256, 208, 22, Math.PI * 0.18, Math.PI * 0.82);
+      ctx.lineWidth = 12;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      break;
+    }
+    case "cozy_sip": {
+      // Warm contented crescent eyes + gentle relaxed smile
+      drawGlowingArcEye(ctx, lx, ey + 4, 34, 22);
+      drawGlowingArcEye(ctx, rx, ey + 4, 34, 22);
+      ctx.beginPath();
+      ctx.arc(256, 204, 20, Math.PI * 0.18, Math.PI * 0.82);
+      ctx.lineWidth = 12;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      break;
+    }
+    case "vibing": {
+      // Joyful musical crescent eyes + playful whistling/humming mouth
+      drawGlowingArcEye(ctx, lx, ey - 2, 34, 24);
+      drawGlowingArcEye(ctx, rx, ey - 2, 34, 24);
+      ctx.beginPath();
+      ctx.ellipse(264, 214, 14, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case "yawn": {
+      // Cozy squinted eyes + wide sleepy yawn
+      drawGlowingArcEye(ctx, lx, ey - 8, 34, 20);
+      drawGlowingArcEye(ctx, rx, ey - 8, 34, 20);
+      ctx.beginPath();
+      ctx.ellipse(256, 220, 26, 36, 0, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
     case "sleepy":
