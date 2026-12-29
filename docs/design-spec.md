@@ -99,7 +99,44 @@ Claude Code sub-agents are separate sessions (`<session>:<agent>`) linked by `pa
 
 ---
 
-## 5. Security, Privacy & Performance
+## 5. Agent Inspector Panel
+
+Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the right-side **Agent Inspector Panel** alongside the interactive 3D loft.
+
+### Layout & Navigation
+- **Responsive width & resize:** Default `480px` (clamped `min(520px, 46vw)`), draggable left-edge resize (`380px–780px`), and a `Compact / Wide` toggle so long paths, commands, and logs do not truncate.
+- **Agent stepping:** Header `‹` / `›` controls (and `[` / `]` hotkeys) step across active agents without returning to the 3D scene; `Esc` / `0` resets to overview.
+- **Tabbed body:**
+  - **Overview:** Live focus banner, session metadata, activity breakdown, recent files/commands, and parent/child links.
+  - **Timeline:** Full-width, filterable activity log with wrapped targets, step duration deltas, and relative + exact timestamps.
+  - **Sub-Agents:** Shown with a live count badge whenever a session has children or siblings; displays each sub-agent's state, active tool/target, elapsed time, and one-click jump.
+  - **Control (Phase 3):** Enabled when `controlMode !== "readonly"` for live output streaming, prompt dispatch, approval responses, and interrupts.
+
+### Information Architecture
+- **Header:** Agent kind badge (`Claude Code`, `Codex CLI`, `Antigravity`, `Pi Agent`, `Custom`), display name, live status pill, session uptime (`startedAt`), live-ticking last activity (`lastEventAt`), prev/next arrows, expand, and close.
+- **Live Focus Banner:** Prominent callout showing `activeTool` + full wrapped `activeTarget`. Highlights in amber on `waiting_approval` and red on `error` so the user immediately sees why attention is required.
+- **Environment & Runtime:** Full wrapped `workspacePath`, `gitBranch`, `hostId`, `pid`, copyable short `sessionId`, and `controlMode`.
+- **Activity Summary:** Tool calls, error count and error rate, active sub-agents, a proportional state-breakdown bar (`Reading / Coding / Terminal / Browsing / Thinking`), and a deduplicated **Recent Files & Commands** list derived from redacted activity events.
+- **Improved Timeline:** Filter pills (`All`, `Coding`, `Terminal`, `Reading`, `Errors`, `Approvals`), elapsed duration between steps, collapsible consecutive duplicate states, and full wrapped target text.
+
+### Actions & Controls
+- **Immediate (Web-only):**
+  - Quick copy buttons for `cd <workspacePath>`, CLI resume command (`claude --resume <id>`, `codex resume <id>`), `sessionId`, and `pid`.
+  - Camera focus / re-center and parent/child jump navigation.
+  - Per-session local alert mute/snooze (overrides global approval chime/notification for a single agent).
+  - Export recent activity log (copy Markdown summary or download JSON).
+- **Hub-Enriched (Phase 2):**
+  - Deeper activity ring buffer (`150` entries, up from `30`) with per-tool `durationMs`.
+  - Manual desk dismissal via `DELETE /api/v1/sessions/:id` so stuck or finished desks can be cleared immediately.
+  - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `lastError` / `approvalDetail`.
+- **Bi-Directional Control (Phase 3, managed sessions only):**
+  - Inline **Approve / Deny** actions inside the `waiting_approval` banner.
+  - Prompt input bar and **Interrupt (`Ctrl+C`)** for `pty`, `tmux`, and `rpc` sessions (read-only desks omit the disabled input box).
+  - Optional loopback-only local launcher action (open workspace in editor or focus terminal window).
+
+---
+
+## 6. Security, Privacy & Performance
 
 - **Safe-by-default networking:** `deskloft hub` binds strictly to `127.0.0.1:4517` by default. Multi-PC LAN access requires explicit `--lan` and a required bearer token (`--token` / `DESKLOFT_TOKEN`).
 - **Browser origin guard:** Requests whose `Origin` does not match `Host` are rejected. Without a token, `Host` must be loopback, which blocks DNS rebinding.
@@ -108,16 +145,16 @@ Claude Code sub-agents are separate sessions (`<session>:<agent>`) linked by `pa
 
 ---
 
-## 6. Phased Roadmap
+## 7. Phased Roadmap
 
-1. **Phase 1 — Tracer Bullet MVP (Current Scaffold):**
-   - Rust `deskloft` binary (`hub`, `--demo`) with canonical state reducer, redactor, Axum HTTP/WS server, and multi-agent simulator.
-   - Procedural low-poly 3D React Three Fiber loft (`web/`) with animated agent desks, monitor glow shaders, camera focus, and Inspector Drawer.
-   - First real adapter: **Claude Code** (hooks + JSONL tailer).
-2. **Phase 2 — Multi-Agent & Multi-PC LAN:**
-   - **Codex CLI**, **Google Antigravity**, **Pi Agent**, and generic webhook adapters.
-   - Authenticated `deskloft node --hub <url>` remote host streaming across Ubuntu & macOS.
-   - Swarm hot-desks for sub-agents + lounge walk-over for idle agents.
-3. **Phase 3 — Bi-Directional Command Plane & Polish:**
-   - `deskloft run <agent>` PTY wrapper + `tmux` bridge + live command/approval dispatch from the web Inspector Drawer.
-   - Repo-grouped office islands, desktop PWA notifications, and GitHub Actions release binaries for Ubuntu and macOS.
+1. **Phase 1 — Tracer Bullet MVP (Completed):**
+   - Rust `deskloft` binary (`hub`, `--demo`) with canonical state reducer, dwell debouncing, PID liveness sweep, redactor, origin guard, and Axum HTTP/WS server.
+   - Procedural 3D chibi office loft (`web/`) with Day/Evening/Auto lighting, lounge walk-over for idle agents, sub-agent hot-desk pods, smooth camera rig, HUD shortcuts, offline desk toggle, and approval chime/browser notifications.
+   - First real adapters: **Claude Code** (`deskloft hook`, `deskloft install-hooks`, native sub-agent child sessions) and **Google Antigravity** (`transcript.jsonl` tailer + `conversation_summaries.db` sub-agent correlation).
+2. **Phase 2 — Inspector, Multi-Agent & Multi-PC LAN (In Progress):**
+   - **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, filters, copy/export/mute actions) + hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost).
+   - **Multi-Agent Adapters:** **Codex CLI**, **Pi Agent**, and generic webhook/JSONL watcher (`jas-agent`, OpenCode, custom).
+   - **Multi-PC LAN (`deskloft node`):** Authenticated `deskloft node --hub <url>` remote host streaming across Ubuntu & macOS with host badges/filtering in the loft.
+3. **Phase 3 — Bi-Directional Command Plane & Packaging:**
+   - `deskloft run <agent>` PTY wrapper + `tmux` bridge + Inspector Control tab (Approve/Deny, prompt input, interrupt).
+   - Repo-grouped office islands, single-binary embedded `web/dist` (`rust-embed`), and GitHub Actions release binaries for Ubuntu and macOS.
