@@ -3,7 +3,7 @@ import { Line, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
 import { AgentAvatar } from "./AgentAvatar";
-import type { Vec3 } from "./layout.ts";
+import type { Vec3 } from "./room.ts";
 
 interface SubagentPodProps {
   session: AgentSession;

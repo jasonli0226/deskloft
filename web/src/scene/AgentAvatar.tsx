@@ -7,7 +7,7 @@ import {
   type AgentSession,
 } from "../types";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
-import type { LoungeSpot } from "./OfficeProps";
+import type { LoungeSpot } from "./loungeSpots";
 import { StatusBadge3D } from "./StatusBadge3D";
 
 interface AgentAvatarProps {
@@ -366,6 +366,7 @@ export function AgentAvatar({
         accentColor={color}
         stateColor={stateColor}
         urgent={isUrgent}
+        growWithDistance={!session.parentSessionId && session.state !== "idle"}
         position={[0, 1.9 * scale + (scale < 1 ? 0.16 : 0), 0]}
       />
     </group>

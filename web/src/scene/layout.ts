@@ -1,6 +1,21 @@
 import type { AgentSession } from "../types.ts";
-
-export type Vec3 = [number, number, number];
+import {
+  GROUP_ORDER,
+  groupByMainAgent,
+  groupOf,
+  mostUrgent,
+  type AgentGroup,
+  type StateGroup,
+} from "./agentGroups.ts";
+import {
+  deskPositionForIndex,
+  MAX_DESKS,
+  MAX_PODS_PER_DESK,
+  roomForSlots,
+  subagentPodPosition,
+  type Room,
+  type Vec3,
+} from "./room.ts";
 
 export interface SubagentPlacement {
   session: AgentSession;
@@ -12,49 +27,33 @@ export interface SubagentPlacement {
 export interface DeskPlacement {
   session: AgentSession;
   position: Vec3;
+  /** Sub-agents for which there is no room at the desk. */
+  withoutPod: AgentSession[];
 }
+
+export interface WaitingAgent {
+  session: AgentSession;
+  /** The session with the most urgent state: the agent itself or one of its sub-agents. */
+  shown: AgentSession;
+  subagents: AgentSession[];
+}
+
+/** Desk slot of each main agent, by session ID. */
+export type DeskSlots = ReadonlyMap<string, number>;
 
 export interface LoftLayout {
+  /** Ordered by desk slot. */
   primaryDesks: DeskPlacement[];
   subagentPods: SubagentPlacement[];
+  /** Main agents beyond the number of desks, most urgent first. */
+  withoutDesk: WaitingAgent[];
   emptyDeskPositions: Vec3[];
   hiddenOfflineCount: number;
+  slots: DeskSlots;
+  room: Room;
 }
 
-export const OVERVIEW_CAMERA_POS: Vec3 = [5.4, 5.4, 8.6];
-export const OVERVIEW_CAMERA_TARGET: Vec3 = [0.25, 0.8, -0.25];
 const MIN_STANDBY_DESKS = 2;
-
-export function deskPositionForIndex(index: number): Vec3 {
-  const cols = 2;
-  const col = index % cols;
-  const row = Math.floor(index / cols);
-  const staggerX = row % 2 === 1 ? 0.35 : 0;
-  const x = (col - 0.5) * 3.55 - 1.65 + staggerX;
-  const z = (row - 0.5) * 3.45 - 0.1;
-  return [x, 0, z];
-}
-
-/**
- * Places compact sub-agent hot-desk pods along the outer/rear side of the parent desk
- * so they remain visually linked without overlapping adjacent primary workstations.
- */
-export function subagentPodPosition(parentPos: Vec3, childIndex: number): Vec3 {
-  const side = parentPos[0] < -1.5 ? -1 : 1;
-  const offsets: Vec3[] = [
-    [side * 1.42, 0, -0.58],
-    [side * 1.42, 0, 0.52],
-    [0, 0, -1.28],
-    [side * 1.95, 0, -0.04],
-  ];
-  const offset = offsets[childIndex % offsets.length];
-  const ring = Math.floor(childIndex / offsets.length);
-  return [
-    parentPos[0] + offset[0] + side * ring * 0.65,
-    0,
-    parentPos[2] + offset[2],
-  ];
-}
 
 export function cameraFocusForTarget(point: Vec3): {
   position: Vec3;
@@ -67,67 +66,106 @@ export function cameraFocusForTarget(point: Vec3): {
 }
 
 /**
- * Organizes sessions into primary desks, parent-linked sub-agent hot-desks,
- * and empty standby desks when the loft has no active primary agents.
+ * Places main agents at desks, their sub-agents at pods next to them, and empty standby desks
+ * when there are no agents. Pass the previous slots so that agents keep their desks.
  */
 export function computeLoftLayout(
   sessions: AgentSession[],
-  showOffline: boolean
+  showOffline: boolean,
+  previousSlots: DeskSlots = new Map()
 ): LoftLayout {
-  let hiddenOfflineCount = 0;
-  const visible: AgentSession[] = [];
+  const visible = showOffline ? sessions : sessions.filter((s) => s.state !== "offline");
+  const agents = groupByMainAgent(visible);
+  const seated = chooseSeated(agents, previousSlots);
+  const slots = assignSlots(seated, previousSlots);
+  const slotOf = (agent: AgentGroup) => slots.get(agent.main.sessionId) ?? 0;
 
-  for (const session of sessions) {
-    if (!showOffline && session.state === "offline") {
-      hiddenOfflineCount += 1;
-      continue;
-    }
-    visible.push(session);
-  }
-
-  const visibleIds = new Set(visible.map((s) => s.sessionId));
-  const primaries: AgentSession[] = [];
-  const childrenByParent = new Map<string, AgentSession[]>();
-
-  for (const session of visible) {
-    if (session.parentSessionId && visibleIds.has(session.parentSessionId)) {
-      const list = childrenByParent.get(session.parentSessionId) ?? [];
-      list.push(session);
-      childrenByParent.set(session.parentSessionId, list);
-    } else {
-      primaries.push(session);
-    }
-  }
-
-  const primaryDesks: DeskPlacement[] = primaries.map((session, idx) => ({
-    session,
-    position: deskPositionForIndex(idx),
-  }));
-
+  const primaryDesks: DeskPlacement[] = [];
   const subagentPods: SubagentPlacement[] = [];
-  for (const desk of primaryDesks) {
-    const children = childrenByParent.get(desk.session.sessionId) ?? [];
-    children.forEach((child, childIdx) => {
+  for (const agent of [...seated].sort((a, b) => slotOf(a) - slotOf(b))) {
+    const position = deskPositionForIndex(slotOf(agent));
+    const { withPod, withoutPod } = splitSubagents(agent);
+    primaryDesks.push({ session: agent.main, position, withoutPod });
+    withPod.forEach((session, index) => {
       subagentPods.push({
-        session: child,
-        parentSessionId: desk.session.sessionId,
-        parentPosition: desk.position,
-        podPosition: subagentPodPosition(desk.position, childIdx),
+        session,
+        parentSessionId: agent.main.sessionId,
+        parentPosition: position,
+        podPosition: subagentPodPosition(position, index),
       });
     });
-  }
-
-  const emptyDeskPositions: Vec3[] = [];
-  if (primaryDesks.length === 0) {
-    for (let i = 0; i < MIN_STANDBY_DESKS; i += 1) {
-      emptyDeskPositions.push(deskPositionForIndex(i));
-    }
   }
 
   return {
     primaryDesks,
     subagentPods,
-    emptyDeskPositions,
-    hiddenOfflineCount,
+    withoutDesk: agents
+      .filter((agent) => !slots.has(agent.main.sessionId))
+      .sort((a, b) => urgencyRank(a) - urgencyRank(b))
+      .map(({ main, members }) => ({
+        session: main,
+        shown: mostUrgent(main, members),
+        subagents: members.filter((s) => s !== main),
+      })),
+    emptyDeskPositions:
+      primaryDesks.length === 0
+        ? Array.from({ length: MIN_STANDBY_DESKS }, (_, i) => deskPositionForIndex(i))
+        : [],
+    hiddenOfflineCount: sessions.length - visible.length,
+    slots,
+    room: roomForSlots(Math.max(-1, ...slots.values())),
+  };
+}
+
+/** Rank of the most urgent state among the agent and its sub-agents; 0 is the most urgent. */
+function urgencyRank({ members }: AgentGroup): number {
+  return Math.min(...members.map((s) => GROUP_ORDER.indexOf(groupOf(s.state))));
+}
+
+/** With too few desks, urgent agents go first. Among equals, those with a desk keep it. */
+function chooseSeated(agents: AgentGroup[], previousSlots: DeskSlots): AgentGroup[] {
+  if (agents.length <= MAX_DESKS) return agents;
+  const hadDesk = (agent: AgentGroup) => (previousSlots.has(agent.main.sessionId) ? 0 : 1);
+  const chosen = new Set(
+    [...agents]
+      .sort((a, b) => urgencyRank(a) - urgencyRank(b) || hadDesk(a) - hadDesk(b))
+      .slice(0, MAX_DESKS)
+  );
+  return agents.filter((agent) => chosen.has(agent));
+}
+
+/**
+ * Agents keep their slot and new ones take the lowest free slot. Idle agents, who are in the
+ * lounge anyway, also move to a lower slot when fewer desks are needed, so the room can shrink.
+ */
+function assignSlots(seated: AgentGroup[], previousSlots: DeskSlots): DeskSlots {
+  const idleRank = GROUP_ORDER.indexOf("idle" satisfies StateGroup);
+  const slots = new Map<string, number>();
+  for (const agent of seated) {
+    const previous = previousSlots.get(agent.main.sessionId);
+    if (previous === undefined) continue;
+    const canMove = urgencyRank(agent) >= idleRank;
+    if (!canMove || previous < seated.length) slots.set(agent.main.sessionId, previous);
+  }
+
+  const taken = new Set(slots.values());
+  let next = 0;
+  for (const agent of seated) {
+    if (slots.has(agent.main.sessionId)) continue;
+    while (taken.has(next)) next += 1;
+    slots.set(agent.main.sessionId, next);
+    taken.add(next);
+  }
+  return slots;
+}
+
+function splitSubagents({ main, members }: AgentGroup) {
+  const subagents = members.filter((s) => s !== main);
+  if (subagents.length <= MAX_PODS_PER_DESK) return { withPod: subagents, withoutPod: [] };
+  const rank = (s: AgentSession) => GROUP_ORDER.indexOf(groupOf(s.state));
+  const ordered = [...subagents].sort((a, b) => rank(a) - rank(b));
+  return {
+    withPod: ordered.slice(0, MAX_PODS_PER_DESK),
+    withoutPod: ordered.slice(MAX_PODS_PER_DESK),
   };
 }

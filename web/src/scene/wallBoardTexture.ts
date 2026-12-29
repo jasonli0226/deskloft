@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { AGENT_ACCENT, STATE_COLOR, type ActivityState } from "../types";
-import type { BoardGroup, BoardRow, WallBoardModel } from "./wallBoardModel";
+import type { StateGroup } from "./agentGroups";
+import type { BoardRow, WallBoardModel } from "./wallBoardModel";
 
 const WIDTH = 1280;
 const HEIGHT = 454;
@@ -18,11 +19,12 @@ const COLUMNS = {
   trailing: { x: 1130, width: 114 },
 };
 
-const GROUP_STYLE: Record<BoardGroup, { label: string; icon: string; color: string }> = {
+const GROUP_STYLE: Record<StateGroup, { label: string; icon: string; color: string }> = {
   approval: { label: "NEEDS APPROVAL", icon: "!", color: STATE_COLOR.waiting_approval },
   error: { label: "ERROR", icon: "✕", color: STATE_COLOR.error },
   working: { label: "WORKING", icon: "●", color: "#22c55e" },
   idle: { label: "IDLE", icon: "○", color: "#94a3b8" },
+  offline: { label: "OFFLINE", icon: "○", color: STATE_COLOR.offline },
 };
 
 export function createWallBoardTexture(board: WallBoardModel): THREE.CanvasTexture {

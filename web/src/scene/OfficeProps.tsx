@@ -4,6 +4,8 @@ import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import type { AgentSession } from "../types";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
+import { SOFA_LOCAL, SOFA_ROT_Y } from "./loungeSpots";
+import { BASE_FLOOR, roomGrowth, type Room } from "./room";
 import { WallBoard } from "./WallBoard";
 
 function createSkyWindowTexture(theme: ResolvedTheme): THREE.CanvasTexture {
@@ -369,12 +371,15 @@ export function Bookshelf({ position }: { position: [number, number, number] }) 
 
 export function LoftArchitecture({
   sessions,
+  room,
   theme,
 }: {
   sessions: AgentSession[];
+  room: Room;
   theme: ResolvedTheme;
 }) {
   const palette = LIGHTING_PALETTES[theme];
+  const { left, front } = roomGrowth(room);
   const whiteboardTex = useMemo(() => createWhiteboardTexture(), []);
   const skyTex = useMemo(() => createSkyWindowTexture(theme), [theme]);
 
@@ -394,18 +399,18 @@ export function LoftArchitecture({
     <group>
       {/* Back Architectural Wall */}
       <RoundedBox
-        args={[16.2, 4.2, 0.28]}
+        args={[BASE_FLOOR.width + left, 4.2, 0.28]}
         radius={0.05}
         smoothness={3}
-        position={[0, 2.1, -5.6]}
+        position={[-left / 2, 2.1, -5.6]}
         receiveShadow
       >
         <meshStandardMaterial color={palette.wallColor} roughness={0.85} />
       </RoundedBox>
 
       {/* Warm Oak Baseboard Trim */}
-      <mesh position={[0, 0.12, -5.45]}>
-        <boxGeometry args={[16.1, 0.24, 0.06]} />
+      <mesh position={[-left / 2, 0.12, -5.45]}>
+        <boxGeometry args={[BASE_FLOOR.width - 0.1 + left, 0.24, 0.06]} />
         <meshStandardMaterial color="#d4a373" roughness={0.7} />
       </mesh>
 
@@ -437,7 +442,13 @@ export function LoftArchitecture({
       </group>
 
       {/* Left Architectural Wall with Recessed Loft Windows */}
-      <group position={[-7.95, 0, 0]}>
+      <group position={[-7.95 - left, 0, 0]}>
+        {front > 0 && (
+          <mesh position={[0, 2.1, (BASE_FLOOR.depth + front) / 2]} receiveShadow>
+            <boxGeometry args={[0.28, 4.2, front]} />
+            <meshStandardMaterial color={palette.leftWallColor} roughness={0.85} />
+          </mesh>
+        )}
         <mesh position={[0, 0.65, 0]} receiveShadow>
           <boxGeometry args={[0.28, 1.3, 11.4]} />
           <meshStandardMaterial color={palette.leftWallColor} roughness={0.85} />
@@ -494,56 +505,19 @@ export function LoftArchitecture({
         <MiniSucculent position={[0.22, 1.35, -1.2]} />
         <MiniSucculent position={[0.22, 1.35, 1.4]} />
 
-        <mesh position={[0.16, 0.12, 0]}>
-          <boxGeometry args={[0.06, 0.24, 11.2]} />
+        <mesh position={[0.16, 0.12, front / 2]}>
+          <boxGeometry args={[0.06, 0.24, BASE_FLOOR.depth - 0.2 + front]} />
           <meshStandardMaterial color="#d4a373" roughness={0.7} />
         </mesh>
       </group>
 
       {/* Back-Left Tech Corner */}
-      <ServerRack position={[-6.7, 0, -4.7]} />
-      <Bookshelf position={[-5.1, 0, -4.95]} />
-      <PottedPlant position={[-6.9, 0, -2.5]} scale={1.15} />
+      <ServerRack position={[-6.7 - left, 0, -4.7]} />
+      <Bookshelf position={[-5.1 - left, 0, -4.95]} />
+      <PottedPlant position={[-6.9 - left, 0, -2.5]} scale={1.15} />
     </group>
   );
 }
-
-export interface LoungeSpot {
-  position: [number, number, number];
-  rotationY: number;
-  seated: boolean;
-}
-
-export const LOUNGE_ORIGIN: [number, number, number] = [3.85, 0, -0.1];
-const SOFA_LOCAL: [number, number, number] = [0.2, 0, 0.55];
-const SOFA_ROT_Y = -0.18;
-
-function sofaSeatWorld(localX: number, localZ: number): [number, number, number] {
-  const cos = Math.cos(SOFA_ROT_Y);
-  const sin = Math.sin(SOFA_ROT_Y);
-  const wx = LOUNGE_ORIGIN[0] + SOFA_LOCAL[0] + localX * cos + localZ * sin;
-  const wz = LOUNGE_ORIGIN[2] + SOFA_LOCAL[2] - localX * sin + localZ * cos;
-  return [wx, 0.03, wz];
-}
-
-/**
- * Ordered lounge seats: first two idle agents always sit on the sofa cushions,
- * third sits on the lounge pouf, fourth chills by the espresso bar.
- */
-export const LOUNGE_SPOTS: LoungeSpot[] = [
-  { position: sofaSeatWorld(-0.44, 0.08), rotationY: SOFA_ROT_Y, seated: true },
-  { position: sofaSeatWorld(0.44, 0.08), rotationY: SOFA_ROT_Y, seated: true },
-  {
-    position: [LOUNGE_ORIGIN[0] - 0.95, 0.02, LOUNGE_ORIGIN[2] + 1.45],
-    rotationY: 0.72,
-    seated: true,
-  },
-  {
-    position: [LOUNGE_ORIGIN[0] - 0.25, 0, LOUNGE_ORIGIN[2] - 1.2],
-    rotationY: 0.2,
-    seated: false,
-  },
-];
 
 export function LoungeArea({
   position,
