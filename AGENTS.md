@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**DeskLoft** is a Rust (`tokio` + `axum`) + React Three Fiber (`web/`) application that visualizes running local and LAN AI coding agents (`claude-code`, `codex`, `antigravity`, `pi-agent`, `custom`) inside a procedural low-poly 3D office loft.
+**DeskLoft** is a Rust (`tokio` + `axum`) + React Three Fiber (`web/`) application that visualizes running local and LAN AI coding agents (`claude-code`, `codex`, `antigravity`, `pi-agent`, `jas`, `custom`) inside a procedural low-poly 3D office loft.
 
 ## Repository Layout
 
@@ -28,6 +28,40 @@
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `docs/design-spec.md` — System design spec and roadmap.
+- `docs/setup-guide.md` — User setup manual, per-agent configuration, UI controls, and troubleshooting.
+
+## Development Setup & Verification
+
+- **Prerequisites:** Rust (stable `cargo`), Node.js 20+, and `pnpm`.
+- **Install dependencies (once per worktree when editing `web/`):** `cd web && pnpm install`
+- **Verify Rust changes:** `cargo test`
+- **Verify frontend changes:** `cd web && pnpm test && pnpm build` (runs both `web/tests/*.test.ts` and `web/src/**/*.test.ts`, type-checks, and builds `web/dist`).
+- **Run locally (single process):** `cargo run -- hub` (or `--demo` for simulated agents) serves `./web/dist` at `http://127.0.0.1:4517`.
+- **Run locally (frontend hot reload):** `cargo run -- hub` in one terminal and `cd web && pnpm dev` in another (`http://localhost:5173`, proxying `/api` and `/ws` to `:4517`).
+- **Shared ports:** Do not kill or collide with user-started DeskLoft servers already running on `:4517` or `:5173`. Use `--port <other>` when running an isolated test hub.
+- **Keep docs in sync:** Update `docs/setup-guide.md`, `README.md`, and `docs/design-spec.md` in the same PR when adding adapters, CLI flags, or user-visible behavior.
+
+## Multi-Agent Workflow (Worktrees, Issues & PRs)
+
+Multiple coding agents (Claude Code, Antigravity, Codex, `jas`, etc.) work on this repository in parallel. Follow these coordination rules strictly:
+
+1. **Git Worktrees & Feature Branches:**
+   - Never commit directly to `main` and never edit inside another agent's worktree.
+   - Always start each task in a dedicated sibling worktree branched from the latest `origin/main`:
+     ```bash
+     git fetch origin main
+     git worktree add ../deskloft-<short-topic> -b feat/<short-topic> origin/main
+     ```
+   - After the PR merges, remove the worktree (`git worktree remove ../deskloft-<short-topic>`) and delete the local branch.
+2. **GitHub Issue Intake & Claiming:**
+   - Track all planned features, adapters, bugs, and follow-up work as **GitHub Issues** (`jasonli0226/deskloft`).
+   - Before picking up a task, inspect open issues (`gh issue list`), open PRs (`gh pr list`), and active worktrees (`git worktree list`) to avoid duplicate work or overlapping edits.
+   - When starting an issue, **comment on the GitHub issue** stating which agent is handling it and on what branch (for example: `Claiming #1 — handled by Antigravity on branch feat/inspector-v1.`). Post a brief follow-up comment if blocked, handing off, or splitting scope.
+   - If you discover new follow-up work or non-blocking polish items, file a GitHub issue rather than silently expanding PR scope.
+3. **Pull Requests & Integration:**
+   - Open a small, single-concern PR referencing its issue (`Closes #<n>` in the PR body).
+   - Rebase onto `origin/main` and re-run `cargo test` and/or `cd web && pnpm test && pnpm build` before marking ready or merging.
+   - Respect cross-agent boundaries when working in parallel (e.g., separate `src/` vs `web/` tracks when possible, keep `<AlertToggle />` mounted when hiding HUD, and keep `web/package.json` `"test"` running both `tests/*.test.ts` and `src/**/*.test.ts`).
 
 ## Engineering Rules
 
