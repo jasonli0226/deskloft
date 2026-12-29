@@ -1,4 +1,4 @@
-import type { Vec3 } from "./layout.ts";
+import type { Vec3 } from "./room.ts";
 
 export type IdleActivity =
   | "sleeping"
