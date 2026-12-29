@@ -18,7 +18,8 @@
 - `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `bindings.rs` (what the mouse and keys may do in tmux), `environment.rs` (what agents do not inherit), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
-- `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity.
+- `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity, `desk/pending.rs` covers launches in progress, and `desk/stopped.rs` keeps removed desks away.
+- `src/listener.rs` — TCP listener of the hub; sends small writes at once, so typing feels direct.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
 - `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
 - `src/codex/` — Codex adapter: read-only rollout log watcher; infers approval prompts from escalated calls without a result.
@@ -38,6 +39,7 @@
 - `scripts/start.sh` — Builds from source and runs the hub; tested with stub tools in `tests/start_script.rs`.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
+- `web/src/control/` — Launched agents in the browser: control API and token, terminal links and selection, and the Inspector's Control tab with xterm.js in its own chunk. Never log or store terminal data here.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
 - `web/src/auth.ts` — Hub token in the browser: session storage and the WebSocket subprotocol, never a URL.
 - `docs/design-spec.md` — System design spec and roadmap.

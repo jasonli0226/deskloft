@@ -96,12 +96,19 @@ test("protocols carry the token in hex", () => {
 
 test("maps control responses", async () => {
   saveControlToken("control-token");
-  answer(200, { tmux: true, agents: ["codex", "nope", 3], recentFolders: ["~/p", null] });
+  const terminal = { terminalId: "t1", attachCommand: "tmux attach" };
+  answer(200, {
+    tmux: true,
+    agents: ["codex", "nope", 3],
+    recentFolders: ["~/p", null],
+    terminals: [terminal, null, { terminalId: "t2" }, { terminalId: "", attachCommand: "x" }],
+  });
   assert.deepEqual(await fetchControl(), {
     kind: "ready",
     tmux: true,
     agents: ["codex"],
     recentFolders: ["~/p"],
+    terminals: [terminal],
   });
   assert.deepEqual(calls[0].init?.headers, { Authorization: "Bearer control-token" });
 
@@ -115,7 +122,9 @@ test("maps control responses", async () => {
     answer(status, { error: "x" });
     assert.deepEqual(await fetchControl(), { kind });
   }
-  for (const body of ["<html>", { tmux: "yes", agents: [], recentFolders: [] }, null]) {
+  const lists = { agents: [], recentFolders: [], terminals: [] };
+  const incomplete = { tmux: true, ...lists, terminals: undefined };
+  for (const body of ["<html>", { ...lists, tmux: "yes" }, incomplete, null]) {
     answer(200, body);
     assert.deepEqual(await fetchControl(), { kind: "unreachable" });
   }

@@ -305,7 +305,7 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 
 `deskloft hub --control` can start agents, show their terminals and stop them. The agents run in tmux, so they keep running when the hub stops.
 
-**The browser UI for this is not there yet.** For now there is an HTTP API and a WebSocket. The 3D loft shows a desk for each launched agent, but it has no launch button and no terminal.
+Each launched agent has a desk in the 3D loft. Its [Control tab](#use-the-terminal-in-the-loft) holds the terminal. **There is no launch button yet:** until the next version, you start agents with the [API](#launch--stop).
 
 This needs [tmux](#tmux-optional). Without `--control`, the hub only watches agents, and the addresses in this section do not exist.
 
@@ -396,15 +396,41 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 
 **Known limit:** Stop ends the agent, by force if needed. A program that the agent started can survive if it ignores the hangup signal. Look for it with `ps` and end it yourself.
 
+### Use the Terminal in the Loft
+
+1. Open **`http://127.0.0.1:4517`** on the machine that runs the hub. Do not use `localhost` here: it can lead to another program, which would then get your token.
+2. Select the desk of a launched agent and open the **Control** tab. A desk that you just launched opens it by itself. Agents that you started outside DeskLoft have no such tab.
+3. Enter the control token. The browser tab keeps it until you close the tab.
+4. Click the terminal and type.
+
+**Keys:** While the terminal has the focus, all keys go to the agent, also `Esc`, `Tab` and the loft shortcuts. Press **`Ctrl+Shift+Esc`** to leave the terminal, or click outside it. Then the loft shortcuts work again. After `Ctrl+Shift+Esc`, `Shift+Tab` goes to the buttons and `Tab` goes back into the terminal. The browser keeps a few keys for itself, such as `Ctrl+W` and `Ctrl+T`.
+
+- **New line:** `Shift+Enter` does the same as `Enter`. Many agents accept `Alt+Enter` or `Ctrl+J` for a new line.
+- **Paste:** `Ctrl+Shift+V`, or `Cmd+V` on macOS. Several lines arrive as one paste if the agent supports that. Control characters are removed.
+- **Copy:** Hold `Shift` (macOS: `Option`) and drag to select. Then press `Ctrl+Insert` (macOS: `Cmd+C`).
+- **Scroll back:** Use the mouse wheel. `q` goes back to the end.
+- **Links** in the terminal are plain text. Programs in it cannot change your clipboard or the window title.
+
+**Buttons:**
+
+- **Expand** makes the panel almost as wide as the window. It ends when you choose another tab or another desk. Your normal panel width does not change. The button is missing if the window has no more room.
+- **Copy attach command** copies the command that opens this agent in a [normal terminal](#attach-from-a-normal-terminal).
+- **Stop agent** asks first. Then it ends the agent and removes the desk.
+- **Remove** replaces it when the agent has exited or is lost. It does not ask.
+
+You can open the same agent in several browser tabs. All of them can type. The terminal has the size of the tab that was used last.
+
+**When the hub restarts,** the terminal connects again by itself, and the agent keeps running. A generated token changes at each start, so the tab then asks for the new one. Anything you type while the terminal is not connected is dropped.
+
 ### Desks of Launched Agents
 
 Each launched agent gets a desk at once, even before it reports any activity.
 
 - **Running:** The desk stays, also when the agent is quiet for hours. It then shows as idle.
-- **Exited:** The agent has ended. The desk goes offline and stays until you remove it. Like other offline desks, it is hidden until you turn on **Show offline**. To read the last screen, use the `capture-pane` command under [Troubleshooting](#7-troubleshooting).
+- **Exited:** The agent has ended. The desk goes offline and stays visible until you remove it. The **Control** tab shows the last screen. If its top is missing, scroll up with the mouse wheel.
 - **Lost:** tmux no longer has the terminal, for example after `kill-server`. The desk goes offline and stays while the hub runs. After a hub restart it is gone.
 
-Only you remove these desks. **Dismiss** in the loft does not work for them. For now, use the `DELETE` request [above](#launch--stop) with the `terminalId`. It also stops the agent if it still runs. The desks of its sub-agents go too. You can dismiss a sub-agent desk by itself.
+Only you remove these desks. Use **Stop agent** or **Remove** in the [Control tab](#use-the-terminal-in-the-loft), or the `DELETE` request [above](#launch--stop). Both also stop an agent that still runs. These desks have no **Dismiss** button. The desks of its sub-agents go too. You can dismiss a sub-agent desk by itself.
 
 A removed desk stays away, also if the agent was stopped in the middle of its work. If you resume the session in another terminal, it gets a normal desk. For Claude Code this happens with the first event that shows the new process, usually at the start or your next prompt. For the other agents it happens with their first activity more than 5 seconds after the removal.
 
@@ -432,7 +458,7 @@ The same mistake is possible in two other cases:
 
 ### Attach from a Normal Terminal
 
-Run the `attachCommand` from the launch answer. It looks like this:
+Use **Copy attach command** in the Control tab, or the `attachCommand` from the launch answer. It looks like this:
 
 ```bash
 tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'
@@ -531,7 +557,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 - A sub-agent that needs approval or failed moves its parent's row up. Offline agents are not shown.
 
 ### Agent Inspector Panel
-- **Layout & Navigation:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a **Wide / Compact** toggle). Use `‹` / `›` (`[` / `]`) to step between visible agents, **Focus** to re-center the 3D camera on the selected desk, **Mute** to silence approval chimes and desktop notifications for that single session, and **Dismiss** to remove a stuck or finished desk immediately (`DELETE /api/v1/sessions/<id>`). Dismiss does not work for [launched agents](#desks-of-launched-agents).
+- **Layout & Navigation:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a **Wide / Compact** toggle). Use `‹` / `›` (`[` / `]`) to step between visible agents, **Focus** to re-center the 3D camera on the selected desk, **Mute** to silence approval chimes and desktop notifications for that single session, and **Dismiss** to remove a stuck or finished desk immediately (`DELETE /api/v1/sessions/<id>`). [Launched agents](#desks-of-launched-agents) have no Dismiss button. They have a **Control** tab with their [terminal](#use-the-terminal-in-the-loft) instead.
 - **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`. In `error` it also shows the reason with a Copy button, or "No details reported by the agent" when there is none, which is always the case with `--lan`.
 - **Overview & Quick Actions:** Shows live KPIs (click **Errors** to open the timeline with only the errors, also after the agent has moved on), one-click copy buttons (`cd <workspace>`, `claude --resume` / `codex resume` for top-level sessions, session ID, PID), Markdown/JSON activity export, full environment metadata, proportional activity breakdown, and **Recent Files & Commands** (click any row to expand every matching call and copy the target).
 - **Filterable Timeline & Sub-Agents:** Filter the timeline by `All`, `Coding`, `Terminal`, `Reading`, `Errors`, or `Approvals`; consecutive identical states collapse with a `×N` badge, and clicking any row expands full details (error message with Copy, redacted description, wrapped target and loopback-only redacted command detail with Copy, tool, state, exact timestamp, tool/step duration, exit code, and collapsed occurrences). The hub retains up to 150 recent entries per session. Sessions with parent, child, or sibling sub-agents expose a **Sub-Agents** tab with live elapsed times and one-click jump.
@@ -557,8 +583,10 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **The hub says `--control needs tmux 3.2 or newer`, or a launch answers `503`** | tmux is missing or too old. Check with `tmux -V` and [install it](#tmux-optional). |
 | **Control requests answer `401`** | The control token is missing or wrong. A generated token changes at each start. The hub token does not work here. |
 | **Control requests answer `403`** | The request came through a proxy that adds forwarding headers, from another website, or with an address that is not local. Use `http://127.0.0.1:<port>` on the machine that runs the hub. |
+| **The Control tab says that the hub cannot be reached, or refuses control** | The hub does not run, or the page came through a proxy. Start the hub, and open `http://127.0.0.1:<port>` on the same machine. |
+| **The Control tab asks for the token again** | The hub was restarted and has a new token, or the token is wrong. To keep one token, [set it yourself](#start-the-hub-with-control). |
 | **Control addresses answer `404` or `405`** | The hub runs without `--control`. |
 | **`--control` and `--lan` stop with an error** | Control is for the local machine only. Leave out one of the two. |
 | **A launch says `This agent is not installed or cannot be launched`** | The agent is not on the `PATH` of the hub. Start the hub from a shell where, for example, `which claude` finds it. |
-| **An agent ends at once** | Its last screen stays until you remove it. Read it with `tmux -L deskloft-4517 -f /dev/null capture-pane -p -S - -t '=dl-<terminalId>:'`. Keep the `:` at the end. |
+| **An agent ends at once** | Its last screen stays in the **Control** tab until you remove it. You can also read it with `tmux -L deskloft-4517 -f /dev/null capture-pane -p -S - -t '=dl-<terminalId>:'`. Keep the `:` at the end. |
 | **Agents still run after the hub stopped** | This is intended. Start the hub again on the same port, or [stop them by hand](#when-the-hub-is-gone). |

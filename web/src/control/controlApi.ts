@@ -5,16 +5,23 @@
 import { toHex } from "../auth.ts";
 import { AGENT_ACCENT, type AgentKind } from "../types.ts";
 
-export type ControlStatus =
-  | { kind: "off" }
-  | { kind: "unauthorized" }
-  | { kind: "unreachable" }
-  | { kind: "ready"; tmux: boolean; agents: AgentKind[]; recentFolders: string[] };
-
 export interface LaunchedTerminal {
   terminalId: string;
   attachCommand: string;
 }
+
+export type ControlStatus =
+  | { kind: "off" }
+  | { kind: "unauthorized" }
+  | { kind: "unreachable" }
+  | {
+      kind: "ready";
+      tmux: boolean;
+      agents: AgentKind[];
+      recentFolders: string[];
+      /** Also those of ended agents. */
+      terminals: LaunchedTerminal[];
+    };
 
 const TOKEN_KEY = "deskloft.controlToken";
 const TERMINAL_PROTOCOL = "deskloft.terminal.v1";
@@ -73,8 +80,21 @@ const strings = (values: unknown[]) => values.filter((v): v is string => typeof 
 
 const isAgentKind = (value: string): value is AgentKind => Object.hasOwn(AGENT_ACCENT, value);
 
-function parseStatus({ tmux, agents, recentFolders }: Record<string, unknown>): ControlStatus {
-  if (typeof tmux !== "boolean" || !Array.isArray(agents) || !Array.isArray(recentFolders)) {
+function parseTerminal(value: unknown): LaunchedTerminal | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { terminalId, attachCommand } = value as Record<string, unknown>;
+  if (typeof terminalId !== "string" || !terminalId) return null;
+  return typeof attachCommand === "string" ? { terminalId, attachCommand } : null;
+}
+
+function parseStatus(body: Record<string, unknown>): ControlStatus {
+  const { tmux, agents, recentFolders, terminals } = body;
+  if (
+    typeof tmux !== "boolean" ||
+    !Array.isArray(agents) ||
+    !Array.isArray(recentFolders) ||
+    !Array.isArray(terminals)
+  ) {
     return { kind: "unreachable" };
   }
   return {
@@ -82,6 +102,7 @@ function parseStatus({ tmux, agents, recentFolders }: Record<string, unknown>): 
     tmux,
     agents: strings(agents).filter(isAgentKind),
     recentFolders: strings(recentFolders),
+    terminals: terminals.map(parseTerminal).filter((terminal) => terminal !== null),
   };
 }
 
@@ -119,11 +140,9 @@ export async function launchAgent(kind: AgentKind, folder: string): Promise<Laun
     body: JSON.stringify({ agentKind: kind, workspacePath: folder }),
   });
   if (!response.ok) throw await failure(response, "launch the agent");
-  const { terminalId, attachCommand } = await readBody(response);
-  if (typeof terminalId !== "string" || !terminalId || typeof attachCommand !== "string") {
-    throw new Error("The hub sent an unexpected answer");
-  }
-  return { terminalId, attachCommand };
+  const launched = parseTerminal(await readBody(response));
+  if (!launched) throw new Error("The hub sent an unexpected answer");
+  return launched;
 }
 
 /** A terminal that is already gone counts as removed. */
