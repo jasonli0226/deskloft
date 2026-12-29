@@ -263,7 +263,7 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 ### Wall Screen
 The screen on the back wall shows who needs you right now, most urgent first:
 
-- **Header:** How many main agents need approval, failed, are working or are idle. It turns amber when an agent needs approval, and red when there are only errors.
+- **Header:** How many main agents need approval, failed, are working or are idle. It turns amber when an agent needs approval, or red when an agent failed and none needs approval.
 - **Rows:** Up to 4 main agents with name, workspace folder and state. `+N more` counts the rest.
 - **Right column:** Time since the last event for agents that need approval or failed (`4m`), or the number of active sub-agents for working ones (`+2`).
 - A sub-agent that needs approval or failed moves its parent's row up. Offline agents are not shown.
