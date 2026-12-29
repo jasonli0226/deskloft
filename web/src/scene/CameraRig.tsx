@@ -58,17 +58,24 @@ export function CameraRig({
     }
   }, [focusKey, focusNonce]);
 
-  useEffect(() => {
-    if (resetNonce > 0 || selectionHasNoPlace) inOverview.current = true;
-  }, [resetNonce, selectionHasNoPlace]);
-
-  // Runs after the effect above, and again when the room grows or the window changes.
-  useEffect(() => {
-    if (!inOverview.current) return;
+  const showOverview = () => {
     desiredPos.current.set(...overview.position);
     desiredTarget.current.set(...overview.target);
     animating.current = true;
-  }, [resetNonce, selectionHasNoPlace, overview]);
+    inOverview.current = true;
+  };
+
+  // Separate effects, so that an earlier reset does not count again when something else changes.
+  useEffect(() => {
+    if (resetNonce > 0) showOverview();
+  }, [resetNonce]);
+  useEffect(() => {
+    if (selectionHasNoPlace) showOverview();
+  }, [selectionHasNoPlace]);
+  // The room or the window changed its size.
+  useEffect(() => {
+    if (inOverview.current) showOverview();
+  }, [overview]);
 
   useFrame((_, delta) => {
     if (!animating.current || !controlsRef.current) return;
