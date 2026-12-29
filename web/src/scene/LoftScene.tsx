@@ -237,8 +237,8 @@ export function LoftScene({
 
       <CameraRig
         room={room}
-        selectionHasNoPlace={layout.withoutDesk.some(
-          (a) => a.session.sessionId === selectedSessionId
+        selectionHasNoPlace={layout.withoutDesk.some((a) =>
+          [a.session, ...a.subagents].some((s) => s.sessionId === selectedSessionId)
         )}
         focusTarget={focusTarget}
         focusNonce={cameraFocusNonce}

@@ -115,3 +115,8 @@ test("the overview shows every desk and lounge spot, also in a narrow window", (
     }
   }
 });
+
+test("the overview camera stays finite while the window has no width", () => {
+  const { position } = overviewCamera(roomForSlots(15), 0);
+  assert.ok(position.every(Number.isFinite));
+});

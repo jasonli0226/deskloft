@@ -104,6 +104,8 @@ export function subagentPodPosition(parentPos: Vec3, childIndex: number): Vec3 {
 /** Part of the half view that the content may fill, so that the HUD does not cover it. */
 const FRAME_FILL = 0.94;
 const CONTENT_HEIGHT = 2.2;
+/** Keeps the distance finite while the window has no width. */
+const MIN_ASPECT = 0.2;
 
 /** Looks from the original direction, from far enough away to see the whole room. */
 export function overviewCamera(room: Room, aspect: number): { position: Vec3; target: Vec3 } {
@@ -126,7 +128,7 @@ export function overviewCamera(room: Room, aspect: number): { position: Vec3; ta
     back[0] * right[1] - back[1] * right[0],
   ];
   const tanY = Math.tan((CAMERA_FOV * Math.PI) / 360) * FRAME_FILL;
-  const tanX = tanY * aspect;
+  const tanX = tanY * Math.max(MIN_ASPECT, aspect);
 
   const distances = contentCorners(left, front).map((corner) => {
     const offset = subtract(corner, target);

@@ -35,6 +35,7 @@ export interface WaitingAgent {
   session: AgentSession;
   /** The session with the most urgent state: the agent itself or one of its sub-agents. */
   shown: AgentSession;
+  subagents: AgentSession[];
 }
 
 /** Desk slot of each main agent, by session ID. */
@@ -101,7 +102,11 @@ export function computeLoftLayout(
     withoutDesk: agents
       .filter((agent) => !slots.has(agent.main.sessionId))
       .sort((a, b) => urgencyRank(a) - urgencyRank(b))
-      .map(({ main, members }) => ({ session: main, shown: mostUrgent(main, members) })),
+      .map(({ main, members }) => ({
+        session: main,
+        shown: mostUrgent(main, members),
+        subagents: members.filter((s) => s !== main),
+      })),
     emptyDeskPositions:
       primaryDesks.length === 0
         ? Array.from({ length: MIN_STANDBY_DESKS }, (_, i) => deskPositionForIndex(i))

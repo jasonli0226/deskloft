@@ -125,7 +125,9 @@ export function App() {
       ...layout.primaryDesks.map((d) => d.session.sessionId),
       ...layout.subagentPods.map((p) => p.session.sessionId),
       ...layout.primaryDesks.flatMap((d) => d.withoutPod.map((s) => s.sessionId)),
-      ...layout.withoutDesk.map((a) => a.session.sessionId),
+      ...layout.withoutDesk.flatMap((a) =>
+        [a.session, ...a.subagents].map((s) => s.sessionId)
+      ),
     ],
     [layout]
   );

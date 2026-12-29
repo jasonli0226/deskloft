@@ -228,3 +228,18 @@ test("a sub-agent of a sub-agent sits at the desk of the main agent", () => {
   assert.deepEqual(deskIds(layout), ["main"]);
   assert.deepEqual(layout.subagentPods.map((p) => p.session.sessionId), ["child", "grandchild"]);
 });
+
+test("sub-agents of an agent without a desk stay reachable", () => {
+  const layout = computeLoftLayout(
+    [
+      ...makeSessions(MAX_DESKS),
+      makeSession({ sessionId: "z-parent", state: "idle" }),
+      makeSession({ sessionId: "z-child", parentSessionId: "z-parent", state: "idle" }),
+    ],
+    false
+  );
+  assert.deepEqual(
+    layout.withoutDesk.map((a) => [a.session.sessionId, a.subagents.map((s) => s.sessionId)]),
+    [["z-parent", ["z-child"]]]
+  );
+});
