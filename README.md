@@ -7,7 +7,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
 - **Rust Hub / Node daemon (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, redacts sensitive strings, reduces events into canonical desk states, and broadcasts deltas over WebSockets.
 - **3D Web App (`web/`)**: React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) rendering a procedural low-poly 3D office loft with zero external `.glb` dependencies.
 
-See [docs/design-spec.md](docs/design-spec.md) for the full design specification and phased roadmap.
+See [docs/setup-guide.md](docs/setup-guide.md) for the full setup & user manual (installation, all agent setups, UI controls, LAN mode, and troubleshooting), and [docs/design-spec.md](docs/design-spec.md) for the architecture and phased roadmap.
 
 ## Quickstart (Demo Mode)
 

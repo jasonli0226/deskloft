@@ -1,0 +1,256 @@
+# DeskLoft Setup & User Manual
+
+This guide explains how to install and run **DeskLoft** on Ubuntu (Linux) and macOS, connect supported AI coding agents, use the 3D Loft UI, and troubleshoot common issues.
+
+---
+
+## 1. Prerequisites
+
+- **Rust** (stable toolchain with `cargo`) — <https://rustup.rs>
+- **Node.js 20+** and **pnpm** (for building or developing the 3D web frontend)
+- **Git**
+
+Verify your tools:
+
+```bash
+rustc --version
+cargo --version
+node --version
+pnpm --version
+```
+
+---
+
+## 2. Install & Build
+
+Clone the repository, build the web bundle once, and install the `deskloft` binary:
+
+```bash
+git clone https://github.com/jasonli0226/deskloft.git
+cd deskloft
+
+# 1. Build the 3D web UI into ./web/dist
+cd web
+pnpm install
+pnpm build
+cd ..
+
+# 2. Install the `deskloft` binary into ~/.cargo/bin
+cargo install --path .
+```
+
+Make sure `~/.cargo/bin` is on your `PATH`, then verify:
+
+```bash
+deskloft --help
+```
+
+---
+
+## 3. Running DeskLoft
+
+### Standard Mode (Single Process)
+
+Run from the repository root (or pass `--static-dir` from any directory):
+
+```bash
+deskloft hub
+```
+
+Open **`http://127.0.0.1:4517`** in your browser. When `./web/dist/index.html` exists in the current directory, `deskloft hub` serves the 3D web UI automatically. To launch `deskloft hub` from another directory, point it at the built assets:
+
+```bash
+deskloft hub --static-dir /path/to/deskloft/web/dist
+```
+
+### Demo Mode (Simulated Agents)
+
+Preview the 3D loft with 4 simulated coding agents (Claude Code, Codex, Antigravity, Pi Agent) without connecting any real tools:
+
+```bash
+deskloft hub --demo
+```
+
+### Frontend Development Mode (Hot Reload)
+
+Run the Rust hub and the Vite dev server in two terminals:
+
+```bash
+# Terminal 1 — Rust hub (add --demo for simulated agents)
+cargo run -- hub
+
+# Terminal 2 — Vite dev server (proxies /api and /ws to 127.0.0.1:4517)
+cd web && pnpm dev
+```
+
+Open **`http://localhost:5173`**.
+
+### LAN / Tailscale Access
+
+By default `deskloft hub` binds strictly to `127.0.0.1:4517` and rejects cross-origin or non-loopback requests. To view DeskLoft from another machine on your LAN or Tailscale network, pass `--lan` together with a bearer token (`--token` or `DESKLOFT_TOKEN`):
+
+```bash
+export DESKLOFT_TOKEN="replace-with-a-strong-random-token"
+deskloft hub --lan --static-dir /path/to/deskloft/web/dist
+```
+
+Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the remote browser.
+
+### Hub CLI Flags
+
+| Flag | Default | Purpose |
+| :--- | :--- | :--- |
+| `--port <PORT>` | `4517` | TCP port for HTTP API, WebSocket, and web UI |
+| `--lan` | `false` | Bind `0.0.0.0` instead of `127.0.0.1` (requires `--token` / `DESKLOFT_TOKEN`) |
+| `--token <SECRET>` | none | Bearer token required for `/api/v1/state`, `/api/v1/events`, and `/ws` (or set `DESKLOFT_TOKEN`) |
+| `--demo` | `false` | Spawn 4 simulated agents and disable local transcript watchers |
+| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity and `jas`) |
+| `--static-dir <DIR>` | `./web/dist` if present | Directory of built frontend files to serve |
+
+---
+
+## 4. Setting Up Agents
+
+### Agent Support Overview
+
+| Agent | Status | Setup Required |
+| :--- | :--- | :--- |
+| **Claude Code** | Supported | One-time `deskloft install-hooks --write` |
+| **Google Antigravity** | Supported | Automatic (zero setup) |
+| **`jas` (`jas-agent`)** | Supported | Automatic (zero setup) |
+| **Custom / Any Agent (Webhook)** | Supported | `POST /api/v1/events` |
+| **Pi Agent (`pi`)** | In progress ([#6](https://github.com/jasonli0226/deskloft/issues/6)) | Upcoming extension + session tailer |
+| **Codex CLI** | Planned ([#5](https://github.com/jasonli0226/deskloft/issues/5)) | Upcoming rollout JSONL tailer + notify hook |
+
+---
+
+### Claude Code
+
+DeskLoft observes Claude Code via native lifecycle and tool hooks.
+
+1. Preview the settings change (dry run — edits nothing):
+
+   ```bash
+   deskloft install-hooks
+   ```
+
+2. Apply the hooks to `~/.claude/settings.json` (respects `CLAUDE_CONFIG_DIR` if set, keeps your existing hooks, and saves a `.json.deskloft-backup` copy alongside the file):
+
+   ```bash
+   deskloft install-hooks --write
+   ```
+
+3. Start `deskloft hub` and launch Claude Code as usual. Desks appear when a session starts or fires its next event; sub-agents appear automatically at side hot-desk pods linked to their parent desk.
+
+**Optional flags & notes:**
+- **Custom hub port:** Pass `--port <PORT>` to both `deskloft hub --port <PORT>` and `deskloft install-hooks --port <PORT> --write`.
+- **Custom settings file:** Pass `--settings /path/to/settings.json`.
+- **Token-protected hub:** Export `DESKLOFT_TOKEN` in the shell that starts Claude Code so hooks authenticate automatically.
+- **Uninstall hooks:** Run `deskloft install-hooks --remove --write`.
+- **When the hub is stopped:** Hooks exit silently within a short timeout and never block Claude Code.
+- **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent.
+
+---
+
+### Google Antigravity
+
+No setup is required. `deskloft hub` automatically tails local Antigravity transcripts read-only under:
+- `~/.gemini/antigravity/brain/`
+- `~/.gemini/antigravity-cli/brain/`
+- `~/.gemini/antigravity-ide/brain/`
+
+and reads `conversation_summaries.db` read-only to correlate parent/sub-agent conversations.
+
+- Conversations active within the last **10 minutes** appear immediately when `deskloft hub` starts.
+- Pass `--no-watch` to `deskloft hub` if you want to disable automatic local transcript watching.
+- **Known limitation:** Antigravity does not log command-execution permission prompts, so a command waiting for permission appears as a running terminal tool. Explicit questions asked by the agent (`ask_question`) do appear as `waiting_approval`.
+
+---
+
+### `jas` (`jas-agent`)
+
+No setup is required. `deskloft hub` automatically watches `~/.jas/sessions` (or `$JAS_HOME/sessions` when set) read-only.
+
+- Sessions appear with their own `jas` accent color and profile name.
+- Chats waiting for approval are inferred within ~2 seconds when a requested tool does not start immediately.
+- Pass `--no-watch` to `deskloft hub` to disable this watcher along with Antigravity.
+
+---
+
+### Custom Agents via Webhook (`POST /api/v1/events`)
+
+Any local script, harness, or agent can push canonical events directly to the hub:
+
+```bash
+curl -X POST http://127.0.0.1:4517/api/v1/events \
+  -H "Content-Type: application/json" \
+  -d '{
+    "eventId": "evt-001",
+    "sessionId": "my-agent-1",
+    "hostId": "dev-box",
+    "agentKind": "custom",
+    "timestamp": "2026-01-01T12:00:00Z",
+    "type": "tool_start",
+    "payload": {
+      "displayName": "My Custom Agent",
+      "toolName": "edit_file",
+      "target": "src/main.rs",
+      "workspacePath": "~/projects/my-repo",
+      "gitBranch": "main",
+      "pid": 12345
+    }
+  }'
+```
+
+If the hub was started with `--token` / `DESKLOFT_TOKEN`, include `-H "Authorization: Bearer $DESKLOFT_TOKEN"`.
+
+**Canonical values:**
+- `agentKind`: `claude-code`, `codex`, `antigravity`, `pi-agent`, `jas`, `custom`
+- `type`: `session_start`, `state_change`, `tool_start`, `tool_end`, `subagent_spawn`, `subagent_end`, `approval_requested`, `error`, `session_end`
+- `payload.state` (optional): `offline`, `idle`, `thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`
+
+All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`) pass through the hub's redaction pipeline before entering state.
+
+---
+
+## 5. Using the 3D Loft UI
+
+### Camera & Selection
+- **Left-drag:** Orbit camera around the loft
+- **Scroll wheel:** Zoom in / out
+- **Right-drag:** Pan camera
+- **Click any desk or sub-agent pod:** Smoothly focus camera and open the right-side Agent Inspector
+
+### Keyboard Shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `Space` | Jump to the next agent needing attention (`waiting_approval` or `error`) |
+| `1` – `9` | Focus primary desk #1–#9 |
+| `Esc` or `0` | Close inspector and reset camera to Overview |
+| `H` | Hide / restore HUD overlays (approval alerts remain active while hidden) |
+
+### Top Bar Controls
+- **Lighting (`Auto | Day | Evening`):** `Auto` switches to Day between `06:00–17:59` and Evening between `18:00–05:59` local time. Your choice persists in `localStorage`.
+- **Approval Alerts (`Alerts off / Alerts on / Sound only`):** When enabled, DeskLoft plays a chime and shows a desktop notification whenever an agent stays in `waiting_approval` for more than 1.5 seconds while the tab is unfocused. Clicking the notification focuses that desk.
+  - Keep the DeskLoft tab open for alerts to fire.
+  - Browser notifications require `localhost` or HTTPS; over plain HTTP on a LAN, only the audio chime plays.
+- **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Toggle this button to inspect recently exited sessions.
+
+### Agent Lifecycle in the Loft
+- **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.
+- **Idle:** Buddy walks over to the lounge sofa while keeping any still-running sub-agent pods visible at its desk.
+- **Offline:** Session exits (or its local PID terminates); desk is hidden unless **Show offline** is enabled.
+
+---
+
+## 6. Troubleshooting
+
+| Symptom | Likely Cause & Fix |
+| :--- | :--- |
+| **`http://127.0.0.1:4517` returns `404`** | The frontend bundle has not been built or `deskloft hub` was started outside the repo. Run `cd web && pnpm build`, then start `deskloft hub --static-dir /path/to/deskloft/web/dist`. |
+| **Claude Code is running, but no desk appears** | 1. Verify hooks are installed: `deskloft install-hooks` should print `Already up to date.`<br>2. Check hub health: `curl http://127.0.0.1:4517/api/v1/health`.<br>3. Test hook delivery with verbose stderr: `echo '{"session_id":"test","hook_event_name":"SessionStart"}' \| deskloft hook --verbose`.<br>4. If using a custom port or `DESKLOFT_TOKEN`, ensure both the hub and hooks match. |
+| **Antigravity or `jas` session does not appear** | Make sure `deskloft hub` was started *without* `--demo` and *without* `--no-watch`, and that the conversation had activity within the last 10 minutes. |
+| **`Address already in use` on port `4517`** | Another `deskloft hub` instance is already running. Stop the existing process or choose another port with `deskloft hub --port 4518` (and update Claude hooks via `deskloft install-hooks --port 4518 --write`). |
+| **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
+| **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |
