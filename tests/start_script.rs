@@ -172,10 +172,17 @@ fn runs_from_inside_the_scripts_directory() {
 fn rejects_a_missing_or_invalid_port_before_building() {
     let tools = Tools::new();
 
-    for args in [vec!["--demo", "--port"], vec!["--port="], vec!["--port", "abc"]] {
+    for args in [
+        vec!["--demo", "--port"],
+        vec!["--port="],
+        vec!["--port", "abc"],
+        vec!["--port", "0"],
+        vec!["--port", "65536"],
+        vec!["--port", "99999999999999999999"],
+    ] {
         let output = tools.run(&args);
         assert_eq!(output.status.code(), Some(1), "{args:?}");
-        assert!(stderr(&output).contains("--port needs a number"), "{args:?}");
+        assert!(stderr(&output).contains("--port needs a number from 1 to 65535"), "{args:?}");
     }
     assert!(tools.log().is_empty());
 }

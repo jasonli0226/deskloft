@@ -5,6 +5,7 @@ set -euo pipefail
 
 MIN_NODE_MAJOR=20
 DEFAULT_PORT=4517
+MAX_PORT=65535
 
 case "${BASH_SOURCE[0]}" in
   */*) script_dir="${BASH_SOURCE[0]%/*}" ;;
@@ -76,9 +77,10 @@ for arg in "$@"; do
 done
 
 port="$(hub_port "$@")"
-case "$port" in
-  "" | *[!0-9]*) fail "--port needs a number, for example --port 4600" ;;
-esac
+# The comparison also fails for text and for numbers that are too large for bash.
+if ! { [ "$port" -ge 1 ] && [ "$port" -le "$MAX_PORT" ]; } 2>/dev/null; then
+  fail "--port needs a number from 1 to $MAX_PORT, for example --port 4600"
+fi
 check_tools
 check_port "$port"
 
