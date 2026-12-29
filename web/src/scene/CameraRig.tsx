@@ -40,6 +40,10 @@ export function CameraRig({
     1.3 * new THREE.Vector3(...overview.position).distanceTo(new THREE.Vector3(...overview.target))
   );
 
+  // Never lowered, because a lower limit would move a camera that is already further away.
+  const maxDistance = useRef(zoomOut);
+  maxDistance.current = Math.max(maxDistance.current, zoomOut);
+
   const desiredPos = useRef(new THREE.Vector3(...OVERVIEW_CAMERA_POS));
   const desiredTarget = useRef(new THREE.Vector3(...OVERVIEW_CAMERA_TARGET));
   const animating = useRef(false);
@@ -99,7 +103,7 @@ export function CameraRig({
       enableDamping
       dampingFactor={0.08}
       minDistance={3.8}
-      maxDistance={zoomOut}
+      maxDistance={maxDistance.current}
       maxPolarAngle={Math.PI / 2.15}
       target={OVERVIEW_CAMERA_TARGET}
       onStart={() => {

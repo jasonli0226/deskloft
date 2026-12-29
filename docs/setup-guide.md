@@ -311,7 +311,7 @@ The room grows with the number of main agents, and the overview camera moves bac
 
 - **Desks:** Up to 16 main agents have a desk. Agents keep their desk while they work, and the room gets smaller again when they leave.
 - **More than 16:** Agents that need approval or failed get a desk first, then working ones, then idle ones. The others are listed under **`+N more`** in the top bar. Click one to open it in the Inspector.
-- **Sub-agents:** Up to 6 sit next to their parent's desk. A `+N sub-agents` label counts the rest, which you find in the **Sub-Agents** tab of the Inspector.
+- **Sub-agents:** Up to 6 sit next to their parent's desk. A `+N sub-agents` label counts the rest, which you find in the **Sub-Agents** tab of the Inspector. The tab lists the direct sub-agents of the selected agent, so open a sub-agent to see its own.
 
 ### Wall Screen
 The screen on the back wall shows who needs you right now, most urgent first:
