@@ -32,12 +32,33 @@ For claims about another program (`suspected`), check its source or documentatio
 |---|---|---|
 | `FAIL` | At least one `blocker` | Fix real blockers with a failing test first, run the checks from `AGENTS.md`, push, and review again. |
 | `PASS_WITH_ISSUES` | Only `medium` or `low` findings | File an issue for each real finding, or fix it now if that is trivial. |
-| `PASS` | No findings | Nothing to fix. |
+| `PASS` | No findings | Report on the PR, then squash merge it (see [Merge on PASS](#merge-on-pass)). |
 
 - **Rejected blockers:** write the reasons to a notes file and review again with `review.sh <pr-number> <notes-file>`. Only a new verdict clears a `FAIL`.
 - **New commits:** a verdict covers only the commit in its `head` field. Review again after pushing code changes.
 - **Still `FAIL` after three rounds:** stop and ask the user.
-- **Merging:** a pass does not allow a merge. The user decides that.
+- **Merging:** only `PASS` allows a merge without asking. For `PASS_WITH_ISSUES`, the user decides.
+
+## Merge on PASS
+
+Ask the user instead of merging when any of these is true:
+
+- The PR comes from a fork (`gh pr view <pr-number> --json isCrossRepository`).
+- The PR or its issue asks for human review (for example `Type: HITL`), or the user said not to merge.
+- The checks from `AGENTS.md` have not passed on the reviewed commit.
+
+Otherwise:
+
+1. Run `git fetch origin main`. If `git merge-base --is-ancestor origin/main <head>` fails, rebase, run the checks, push and review again.
+2. Merge exactly the reviewed commit, where `<head>` is the full `head` from the verdict:
+
+   ```bash
+   gh pr merge <pr-number> --squash --match-head-commit <head>
+   ```
+
+3. Confirm that `gh pr view <pr-number> --json state` shows `MERGED`, then clean up the worktree and branch as `AGENTS.md` describes.
+
+If GitHub refuses the merge, tell the user why. Do not use `--admin`.
 
 ## File issues
 
