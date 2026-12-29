@@ -1,6 +1,7 @@
 //! Process inspection through `ps`, which behaves the same on Linux and macOS.
 
 use std::collections::HashSet;
+use std::io;
 use std::process::Command;
 
 const MAX_ANCESTOR_DEPTH: usize = 8;
@@ -13,6 +14,25 @@ pub fn live_pids(pids: &[u32]) -> Option<HashSet<u32>> {
     let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let output = run_ps(&["-o", "pid=", "-p", &list])?;
     Some(output.split_whitespace().filter_map(|pid| pid.parse().ok()).collect())
+}
+
+/// Whether the process still runs, or `None` when that cannot be determined. A zombie has
+/// ended, even if its parent never collects it.
+pub fn is_running(pid: u32) -> Option<bool> {
+    let state = run_ps(&["-o", "stat=", "-p", &pid.to_string()])?;
+    let state = state.trim();
+    Some(!state.is_empty() && !state.starts_with('Z'))
+}
+
+/// Sends SIGKILL. Success does not mean that the process has ended, and a process that is
+/// already gone is not an error; check `is_running`.
+pub fn force_kill(pid: u32) -> io::Result<()> {
+    // 0 would address the caller's own process group.
+    if pid == 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Command::new("kill").args(["-KILL", &pid.to_string()]).output()?;
+    Ok(())
 }
 
 /// Walks up from the current process to the Claude Code process that spawned the hook.
@@ -63,6 +83,30 @@ mod tests {
         assert_eq!(live_pids(&[me, dead]), Some(HashSet::from([me])));
         assert_eq!(live_pids(&[dead]), Some(HashSet::new()));
         assert_eq!(live_pids(&[]), Some(HashSet::new()));
+    }
+
+    #[test]
+    fn a_killed_process_is_not_running_even_as_a_zombie() {
+        assert_eq!(is_running(std::process::id()), Some(true));
+        let mut child = std::process::Command::new("cat")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert_eq!(is_running(pid), Some(true));
+
+        // Not waited for, so it stays a zombie.
+        force_kill(pid).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while is_running(pid) != Some(false) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(live_pids(&[pid]), Some(HashSet::from([pid])));
+
+        child.wait().unwrap();
+        assert_eq!(is_running(pid), Some(false));
+        assert!(force_kill(0).is_err());
     }
 
     #[test]

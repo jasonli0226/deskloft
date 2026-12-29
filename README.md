@@ -98,6 +98,12 @@ Nothing to set up — `deskloft hub` tails local session logs read-only and neve
 - **`jas` (`jas-agent`):** Reads `~/.jas/sessions` (or `$JAS_HOME/sessions`). Chats waiting for approval are detected within ~2 seconds.
 - **Pi Agent (`pi`):** Reads `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions`). Pi does not log exits, so desks go offline 10 minutes after last activity.
 
+## Launching Agents (Preview)
+
+`deskloft hub --control` starts agents in tmux, streams their terminals and stops them. Agents keep running when the hub restarts. This needs **tmux 3.2 or newer**, which is optional for everything else.
+
+There is no browser UI for this yet, only an HTTP API and a WebSocket. See [Launching & Controlling Agents](docs/setup-guide.md#5-launching--controlling-agents) for the setup and examples.
+
 ## Approval Alerts & Shortcuts
 
 Click **Alerts off** in the top bar to enable approval alerts. When an agent waits for approval for more than `1.5s`, DeskLoft plays a chime and, if the tab is unfocused, shows a browser notification that focuses that desk when clicked (you can also mute individual sessions in the Inspector). Notifications require `localhost` or HTTPS; over plain HTTP on a LAN only the chime works.
@@ -121,6 +127,8 @@ cd web && pnpm test && pnpm build
 
 - `deskloft hub` binds strictly to `127.0.0.1:4517` by default.
 - Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page prompts for the token and sends it via the `deskloft.token.<hex>` WebSocket subprotocol — never in the URL.
+- Launching agents is off by default. `--control` turns it on for the local machine only, with its own control token. It does not work with `--lan`. The hub refuses control requests from proxies that announce themselves with forwarding headers. It cannot recognize others, so do not forward or tunnel the port.
+- Terminals of launched agents are not redacted. Their content goes only to viewers with the control token, never into logs or the loft's event stream.
 - The redactor scrubs home paths, API keys, bearer tokens, private key headers, and `.env` assignments before events enter state or leave the host.
 
 See [SECURITY.md](SECURITY.md) for the full security model and vulnerability reporting process.

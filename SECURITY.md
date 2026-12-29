@@ -10,6 +10,9 @@ DeskLoft is designed to run locally on a developer workstation or across a priva
 - **Host & Origin protection:** HTTP and WebSocket endpoints validate `Host` and `Origin` headers (honoring `X-Forwarded-Proto` behind a TLS reverse proxy) to guard against cross-site WebSocket hijacking and DNS rebinding.
 - **Read-only local watchers:** Built-in transcript adapters (Antigravity, Codex, `jas`, Pi) only read local session logs and never modify them.
 - **Redaction before ingestion:** Home directory paths, API keys, bearer tokens, private key headers, and `.env` assignments are scrubbed before events enter hub state. Hooks and adapters do not forward raw file contents, full prompts, or command output, except a short redacted error message when a tool or turn fails. The hub drops error messages and command previews when `--lan` is enabled.
+- **Control is off by default:** Only `deskloft hub --control` can launch, show and stop agents. It has its own token, which must differ from the hub token. It works only on this machine and not with `--lan`. The hub refuses control requests with forwarding headers, but it cannot recognize a proxy or tunnel that adds none. Do not forward the port.
+- **Terminals are not redacted:** The terminal of a launched agent can show secrets. Its content goes only to viewers with the control token, never into logs or hub state.
+- **No protection between programs of the same user:** Any process that runs as you, including a launched agent, can use DeskLoft's tmux server and type into other agents. The control token does not protect against that.
 - **Bounded ingestion:** HTTP event payloads are capped at 256 KiB and live hub sessions at 500.
 
 ## Supported Versions
