@@ -17,6 +17,11 @@ use crate::terminal::{Terminal, TerminalStatus};
 /// The ended agent may still write some lines.
 pub(super) const AFTER_END_MARGIN: Duration = Duration::seconds(5);
 
+/// How much later than the current link an event must be to show that the agent went on to its
+/// session. An event gets its time when its hook runs. On a busy machine this can be a moment
+/// after the agent has already left the session.
+pub(super) const LATE_EVENT_MARGIN: Duration = Duration::seconds(5);
+
 /// A launched terminal, and what the store remembers about it for matching.
 #[derive(Debug, Clone)]
 pub(crate) struct Launch {
@@ -33,7 +38,7 @@ pub(crate) struct Launch {
     pub linked_at: Option<DateTime<Utc>>,
     /// The last known PID of the agent, also after its end. Only to tell its late events from
     /// those of another process, never as a sign of life.
-    pane_pid: Option<u32>,
+    pub pane_pid: Option<u32>,
     /// Sessions that gave this terminal back. They do not get it again.
     pub released: Vec<String>,
 }
@@ -76,16 +81,13 @@ impl Launch {
     /// Whether `event` shows that `session`, which has this terminal, is not this agent: it is a
     /// sub-agent, or another process works on it since this one ended.
     pub fn is_left_by(&self, session: &AgentSession, event: &AgentEvent) -> bool {
-        if event.payload.parent_session_id.is_some() {
-            return true;
-        }
-        let Some(ended_at) = self.ended_at.filter(|_| event.host_id == session.host_id) else {
+        if event.host_id != session.host_id {
             return false;
-        };
-        if session.agent_kind == AgentKind::ClaudeCode {
-            return self.pane_pid.is_some_and(|pane| event.payload.pid.is_some_and(|p| p != pane));
         }
-        event.payload.logged_at.is_some_and(|at| at > ended_at + AFTER_END_MARGIN)
+        event.payload.parent_session_id.is_some()
+            || self.ended_at.is_some_and(|ended_at| {
+                shows_other_process(event, session.agent_kind, self.pane_pid, ended_at)
+            })
     }
 
     /// Whether `session` may be this agent, going by its kind, folder and start. A folder that
@@ -102,6 +104,28 @@ impl Launch {
             && session.session_folder.as_ref().is_none_or(|folder| self.folders.contains(folder))
             && self.unlinked_host(sessions) == Some(session.host_id.as_str())
     }
+}
+
+/// Whether `event` cannot come from the agent that had the process `pane_pid` and ended at
+/// `ended_at`. Heartbeats and guesses have no `logged_at`, so they never show this.
+pub(super) fn shows_other_process(
+    event: &AgentEvent,
+    kind: AgentKind,
+    pane_pid: Option<u32>,
+    ended_at: DateTime<Utc>,
+) -> bool {
+    match kind {
+        AgentKind::ClaudeCode => {
+            pane_pid.is_some_and(|pane| event.payload.pid.is_some_and(|pid| pid != pane))
+        }
+        _ => event.payload.logged_at.is_some_and(|at| at > ended_at + AFTER_END_MARGIN),
+    }
+}
+
+/// When `event` happened, but never later than now. A time in the future would keep all later
+/// events from moving the link.
+pub(super) fn happened_at(event: &AgentEvent) -> DateTime<Utc> {
+    event.timestamp.min(Utc::now())
 }
 
 fn is_matched_by_folder(kind: AgentKind) -> bool {
@@ -164,17 +188,26 @@ fn match_by_pid(
     sessions: &Sessions,
     launches: &[Launch],
 ) -> Option<Uuid> {
-    let (launch, holder) =
-        terminal_of_pid(event.payload.pid?, &session.host_id, sessions, launches)?;
+    // A PID means nothing on another host.
+    let pid = event.payload.pid.filter(|_| event.host_id == session.host_id)?;
+    let (launch, holder) = terminal_of_pid(pid, &session.host_id, sessions, launches)?;
     let is_start = event.kind == EventKind::SessionStart;
     let has_no_session = holder.session_id == launch_desk_id(launch.id());
     let takes_link = if has_no_session {
         // Two processes can have the same session open. The one that started it last has it.
         is_start || !has_running_terminal(session, launches)
     } else {
-        // One that was sent before the current link is late.
-        let is_current = launch.linked_at.is_none_or(|linked_at| event.timestamp >= linked_at);
-        (is_start || is_new_session) && is_current
+        // Sub-agents can outlive the session that started them.
+        let is_from_sub_agent =
+            matches!(event.kind, EventKind::SubagentSpawn | EventKind::SubagentEnd);
+        launch.linked_at.is_none_or(|linked_at| {
+            // One from before the current link is late. One from just after it may be, too,
+            // unless it opens the session. A clearly later one makes up for a lost start.
+            let since_link = happened_at(event) - linked_at;
+            let opens_session = is_start || is_new_session;
+            (opens_session && since_link >= Duration::zero())
+                || (!is_from_sub_agent && since_link > LATE_EVENT_MARGIN)
+        })
     };
     takes_link.then(|| launch.id())
 }

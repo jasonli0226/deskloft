@@ -31,7 +31,8 @@ export function formatCdCommand(workspacePath: string): string | null {
 export function buildResumeCommand(session: AgentSession): string | null {
   if (session.parentSessionId) return null;
   const id = session.sessionId.trim();
-  if (!id) return null;
+  // The desk of a launched agent that has not reported a session yet.
+  if (!id || id.startsWith("launch:")) return null;
 
   if (session.agentKind === "claude-code") {
     if (id.includes(":")) return null;

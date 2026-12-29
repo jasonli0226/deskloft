@@ -5,7 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 use crate::classify::classify_tool;
-use crate::desk::{allowed_state, enforce_status, Launch};
+use crate::desk::{allowed_state, enforce_status, Launch, StoppedSessions};
 use crate::model::{
     ActivityLogItem, ActivityState, AgentEvent, AgentKind, AgentSession, ControlMode, EventKind,
     ServerMessage, SessionMetrics,
@@ -52,6 +52,8 @@ pub struct LabStore {
     pub(crate) desk_order: Arc<Mutex<()>>,
     /// The terminals that `sync_terminals` applied last. Locked only while `sessions` is.
     pub(crate) launches: Arc<std::sync::Mutex<Vec<Launch>>>,
+    /// Locked only while `sessions` is.
+    pub(crate) stopped: Arc<std::sync::Mutex<StoppedSessions>>,
     pub(crate) tx: broadcast::Sender<ServerMessage>,
     demo_mode: bool,
     lan_mode: bool,
@@ -68,6 +70,7 @@ impl LabStore {
             sessions: Arc::new(RwLock::new(BTreeMap::new())),
             desk_order: Arc::default(),
             launches: Arc::default(),
+            stopped: Arc::default(),
             tx,
             demo_mode,
             lan_mode,
@@ -87,20 +90,29 @@ impl LabStore {
         guard.values().cloned().collect()
     }
 
-    /// Applies an event and broadcasts the result. A redelivered event changes nothing.
-    pub async fn ingest(&self, raw_event: AgentEvent) -> AgentSession {
+    /// Applies an event, broadcasts the result and returns the session. A redelivered event
+    /// changes nothing. `None` if there is no session, because a stopped agent left the event.
+    pub async fn ingest(&self, raw_event: AgentEvent) -> Option<AgentSession> {
         let event = self.redacted(&raw_event);
         let mut sessions = self.sessions.write().await;
-        self.apply_all(&mut sessions, std::slice::from_ref(&event));
-        sessions[&event.session_id].clone()
+        let evicted = self.apply_all(&mut sessions, std::slice::from_ref(&event));
+        let session = sessions.get(&event.session_id).cloned();
+        drop(sessions);
+        warn_about_limit(evicted);
+        session
     }
 
     /// Applies events that were found together. Sessions are linked to launched agents only
     /// after all of them, so the first one does not get a terminal that fits another one too.
     pub async fn ingest_all(&self, raw_events: Vec<AgentEvent>) {
+        if raw_events.is_empty() {
+            return;
+        }
         let events: Vec<_> = raw_events.iter().map(|event| self.redacted(event)).collect();
         let mut sessions = self.sessions.write().await;
-        self.apply_all(&mut sessions, &events);
+        let evicted = self.apply_all(&mut sessions, &events);
+        drop(sessions);
+        warn_about_limit(evicted);
     }
 
     fn redacted(&self, raw_event: &AgentEvent) -> AgentEvent {
@@ -116,15 +128,40 @@ impl LabStore {
 
     /// Broadcasts happen under the lock, here and below. Otherwise an update could arrive after
     /// the removal or the end of a launched desk, and no later message would correct it.
-    fn apply_all(&self, sessions: &mut BTreeMap<String, AgentSession>, events: &[AgentEvent]) {
+    /// Returns how many sessions were removed because of the limit. The caller logs this after
+    /// it releases the lock, because writing a log can block.
+    fn apply_all(
+        &self,
+        sessions: &mut BTreeMap<String, AgentSession>,
+        events: &[AgentEvent],
+    ) -> usize {
         let mut applied = Vec::with_capacity(events.len());
+        let mut evicted = 0;
         for event in events {
+            if self.is_leftover(sessions, event) {
+                continue;
+            }
             let is_new = !sessions.contains_key(&event.session_id);
+            if is_new && self.make_room(sessions) {
+                evicted += 1;
+            }
             if self.apply(sessions, event) {
                 applied.push((event, is_new));
             }
         }
         self.link_and_broadcast(sessions, &applied);
+        evicted
+    }
+
+    /// Removes a session if the store is full. Returns whether it did.
+    fn make_room(&self, sessions: &mut BTreeMap<String, AgentSession>) -> bool {
+        if sessions.len() < MAX_SESSIONS {
+            return false;
+        }
+        let Some(session_id) = eviction_candidate(sessions) else { return false };
+        sessions.remove(&session_id);
+        let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+        true
     }
 
     /// Returns false for a redelivered event. The caller broadcasts the new state.
@@ -135,20 +172,11 @@ impl LabStore {
         }
         self.release_terminal(sessions, event);
         let existing = sessions.get(&event.session_id);
-        let evicted = match existing {
-            None if sessions.len() >= MAX_SESSIONS => eviction_candidate(sessions),
-            _ => None,
-        };
         let previous_window = existing.map_or(0, |s| s.dwell_window);
         let mut next = reduce_session(existing, event);
         enforce_status(&mut next);
         let window = next.dwell_window;
         sessions.insert(next.session_id.clone(), next);
-        if let Some(session_id) = evicted {
-            sessions.remove(&session_id);
-            tracing::warn!(limit = MAX_SESSIONS, "session limit reached; removed the oldest");
-            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
-        }
         if window != previous_window {
             let store = self.clone();
             let session_id = event.session_id.clone();
@@ -251,6 +279,12 @@ impl LabStore {
                 let _ = self.tx.send(ServerMessage::SessionUpsert { session });
             }
         }
+    }
+}
+
+fn warn_about_limit(evicted: usize) {
+    if evicted > 0 {
+        tracing::warn!(limit = MAX_SESSIONS, evicted, "session limit reached; removed the oldest");
     }
 }
 
@@ -376,8 +410,8 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     if let Some(folder) = &event.payload.session_folder {
         session.session_folder = Some(folder.clone());
     }
-    // Antigravity may name the parent only after the first events.
-    if session.parent_session_id.is_none() {
+    // Antigravity may name the parent only after the first events. A parent is on the same host.
+    if session.parent_session_id.is_none() && session.host_id == event.host_id {
         session.parent_session_id = event.payload.parent_session_id.clone();
     }
     if let Some(branch) = &event.payload.git_branch {
@@ -562,7 +596,8 @@ mod tests {
 
         let s1 = store
             .ingest(sample_event("s1", EventKind::ToolStart, Some("edit_file"), t0))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(s1.state, ActivityState::Coding);
 
         // Rapid non-urgent event within 200ms should remain Coding
@@ -573,7 +608,8 @@ mod tests {
                 Some("read_file"),
                 t0 + Duration::milliseconds(200),
             ))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(s2.state, ActivityState::Coding);
 
         // Urgent approval within 300ms must immediately transition
@@ -584,7 +620,8 @@ mod tests {
                 Some("bash"),
                 t0 + Duration::milliseconds(300),
             ))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(s3.state, ActivityState::WaitingApproval);
     }
 
@@ -679,7 +716,7 @@ mod tests {
         store.ingest(sample_event("s1", EventKind::ToolStart, Some("Bash"), t0)).await;
         let mut stop = sample_event("s1", EventKind::StateChange, None, t0 + Duration::milliseconds(50));
         stop.payload.state = Some(ActivityState::Idle);
-        let session = store.ingest(stop).await;
+        let session = store.ingest(stop).await.unwrap();
         assert_eq!(session.state, ActivityState::Idle);
         assert_eq!(session.active_tool, None);
     }
@@ -690,7 +727,7 @@ mod tests {
         let t0 = Utc::now();
         store.ingest(sample_event("s1", EventKind::ToolStart, Some("Read"), t0)).await;
         let next = sample_event("s1", EventKind::ToolStart, Some("Bash"), t0 + Duration::milliseconds(100));
-        assert_eq!(store.ingest(next).await.state, ActivityState::Reading);
+        assert_eq!(store.ingest(next).await.unwrap().state, ActivityState::Reading);
 
         tokio::time::sleep(MIN_STATE_DWELL + std::time::Duration::from_millis(200)).await;
         assert_eq!(store.snapshot().await[0].state, ActivityState::Terminal);
@@ -768,11 +805,11 @@ mod tests {
         let store = LabStore::new(false);
         let event = sample_event("s1", EventKind::ToolStart, Some("Bash"), Utc::now());
         store.ingest(event.clone()).await;
-        assert_eq!(store.ingest(event.clone()).await.metrics.tool_calls, 1);
+        assert_eq!(store.ingest(event.clone()).await.unwrap().metrics.tool_calls, 1);
 
         let mut other = event;
         other.event_id = "another".into();
-        assert_eq!(store.ingest(other).await.metrics.tool_calls, 2);
+        assert_eq!(store.ingest(other).await.unwrap().metrics.tool_calls, 2);
     }
 
     #[tokio::test]
@@ -781,7 +818,7 @@ mod tests {
         let mut event = sample_event("s1", EventKind::ToolStart, Some("Bash"), Utc::now());
         event.event_id = String::new();
         store.ingest(event.clone()).await;
-        assert_eq!(store.ingest(event).await.metrics.tool_calls, 2);
+        assert_eq!(store.ingest(event).await.unwrap().metrics.tool_calls, 2);
     }
 
     #[tokio::test]
@@ -864,7 +901,7 @@ mod tests {
             t0 + Duration::milliseconds(1450),
         );
         end.payload.exit_code = Some(0);
-        let updated = store.ingest(end).await;
+        let updated = store.ingest(end).await.unwrap();
         assert_eq!(updated.recent_activity[0].description.as_deref(), Some("Run tests"));
         assert_eq!(updated.recent_activity[0].detail.as_deref(), Some("cargo test --offline"));
         assert_eq!(updated.recent_activity[0].duration_ms, Some(1450));
@@ -889,7 +926,7 @@ mod tests {
         event.payload.description = Some("Build project".into());
         event.payload.detail = Some("cargo build --release".into());
 
-        let session = store.ingest(event).await;
+        let session = store.ingest(event).await.unwrap();
         assert_eq!(session.recent_activity[0].description.as_deref(), Some("Build project"));
         assert_eq!(session.recent_activity[0].detail, None);
     }
@@ -900,7 +937,7 @@ mod tests {
             let store = LabStore::with_lan(false, lan);
             let mut event = sample_event("s1", EventKind::Error, Some("Bash"), Utc::now());
             event.payload.error_message = Some("no such file".into());
-            let session = store.ingest(event).await;
+            let session = store.ingest(event).await.unwrap();
             assert_eq!(session.recent_activity[0].error_message.as_deref(), expected);
         }
     }

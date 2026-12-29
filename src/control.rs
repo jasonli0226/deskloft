@@ -255,7 +255,10 @@ async fn remove(
     let unknown = || ApiError::new(StatusCode::NOT_FOUND, "This terminal does not exist.");
     let Path(terminal_id) = id.map_err(|_| unknown())?;
     detached(async move {
-        let terminal = control.terminals.get(terminal_id).await.ok_or_else(unknown)?;
+        let Some(terminal) = control.terminals.get(terminal_id).await else {
+            info!(action = "remove", %terminal_id, "already removed or unknown");
+            return Err(unknown());
+        };
         let agent_kind = terminal.meta.agent_kind;
         info!(action = "remove", %terminal_id, ?agent_kind, "control requested");
         let removed = control.terminals.remove(terminal_id).await.inspect_err(
@@ -264,6 +267,7 @@ async fn remove(
         store.sync_desks(&control.terminals).await;
         // False if another request was faster.
         if !removed {
+            info!(action = "remove", %terminal_id, ?agent_kind, "already removed");
             return Err(unknown());
         }
         info!(action = "remove", %terminal_id, ?agent_kind, "control done");

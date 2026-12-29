@@ -51,7 +51,7 @@ async fn pi_links_by_session_id() {
     // The ID is enough.
     let mut event = in_folder(logged(&launched, "pi:u1", 1), None);
     event.payload.session_started_at = None;
-    let desk = store.ingest(event).await;
+    let desk = store.ingest(event).await.unwrap();
     assert_eq!((desk.pid, desk.control_mode), (Some(PID), ControlMode::Tmux));
     assert_eq!(session_ids(&store).await, ["pi:u1", "pi:u2"]);
 }
@@ -67,7 +67,7 @@ async fn jas_links_by_folder_and_start() {
         store.ingest(in_folder(logged(&launched, "elsewhere", 1), Some("/work/sub"))).await;
         assert_not_linked(&store, std::slice::from_ref(&launched)).await;
 
-        let desk = store.ingest(logged(&launched, "s1", 0)).await;
+        let desk = store.ingest(logged(&launched, "s1", 0)).await.unwrap();
 
         assert_eq!(desk.terminal_id, Some(launched.meta.terminal_id.to_string()));
         assert_eq!(desk.terminal_status, Some(Running));
@@ -75,7 +75,7 @@ async fn jas_links_by_folder_and_start() {
         assert_eq!(session_ids(&store).await, ["elsewhere", "other-kind", "s1"]);
 
         // A later session of the same agent does not take the link.
-        assert_eq!(store.ingest(logged(&launched, "s2", 9)).await.terminal_id, None);
+        assert_eq!(store.ingest(logged(&launched, "s2", 9)).await.unwrap().terminal_id, None);
         assert_eq!(desks_of(&store, &launched).await, ["s1"]);
     }
 }
@@ -92,7 +92,7 @@ async fn a_subfolder_launch_links_through_the_repo_root() {
     for (reported, links) in [(&folder, true), (&repo, true), (&repo.join("web"), false)] {
         let store = store_with(&launched).await;
         let event = in_folder(logged(&launched, "s1", 1), reported.to_str());
-        assert_eq!(store.ingest(event).await.terminal_id.is_some(), links, "{reported:?}");
+        assert_eq!(store.ingest(event).await.unwrap().terminal_id.is_some(), links, "{reported:?}");
     }
     std::fs::remove_dir_all(&repo).unwrap();
 }
@@ -121,7 +121,7 @@ async fn folders_in_the_home_folder_link() {
     launched.meta.workspace = folder.clone();
     let store = store_with(&launched).await;
     let event = in_folder(logged(&launched, "s1", 1), folder.to_str());
-    assert!(store.ingest(event).await.terminal_id.is_some());
+    assert!(store.ingest(event).await.unwrap().terminal_id.is_some());
 }
 
 #[tokio::test]
@@ -254,7 +254,7 @@ async fn a_session_links_once_its_folder_is_known() {
 async fn a_session_known_before_its_launch_links_with_its_next_event() {
     let launched = launch(AgentKind::Jas);
     let store = LabStore::with_lan(false, false);
-    assert_eq!(store.ingest(logged(&launched, "s1", 1)).await.terminal_id, None);
+    assert_eq!(store.ingest(logged(&launched, "s1", 1)).await.unwrap().terminal_id, None);
     store.sync_terminals(std::slice::from_ref(&launched)).await;
 
     store.ingest(logged(&launched, "s1", 1)).await;
@@ -274,7 +274,7 @@ async fn sub_agents_never_link() {
         child.payload.parent_session_id = Some("parent".into());
         child.payload.pid = Some(PID);
         child.kind = EventKind::SessionStart;
-        assert_eq!(store.ingest(child).await.terminal_id, None);
+        assert_eq!(store.ingest(child).await.unwrap().terminal_id, None);
         assert_not_linked(&store, std::slice::from_ref(&launched)).await;
 
         // The parent may become known later.
@@ -284,7 +284,7 @@ async fn sub_agents_never_link() {
         let mut child = logged(&launched, "child", 1);
         child.payload.parent_session_id = Some("parent".into());
         child.payload.pid = Some(PID);
-        assert_eq!(store.ingest(child).await.terminal_id, None);
+        assert_eq!(store.ingest(child).await.unwrap().terminal_id, None);
     }
 }
 
@@ -300,7 +300,7 @@ async fn other_hosts_never_link() {
         remote.host_id = "another-host".into();
         remote.payload.pid = Some(PID);
         remote.kind = EventKind::SessionStart;
-        assert_eq!(store.ingest(remote).await.terminal_id, None);
+        assert_eq!(store.ingest(remote).await.unwrap().terminal_id, None);
         assert_not_linked(&store, &[launched]).await;
     }
 }

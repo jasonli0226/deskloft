@@ -220,6 +220,45 @@ mod tests {
         assert_eq!(linked(&store).await, ["jas:s2"]);
     }
 
+    #[tokio::test]
+    async fn an_agent_stopped_in_the_middle_of_a_turn_stays_away() {
+        let fixture = Fixture::new();
+        let mut launched = terminal(TerminalStatus::Running, Some(42));
+        launched.meta.workspace = fixture.0.join("repo").canonicalize().unwrap();
+        let store = LabStore::with_lan(false, false);
+        store.sync_terminals(std::slice::from_ref(&launched)).await;
+        let mut logs = JasLogs::new(fixture.0.join("sessions"), crate::hook::host_name());
+        let now = Utc::now();
+        launched_log(&fixture, "s1", now, "");
+        fixture.write("turn_started", now, json!({}));
+        let call = json!([{"type": "tool_use", "tool_use_id": "a", "name": "shell", "input": {}}]);
+        fixture.write("assistant_message", now, json!({"content": call}));
+        store.ingest_all(logs.poll(now)).await;
+        assert_eq!(linked(&store).await, ["jas:s1"]);
+
+        store.sync_terminals(&[]).await;
+
+        // The log still has an open turn, which looks like a prompt and then like work.
+        let guesses = [(0, None), (15, Some(EventKind::ApprovalRequested)), (60, Some(EventKind::StateChange))];
+        for (seconds, guess) in guesses {
+            let events = logs.poll(now + Duration::seconds(seconds));
+            assert_eq!(events.first().map(|event| event.kind), guess);
+            store.ingest_all(events).await;
+            assert!(store.snapshot().await.is_empty(), "after {seconds} s");
+        }
+
+        // The user resumes the session. Then its heartbeats count again.
+        let resumed = now + Duration::seconds(70);
+        fixture.write("turn_started", resumed, json!({}));
+        for seconds in [0, 20] {
+            store.ingest_all(logs.poll(resumed + Duration::seconds(seconds))).await;
+            let sessions = store.snapshot().await;
+            assert_eq!(sessions.len(), 1);
+            assert_eq!((&*sessions[0].session_id, &sessions[0].terminal_id), ("jas:s1", &None));
+            assert_eq!(sessions[0].last_event_at, resumed + Duration::seconds(seconds));
+        }
+    }
+
     fn launched_log(fixture: &Fixture, id: &str, ts: DateTime<Utc>, kind: &str) {
         let folder = fixture.0.join("sessions").join(id);
         fs::create_dir_all(&folder).unwrap();

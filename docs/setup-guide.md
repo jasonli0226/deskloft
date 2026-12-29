@@ -290,7 +290,7 @@ curl -X POST http://127.0.0.1:4517/api/v1/events \
 
 If the hub was started with `--token` / `DESKLOFT_TOKEN`, include `-H "Authorization: Bearer $DESKLOFT_TOKEN"`.
 
-Use a new `eventId` for every event: the hub ignores an ID it has already seen for that session, so retries are safe. Event bodies are limited to 256 KiB, and the hub keeps at most 500 sessions (offline ones, then the oldest, are removed first). Desks of [launched agents](#desks-of-launched-agents) are never removed for this limit, so they can add up to 32.
+Use a new `eventId` for every event: the hub ignores an ID it has already seen for that session, so retries are safe. The answer is `202` with the session. It is `202` with `null` if the hub ignored a late event of a [launched agent that was removed](#desks-of-launched-agents). Event bodies are limited to 256 KiB, and the hub keeps at most 500 sessions (offline ones, then the oldest, are removed first). Desks of [launched agents](#desks-of-launched-agents) are never removed for this limit, so they can add up to 32.
 
 **Canonical values:**
 - `agentKind`: `claude-code`, `codex`, `antigravity`, `pi-agent`, `jas`, `custom`
@@ -402,13 +402,15 @@ Each launched agent gets a desk at once, even before it reports any activity.
 
 Only you remove these desks. **Dismiss** in the loft does not work for them. For now, use the `DELETE` request [above](#launch--stop) with the `terminalId`. It also stops the agent if it still runs. The desks of its sub-agents go too. You can dismiss a sub-agent desk by itself.
 
+A removed desk stays away, also if the agent was stopped in the middle of its work. If you resume the session in another terminal, it gets a normal desk. For Claude Code this happens with the first event that shows the new process, usually at the start or your next prompt. For the other agents it happens with their first activity more than 5 seconds after the removal.
+
 `GET /api/v1/state` shows the `terminalId` and the `terminalStatus` (`running`, `exited` or `lost`) of these desks.
 
 **One desk per agent:** When a launched agent reports its first activity, that session takes over the desk. How well this works depends on the agent:
 
 - **Claude Code** links reliably if the [hooks](#claude-code) are installed. The hub compares process IDs. After `/clear` or `/resume`, the desk follows the new session. The old session goes offline and leaves after 15 minutes. Without the hooks, the desk shows no activity.
 - **Pi** links reliably. The hub chooses the session ID at the launch. A session that you start later inside Pi gets its own desk.
-- **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link. Runs without a UI, such as `jas run` and `codex exec`, never link.
+- **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link. A new session that you start later inside the same agent gets its own desk. Runs without a UI, such as `jas run` and `codex exec`, never link.
 - **Antigravity** has two more rules. Only conversations of the command-line program `agy` can link, not those of the app or the IDE. And the hub uses the folder that Antigravity saves for the conversation. It reads this about every 10 seconds, so for a short time you can see two desks.
 
 If more than one session or launch fits, the hub links none of them, also not later. You then see one desk for the terminal and another one for the activity. To get one desk, remove the terminal and launch the agent again. The hub also never links folders with a very long path, or with a path that looks like it contains a secret.
@@ -416,6 +418,11 @@ If more than one session or launch fits, the hub links none of them, also not la
 **Resume elsewhere:** The agent of a launched desk ends, and you resume its session in another terminal. The session then becomes a normal desk again, with its own activity. The ended terminal gets its offline desk back. Claude Code leaves the ended terminal with the first event that shows the new process, usually at the start or your next prompt. The other agents leave it with their first activity more than 5 seconds after the end.
 
 **Known limit:** You launch Codex, jas or `agy`, and then start the same program yourself in the same folder. If yours reports first, the hub can link it by mistake. The desk then shows the activity of your agent, but its terminal is that of the launched one. After a hub restart, the hub links again by the same rules, so this can happen then too.
+
+The same mistake is possible in two other cases:
+
+- You start a new session inside a launched Codex, jas or `agy`. Another launched agent of the same kind in the same folder has not reported yet. The hub can then link the new session to that other agent.
+- You launch Codex, jas or `agy` in a subfolder of a Git repository. Then you start the same program yourself at the root of the repository. The hub can link yours to the launched one.
 
 ### Attach from a Normal Terminal
 

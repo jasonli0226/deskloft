@@ -114,11 +114,12 @@ async fn delete_session_handler(
     }
 }
 
+/// Answers with the session, or `null` if the event was ignored.
 async fn ingest_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(mut event): Json<AgentEvent>,
-) -> Result<(StatusCode, Json<AgentSession>), StatusCode> {
+) -> Result<(StatusCode, Json<Option<AgentSession>>), StatusCode> {
     if !is_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }

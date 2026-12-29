@@ -52,8 +52,12 @@ async fn a_claude_session_resumed_elsewhere_leaves_the_ended_terminal() {
     for status in [Exited, Lost] {
         let (store, ended) = ended_claude(status).await;
 
-        // The hub may have missed the start.
-        let desk = store.ingest(hook(EventKind::ApprovalRequested, Some(OTHER_PID))).await;
+        // The hub may have missed the start. Hooks of permission prompts have no PID.
+        let mut prompt = hook(EventKind::StateChange, Some(OTHER_PID));
+        prompt.payload.state = Some(ActivityState::Thinking);
+        let desk = store.ingest(prompt).await.unwrap();
+        assert_eq!((desk.state, &desk.terminal_id), (ActivityState::Thinking, &None));
+        let desk = store.ingest(hook(EventKind::ApprovalRequested, None)).await.unwrap();
 
         assert_eq!((desk.state, desk.pid), (ActivityState::WaitingApproval, Some(OTHER_PID)));
         assert_eq!((desk.terminal_id, desk.terminal_status), (None, None));
@@ -87,7 +91,7 @@ async fn late_events_of_the_ended_claude_do_not_release_the_terminal() {
             tool,
             other_host,
         ] {
-            let desk = store.ingest(late).await;
+            let desk = store.ingest(late).await.unwrap();
             assert_eq!((desk.state, desk.pid), (ActivityState::Offline, None));
             assert_eq!(desks_of(&store, &ended).await, ["s1"]);
         }
@@ -99,7 +103,7 @@ async fn another_process_does_not_release_a_running_terminal() {
     let launched = launch(AgentKind::ClaudeCode);
     let store = store_with(&launched).await;
     store.ingest(hook(EventKind::SessionStart, Some(PID))).await;
-    let desk = store.ingest(hook(EventKind::StateChange, Some(OTHER_PID))).await;
+    let desk = store.ingest(hook(EventKind::StateChange, Some(OTHER_PID))).await.unwrap();
     assert_eq!((desk.pid, desk.control_mode), (Some(PID), ControlMode::Tmux));
     assert_eq!(desks_of(&store, &launched).await, ["s1"]);
 }
@@ -116,12 +120,12 @@ async fn followed_agents_leave_the_ended_terminal_with_clearly_later_activity() 
             heartbeat.timestamp = Utc::now() + Duration::hours(1);
             let within = AFTER_END_MARGIN - Duration::seconds(1);
             for late in [logged_after_end(&ended, within), heartbeat] {
-                assert_eq!(store.ingest(late).await.state, ActivityState::Offline);
+                assert_eq!(store.ingest(late).await.unwrap().state, ActivityState::Offline);
                 assert_eq!(desks_of(&store, &ended).await, ["s1"]);
             }
 
             let beyond = AFTER_END_MARGIN + Duration::seconds(1);
-            let resumed = store.ingest(logged_after_end(&ended, beyond)).await;
+            let resumed = store.ingest(logged_after_end(&ended, beyond)).await.unwrap();
 
             assert_eq!(resumed.state, ActivityState::Thinking);
             assert_eq!((resumed.terminal_id, resumed.pid), (None, None));
@@ -152,7 +156,7 @@ async fn a_lost_terminal_that_returns_does_not_get_the_session_back() {
             assert_eq!(desks_of(&store, &back).await, [desk_id(&back)]);
             let desk = session(&store, &desk_id(&back)).await;
             assert_eq!((desk.state, desk.pid), (ActivityState::Idle, Some(PID)));
-            let separate = store.ingest(next.clone()).await;
+            let separate = store.ingest(next.clone()).await.unwrap();
             assert_eq!(separate.control_mode, ControlMode::Readonly);
             assert_eq!(separate.terminal_id, None);
         }
@@ -183,11 +187,11 @@ async fn an_agent_that_works_in_another_repository_keeps_its_own_terminal() {
     let mut event = logged(&first, "s1", 1);
     event.payload.workspace_path = Some("/b".into());
     event.payload.session_folder = None;
-    assert_eq!(store.ingest(event.clone()).await.terminal_id, None);
+    assert_eq!(store.ingest(event.clone()).await.unwrap().terminal_id, None);
 
     event.event_id = "next".into();
     event.payload.session_folder = Some("/a".into());
-    assert_eq!(store.ingest(event).await.workspace_path, "/b");
+    assert_eq!(store.ingest(event).await.unwrap().workspace_path, "/b");
 
     assert_eq!(desks_of(&store, &first).await, ["s1"]);
     assert_eq!(desks_of(&store, &second).await, [desk_id(&second)]);
@@ -202,7 +206,7 @@ async fn a_parent_that_arrives_late_takes_the_link_away() {
     let mut late = logged(&launched, "child", 1);
     late.payload.parent_session_id = Some("s1".into());
 
-    let child = store.ingest(late).await;
+    let child = store.ingest(late).await.unwrap();
 
     assert_eq!(child.parent_session_id.as_deref(), Some("s1"));
     assert_eq!((child.terminal_id, child.terminal_status, child.pid), (None, None, None));
@@ -230,4 +234,22 @@ async fn a_session_with_a_late_parent_stops_competing() {
     store.ingest(logged(&launched, "s1", 1)).await;
 
     assert_eq!(desks_of(&store, &launched).await, ["s1"]);
+}
+
+#[tokio::test]
+async fn an_event_from_another_host_does_not_name_a_parent() {
+    let launched = launch(AgentKind::Antigravity);
+    let store = store_with(&launched).await;
+    store.ingest(logged(&launched, "s1", 1)).await;
+    store.ingest(logged(&launched, "unlinked", 1)).await;
+    for id in ["s1", "unlinked"] {
+        let mut remote = logged(&launched, id, 1);
+        remote.host_id = "another-host".into();
+        remote.payload.parent_session_id = Some("parent".into());
+
+        let desk = store.ingest(remote).await.unwrap();
+
+        assert_eq!(desk.parent_session_id, None);
+        assert_eq!(desks_of(&store, &launched).await, ["s1"]);
+    }
 }

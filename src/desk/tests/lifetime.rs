@@ -38,7 +38,7 @@ async fn a_busy_running_desk_turns_idle_but_not_offline() {
     let store = store_with(&launched).await;
     let now = Utc::now();
 
-    assert_eq!(store.ingest(tool_start(&id, "Bash", now)).await.state, ActivityState::Terminal);
+    assert_eq!(store.ingest(tool_start(&id, "Bash", now)).await.unwrap().state, ActivityState::Terminal);
     store.sweep_stale(now + Duration::minutes(1), Some(&processes(&[PID]))).await;
     assert_eq!(session(&store, &id).await.state, ActivityState::Terminal);
     store.sweep_stale(now + Duration::minutes(1), Some(&processes(&[]))).await;
@@ -71,10 +71,10 @@ async fn session_end_keeps_a_running_desk_online() {
     let mut offline = event(&id, EventKind::StateChange, Utc::now());
     offline.payload.state = Some(ActivityState::Offline);
     for ending in [event(&id, EventKind::SessionEnd, Utc::now()), offline] {
-        let working = store.ingest(tool_start(&id, "Bash", Utc::now())).await;
+        let working = store.ingest(tool_start(&id, "Bash", Utc::now())).await.unwrap();
         assert_eq!(working.state, ActivityState::Terminal);
 
-        let desk = store.ingest(ending).await;
+        let desk = store.ingest(ending).await.unwrap();
 
         assert_eq!((desk.state, desk.active_tool), (ActivityState::Idle, None));
     }
@@ -123,7 +123,7 @@ async fn late_events_do_not_revive_an_ended_desk() {
             late.payload.tool_name = Some("Bash".into());
             late.payload.pid = Some(7);
 
-            let desk = store.ingest(late).await;
+            let desk = store.ingest(late).await.unwrap();
 
             assert_eq!(desk.state, ActivityState::Offline, "{kind:?}");
             assert_eq!((desk.active_tool, desk.pid), (None, None), "{kind:?}");
@@ -137,7 +137,7 @@ async fn events_cannot_change_the_pid_of_a_desk() {
     let store = store_with(&launched).await;
     let mut other = event(&desk_id(&launched), EventKind::ToolEnd, Utc::now());
     other.payload.pid = Some(7);
-    assert_eq!(store.ingest(other).await.pid, Some(PID));
+    assert_eq!(store.ingest(other).await.unwrap().pid, Some(PID));
 }
 
 #[tokio::test(start_paused = true)]

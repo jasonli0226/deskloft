@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::model::{ActivityState, ControlMode};
+use crate::terminal::tests::forget;
 
 const HUB_TOKEN: &str = "hub-token-0123456789";
 
@@ -96,6 +97,39 @@ async fn events_cannot_set_control_mode() {
     assert_eq!((&session.terminal_id, session.terminal_status), (&None, None));
 }
 
+#[tokio::test]
+async fn a_late_event_of_a_removed_agent_is_accepted_but_ignored() {
+    let mut claude = terminal(TerminalStatus::Running, Some(42));
+    claude.meta.agent_kind = AgentKind::ClaudeCode;
+    let terminals = idle_terminals();
+    insert(&terminals, &claude).await;
+    let (app, store) = hub(terminals.clone());
+    store.sync_desks(&terminals).await;
+    let event = |id: &str, pid: u32| {
+        let event = json!({
+            "eventId": id,
+            "sessionId": "s1",
+            "hostId": crate::hook::host_name(),
+            "agentKind": "claude-code",
+            "timestamp": chrono::Utc::now(),
+            "type": "session_start",
+            "payload": { "pid": pid },
+        });
+        telemetry(Method::POST, "/api/v1/events", &event.to_string())
+    };
+    let (_, linked) = send(&app, event("e1", 42)).await;
+    assert_eq!(linked["terminalId"], claude.meta.terminal_id.to_string());
+    forget(&terminals, claude.meta.terminal_id).await;
+    store.sync_desks(&terminals).await;
+
+    let late = send(&app, event("e2", 42)).await;
+    assert_eq!(late, (StatusCode::ACCEPTED, serde_json::Value::Null));
+    assert!(store.snapshot().await.is_empty());
+
+    let (status, resumed) = send(&app, event("e3", 43)).await;
+    assert_eq!((status, &resumed["pid"]), (StatusCode::ACCEPTED, &json!(43)));
+}
+
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
 
@@ -165,6 +199,27 @@ async fn check_audit_log() {
             assert!(line.contains("agent_kind=Jas") && !line.contains(TOKEN), "{line}");
         }
     }
+
+    // Both find the terminal, and one removes it first.
+    let id = launch(&app, "jas").await;
+    log.take();
+    let answers = tokio::join!(send(&app, delete_request(id)), send(&app, delete_request(id)));
+    let mut statuses = [answers.0 .0, answers.1 .0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND]);
+    let lines = log.take();
+    let results = ["control requested", "control requested", "control done", "already removed"];
+    for text in results {
+        let count = lines.iter().filter(|line| line.contains(text)).count();
+        assert_eq!(count, results.iter().filter(|other| **other == text).count(), "{lines:?}");
+    }
+    assert!(lines.iter().all(|line| line.contains(&format!("terminal_id={id}"))), "{lines:?}");
+
+    // Nothing is left to find.
+    assert_eq!(send(&app, delete_request(id)).await.0, StatusCode::NOT_FOUND);
+    let lines = log.take();
+    assert!(lines.len() == 1 && lines[0].contains("already removed"), "{lines:?}");
+    assert!(lines[0].contains(&format!("terminal_id={id}")), "{lines:?}");
 
     let (broken, _) = hub(registry(&server, broken_tmux()));
     send(&broken, launch_request("jas", "~")).await;

@@ -16,7 +16,8 @@ use futures_util::future::join_all;
 use uuid::Uuid;
 
 pub(crate) use self::matching::Launch;
-use self::matching::{holder, mark_ambiguous, matching_terminal, replaced_in};
+pub(crate) use self::stopped::StoppedSessions;
+use self::matching::{happened_at, holder, mark_ambiguous, matching_terminal, replaced_in};
 use crate::model::{
     ActivityState, AgentEvent, AgentSession, ControlMode, ServerMessage, SessionMetrics,
 };
@@ -26,6 +27,7 @@ use crate::terminal::{run_blocking, Terminal, TerminalStatus, Terminals};
 use crate::{git, hook};
 
 mod matching;
+mod stopped;
 
 const SESSION_PREFIX: &str = "launch:";
 /// A folder on a network drive that hangs costs the desk its branch and the match by repository
@@ -57,10 +59,7 @@ impl LabStore {
         let host_id = hook::host_name();
 
         let mut sessions = self.sessions.write().await;
-        for session_id in ended_desks(&sessions, terminals) {
-            sessions.remove(&session_id);
-            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
-        }
+        self.remove_ended_desks(&mut sessions, terminals);
         update_launches(&mut self.launches(), terminals, &facts);
         let mut desks = desks_by_terminal(&sessions);
         for terminal in terminals {
@@ -82,6 +81,26 @@ impl LabStore {
         }
     }
 
+    /// Removes the desks whose terminal is gone, with their sub-agents, and remembers them.
+    /// Comes before the launches are updated, which still know the PIDs.
+    fn remove_ended_desks(&self, sessions: &mut Sessions, terminals: &[Terminal]) {
+        let launches = self.launches();
+        for desk in ended_desks(sessions, terminals) {
+            let family = with_sub_agents(sessions, &desk.session_id);
+            let launch = holder_launch(&launches, &desk);
+            self.stopped().remember(&desk, &family, launch.and_then(|launch| launch.pane_pid));
+            for session_id in family {
+                sessions.remove(&session_id);
+                let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+            }
+        }
+    }
+
+    /// Whether `event` is a leftover of an agent whose terminal was removed.
+    pub(crate) fn is_leftover(&self, sessions: &Sessions, event: &AgentEvent) -> bool {
+        self.stopped().ignores(event, sessions)
+    }
+
     async fn folders_of_new_desks(&self, terminals: &[Terminal]) -> HashMap<Uuid, FolderFacts> {
         let known = desks_by_terminal(&*self.sessions.read().await);
         let lookups = terminals
@@ -97,6 +116,10 @@ impl LabStore {
 
     fn launches(&self) -> MutexGuard<'_, Vec<Launch>> {
         self.launches.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn stopped(&self) -> MutexGuard<'_, StoppedSessions> {
+        self.stopped.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Takes the terminal from the session of `event` if the event shows that it belongs to
@@ -172,14 +195,15 @@ fn link(sessions: &mut Sessions, event: &AgentEvent, launch: &mut Launch) -> Opt
     session.terminal_id = Some(launch.id().to_string());
     session.replaced_in = None;
     follow(session, &launch.terminal);
-    launch.linked_at = Some(event.timestamp);
+    let linked_at = happened_at(event);
+    launch.linked_at = Some(linked_at);
 
     if previous == launch_desk_id(launch.id()) {
         sessions.remove(&previous);
         return Some(Previous::LaunchDesk(previous));
     }
     let left = sessions.get_mut(&previous)?;
-    unlink(left, launch.terminal.pid, event.timestamp);
+    unlink(left, launch.terminal.pid, linked_at);
     Some(Previous::Session(previous))
 }
 
@@ -244,28 +268,37 @@ fn desks_by_terminal(sessions: &Sessions) -> HashMap<String, String> {
         .collect()
 }
 
-/// The desks whose terminal is gone, and all sub-agents below them.
-fn ended_desks(sessions: &Sessions, terminals: &[Terminal]) -> BTreeSet<String> {
+/// The launch whose terminal `desk` has.
+fn holder_launch<'a>(launches: &'a [Launch], desk: &AgentSession) -> Option<&'a Launch> {
+    launches.iter().find(|launch| Some(launch.id().to_string()) == desk.terminal_id)
+}
+
+/// The desks whose terminal is gone.
+fn ended_desks(sessions: &Sessions, terminals: &[Terminal]) -> Vec<AgentSession> {
     let listed: HashSet<String> =
         terminals.iter().map(|terminal| terminal.meta.terminal_id.to_string()).collect();
     let is_gone = |session: &&AgentSession| {
         session.terminal_id.as_ref().is_some_and(|id| !listed.contains(id))
     };
-    let mut ended: BTreeSet<String> =
-        sessions.values().filter(is_gone).map(|session| session.session_id.clone()).collect();
-    let mut found = !ended.is_empty();
-    while found {
+    sessions.values().filter(is_gone).cloned().collect()
+}
+
+/// A session and all sub-agents below it. Those with their own terminal do not count.
+fn with_sub_agents(sessions: &Sessions, session_id: &str) -> BTreeSet<String> {
+    let mut family = BTreeSet::from([session_id.to_string()]);
+    loop {
         let children: Vec<String> = sessions
             .values()
             .filter(|session| session.terminal_id.is_none())
-            .filter(|session| session.parent_session_id.as_ref().is_some_and(|p| ended.contains(p)))
-            .filter(|session| !ended.contains(&session.session_id))
+            .filter(|session| session.parent_session_id.as_ref().is_some_and(|p| family.contains(p)))
+            .filter(|session| !family.contains(&session.session_id))
             .map(|session| session.session_id.clone())
             .collect();
-        found = !children.is_empty();
-        ended.extend(children);
+        if children.is_empty() {
+            return family;
+        }
+        family.extend(children);
     }
-    ended
 }
 
 fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>) -> AgentSession {
