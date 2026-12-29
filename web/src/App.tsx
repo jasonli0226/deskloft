@@ -37,6 +37,7 @@ export function App() {
   const [clockMinute, setClockMinute] = useState(() =>
     Math.floor(Date.now() / 60_000)
   );
+  const [cameraFocusNonce, setCameraFocusNonce] = useState(0);
   const [cameraResetNonce, setCameraResetNonce] = useState(0);
   const [copiedCmd, setCopiedCmd] = useState(false);
 
@@ -103,6 +104,10 @@ export function App() {
     selectSession(null);
     setCameraResetNonce((n) => n + 1);
   }, [selectSession]);
+
+  const focusSelectedDesk = useCallback(() => {
+    setCameraFocusNonce((n) => n + 1);
+  }, []);
 
   const jumpToNextUrgent = useCallback(() => {
     if (urgentSessions.length === 0) return;
@@ -306,6 +311,7 @@ export function App() {
           onSelectSession={selectSession}
           theme={resolvedTheme}
           showOffline={showOffline}
+          cameraFocusNonce={cameraFocusNonce}
           cameraResetNonce={cameraResetNonce}
         />
       </Canvas>
@@ -364,6 +370,7 @@ export function App() {
           siblings={selectedSiblings}
           stepPosition={selectedStepPosition}
           onSelectSession={selectSession}
+          onFocusDesk={focusSelectedDesk}
           onStep={stepSelected}
           onClose={resetCamera}
         />

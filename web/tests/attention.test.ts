@@ -20,12 +20,13 @@ function session(
   } as AgentSession;
 }
 
-function setup() {
+function setup(isMuted?: (sessionId: string) => boolean) {
   const alerts: AgentSession[] = [];
   const resolved: string[] = [];
   const tracker = createAttentionTracker({
     onAlert: (s) => alerts.push(s),
     onResolved: (id) => resolved.push(id),
+    isMuted,
   });
   const show = (...list: AgentSession[]) =>
     tracker.update(Object.fromEntries(list.map((s) => [s.sessionId, s])));
@@ -114,4 +115,38 @@ test("describes the agent, project and pending action", () => {
     body: "deskloft · Bash: git push",
   });
   assert.equal(describeAlert(session("waiting_approval")).body, "deskloft");
+});
+
+test("suppresses approval alerts for muted sessions without affecting others", () => {
+  const muted = new Set<string>(["s1"]);
+  const { alerts, show } = setup((id) => muted.has(id));
+  show(
+    session("terminal", { sessionId: "s1" }),
+    session("terminal", { sessionId: "s2", displayName: "Codex" })
+  );
+  show(
+    session("waiting_approval", { sessionId: "s1" }),
+    session("waiting_approval", { sessionId: "s2", displayName: "Codex" })
+  );
+  mock.timers.tick(ALERT_GRACE_MS);
+  assert.deepEqual(
+    alerts.map((s) => s.sessionId),
+    ["s2"]
+  );
+
+  // Unmuting allows subsequent approval transitions to alert again.
+  muted.delete("s1");
+  show(
+    session("terminal", { sessionId: "s1" }),
+    session("terminal", { sessionId: "s2", displayName: "Codex" })
+  );
+  show(
+    session("waiting_approval", { sessionId: "s1" }),
+    session("terminal", { sessionId: "s2", displayName: "Codex" })
+  );
+  mock.timers.tick(ALERT_GRACE_MS);
+  assert.deepEqual(
+    alerts.map((s) => s.sessionId),
+    ["s2", "s1"]
+  );
 });

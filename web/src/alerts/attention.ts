@@ -5,6 +5,7 @@ type Sessions = Record<string, AgentSession>;
 export interface AttentionCallbacks {
   onAlert: (session: AgentSession) => void;
   onResolved: (sessionId: string) => void;
+  isMuted?: (sessionId: string) => boolean;
 }
 
 export interface AttentionTracker {
@@ -22,6 +23,7 @@ export const ALERT_GRACE_MS = 1500;
 export function createAttentionTracker({
   onAlert,
   onResolved,
+  isMuted,
 }: AttentionCallbacks): AttentionTracker {
   let latest: Sessions | null = null;
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
@@ -29,6 +31,7 @@ export function createAttentionTracker({
 
   const fire = (sessionId: string) => {
     pending.delete(sessionId);
+    if (isMuted?.(sessionId)) return;
     const session = latest?.[sessionId];
     if (!session) return;
     alerted.add(sessionId);

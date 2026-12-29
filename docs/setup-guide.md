@@ -261,10 +261,10 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 - **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Toggle this button to inspect recently exited sessions.
 
 ### Agent Inspector Panel
-- **Resizable drawer:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a `Compact / Wide` toggle).
+- **Layout & Navigation:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a **Wide / Compact** toggle). Use `‹` / `›` (`[` / `]`) to step between visible agents, **Focus** to re-center the 3D camera on the selected desk, and **Mute** to silence approval chimes and desktop notifications for that single session.
 - **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`.
-- **Tabs:** Switch between **Overview** (uptime, last activity, workspace/branch/host/PID metadata, proportional state-breakdown bar, and recent files/commands), **Timeline** (chronological event log), and **Sub-Agents** (shown whenever a session has child or sibling sub-agents, with one-click jump navigation).
-- **Quick stepping:** Use the header `‹` / `›` buttons (or `[` / `]`) to move across visible agents without leaving the inspector.
+- **Overview & Quick Actions:** Shows live KPIs, one-click copy buttons (`cd <workspace>`, `claude --resume` / `codex resume` for top-level sessions, session ID, PID), Markdown/JSON activity export, full environment metadata, proportional activity breakdown, and **Recent Files & Commands** (click any row to expand every matching call and copy the target).
+- **Filterable Timeline & Sub-Agents:** Filter the timeline by `All`, `Coding`, `Terminal`, `Reading`, `Errors`, or `Approvals`; consecutive identical states collapse with a `×N` badge, and clicking any row expands full details (wrapped target with Copy, tool, state, exact timestamp, step duration, and collapsed occurrences, plus optional hub-provided description, command detail, and exit code when emitted). Sessions with parent, child, or sibling sub-agents expose a **Sub-Agents** tab with live elapsed times and one-click jump.
 
 ### Agent Lifecycle in the Loft
 - **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.
