@@ -21,6 +21,7 @@ use crate::terminal::{TerminalStatus, MAX_TERMINALS};
 
 mod desks;
 mod guard;
+mod second_launch;
 
 const TOKEN: &str = "control-token-0123456789";
 const HOST: &str = "127.0.0.1:4517";
@@ -170,12 +171,17 @@ async fn control_launches_and_removes_an_agent() {
     let id: Uuid = body["terminalId"].as_str().unwrap().parse().unwrap();
     let attach = server.tmux.attach_hint(id);
     assert_eq!(body, json!({ "terminalId": id, "attachCommand": attach }));
+    let (_, second) = send(&app, launch_request("jas", "~")).await;
+    let (_, info) = send(&app, authorized(Method::GET, "/api/v1/control", "")).await;
+    assert_eq!(info["terminals"], json!([body, second]));
     let launched = terminals.get(id).await.unwrap();
     assert_eq!(launched.meta.agent_kind, AgentKind::PiAgent);
     assert_eq!(launched.meta.workspace, server.dir);
 
     assert_eq!(send(&app, delete_request(id)).await, (StatusCode::NO_CONTENT, Value::Null));
     assert_eq!(is_running(launched.pid.unwrap()), Some(false));
+    let (_, info) = send(&app, authorized(Method::GET, "/api/v1/control", "")).await;
+    assert_eq!(info["terminals"], json!([second]));
     for id in [id.to_string(), Uuid::new_v4().to_string(), "not-an-id".into(), "%ff".into()] {
         assert_error(&send(&app, delete_request(id)).await, StatusCode::NOT_FOUND, "");
     }
@@ -241,10 +247,17 @@ async fn check_without_tmux() {
     let terminals = idle_terminals();
     let lost = terminal(TerminalStatus::Lost, None);
     insert(&terminals, &lost).await;
-    let app = app(terminals);
+    let app = app(terminals.clone());
 
     let response = send(&app, authorized(Method::GET, "/api/v1/control", "")).await;
-    let expected = json!({ "tmux": false, "agents": [], "recentFolders": [] });
+    let id = lost.meta.terminal_id;
+    let attach = terminals.tmux().attach_hint(id);
+    let expected = json!({
+        "tmux": false,
+        "agents": [],
+        "recentFolders": [],
+        "terminals": [{ "terminalId": id, "attachCommand": attach }],
+    });
     assert_eq!(response, (StatusCode::OK, expected));
     let response = send(&app, launch_request("pi-agent", "/")).await;
     assert_error(&response, StatusCode::SERVICE_UNAVAILABLE, "tmux");
@@ -298,6 +311,7 @@ async fn recent_folders_skip_missing_ones() {
         "tmux": true,
         "agents": ["codex", "pi-agent", "jas"],
         "recentFolders": [new, "~/home-repo", old],
+        "terminals": [],
     });
     assert_eq!(body, expected);
 

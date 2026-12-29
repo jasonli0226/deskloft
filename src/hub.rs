@@ -6,16 +6,17 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
+use axum::serve::Listener;
 use axum::Router;
 use chrono::Utc;
 use clap::Args;
-use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tracing::{info, warn};
 
 use crate::control::{control_token, Control};
 use crate::control_socket::viewers::Viewers;
 use crate::demo::spawn_demo_simulator;
+use crate::listener::listen;
 use crate::server::{build_router, AppState};
 use crate::state::{LabStore, LocalProcesses};
 use crate::terminal::tmux::Tmux;
@@ -106,7 +107,7 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
     let bind_ip = if args.lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
     let addr = SocketAddr::from((bind_ip, args.port));
     // Before anything else, so a second hub on this port does not touch the first one's agents.
-    let listener = TcpListener::bind(addr)
+    let listener = listen(addr)
         .await
         .map_err(|e| format!("cannot listen on {addr}: {e}"))?;
 
@@ -225,7 +226,7 @@ async fn sweep_periodically(store: LabStore) {
 
 /// Serves until `stop` completes. Open requests then have `limit` to finish.
 async fn serve_until(
-    listener: TcpListener,
+    listener: impl Listener<Addr = SocketAddr>,
     app: Router,
     stop: impl Future<Output = ()> + Send + 'static,
     limit: Duration,
@@ -269,6 +270,7 @@ async fn shutdown_signal() {
 mod tests {
     use clap::Parser;
     use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
 
     use super::*;
     use crate::model::{ActivityState, AgentKind};

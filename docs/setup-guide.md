@@ -355,14 +355,18 @@ If you stored the token in a file, use `read -r DESKLOFT_CONTROL_TOKEN < ~/.desk
 
 In the examples below, `printf` passes the token to `curl` through a pipe. It is part of the shell, so the token does not show up in the process list. For another port, replace `4517`.
 
-See which agents you can launch, and your recent folders:
+See which agents you can launch, your recent folders, and the launched terminals:
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
   curl -H @- http://127.0.0.1:4517/api/v1/control
 ```
 
-The hub looks for `claude`, `codex`, `agy`, `pi` and `jas` in the `PATH` it was started with.
+The hub looks for `claude`, `codex`, `agy`, `pi` and `jas` in the `PATH` it was started with. `terminals` has one entry for each launched terminal, oldest first, also when its agent has ended. Each entry has the `terminalId` and the `attachCommand` for your terminal:
+
+```json
+{"terminals": [{"terminalId": "<terminalId>", "attachCommand": "tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'"}]}
+```
 
 Launch an agent in a folder. Use a full path, or one that starts with `~/`:
 
@@ -373,7 +377,7 @@ printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
     -d '{"agentKind": "pi-agent", "workspacePath": "~/projects/my-repo"}'
 ```
 
-`agentKind` is `claude-code`, `codex`, `antigravity`, `pi-agent` or `jas`. The answer has the `terminalId` and an `attachCommand` for your terminal.
+`agentKind` is `claude-code`, `codex`, `antigravity`, `pi-agent` or `jas`. The answer has the `terminalId` and the same `attachCommand`.
 
 Stop the agent, or remove one that has already ended:
 
@@ -382,7 +386,7 @@ printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
   curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>"
 ```
 
-The control API cannot list the terminals. Ask tmux instead. The sessions are named `dl-<terminalId>`:
+You can also ask tmux for the terminals. The sessions are named `dl-<terminalId>`:
 
 ```bash
 tmux -L deskloft-4517 -f /dev/null list-sessions
@@ -412,6 +416,8 @@ A removed desk stays away, also if the agent was stopped in the middle of its wo
 - **Pi** links reliably. The hub chooses the session ID at the launch. A session that you start later inside Pi gets its own desk.
 - **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link. A new session that you start later inside the same agent gets its own desk. Runs without a UI, such as `jas run` and `codex exec`, never link.
 - **Antigravity** has two more rules. Only conversations of the command-line program `agy` can link, not those of the app or the IDE. And the hub uses the folder that Antigravity saves for the conversation. It reads this about every 10 seconds, so for a short time you can see two desks.
+
+While you launch Codex, jas or `agy`, the hub links no session of the same kind in that folder. It decides with the next activity after the launch.
 
 If more than one session or launch fits, the hub links none of them, also not later. You then see one desk for the terminal and another one for the activity. To get one desk, remove the terminal and launch the agent again. The hub also never links folders with a very long path, or with a path that looks like it contains a secret.
 

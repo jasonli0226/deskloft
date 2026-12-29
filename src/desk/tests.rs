@@ -23,6 +23,7 @@ mod claude_link;
 mod lifetime;
 mod log_link;
 mod ordering;
+mod pending;
 mod relink;
 mod release;
 mod stopped;

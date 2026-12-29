@@ -5,7 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 use crate::classify::classify_tool;
-use crate::desk::{allowed_state, enforce_status, Launch, StoppedSessions};
+use crate::desk::{allowed_state, enforce_status, Launch, PendingLaunches, StoppedSessions};
 use crate::model::{
     ActivityLogItem, ActivityState, AgentEvent, AgentKind, AgentSession, ControlMode, EventKind,
     ServerMessage, SessionMetrics,
@@ -54,6 +54,8 @@ pub struct LabStore {
     pub(crate) launches: Arc<std::sync::Mutex<Vec<Launch>>>,
     /// Locked only while `sessions` is.
     pub(crate) stopped: Arc<std::sync::Mutex<StoppedSessions>>,
+    /// Launches that `launches` does not have yet. No other lock is taken while this one is held.
+    pub(crate) pending: PendingLaunches,
     pub(crate) tx: broadcast::Sender<ServerMessage>,
     demo_mode: bool,
     lan_mode: bool,
@@ -71,6 +73,7 @@ impl LabStore {
             desk_order: Arc::default(),
             launches: Arc::default(),
             stopped: Arc::default(),
+            pending: PendingLaunches::default(),
             tx,
             demo_mode,
             lan_mode,
