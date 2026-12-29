@@ -65,6 +65,12 @@ export function cameraFocusForTarget(point: Vec3): {
   };
 }
 
+/** Offline desks of launched terminals stay, so that the user can still reach the terminal. */
+export function visibleSessions(sessions: AgentSession[], showOffline: boolean): AgentSession[] {
+  if (showOffline) return sessions;
+  return sessions.filter((s) => s.state !== "offline" || s.terminalId !== undefined);
+}
+
 /**
  * Places main agents at desks, their sub-agents at pods next to them, and empty standby desks
  * when there are no agents. Pass the previous slots so that agents keep their desks.
@@ -74,7 +80,7 @@ export function computeLoftLayout(
   showOffline: boolean,
   previousSlots: DeskSlots = new Map()
 ): LoftLayout {
-  const visible = showOffline ? sessions : sessions.filter((s) => s.state !== "offline");
+  const visible = visibleSessions(sessions, showOffline);
   const agents = groupByMainAgent(visible);
   const seated = chooseSeated(agents, previousSlots);
   const slots = assignSlots(seated, previousSlots);

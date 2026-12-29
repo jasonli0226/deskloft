@@ -55,6 +55,9 @@ export interface AgentSession {
   lastEventAt: string;
   metrics: SessionMetrics;
   recentActivity: ActivityLogItem[];
+  /** The launched agent behind this desk. */
+  terminalId?: string;
+  terminalStatus?: "running" | "exited" | "lost";
 }
 
 export type ServerMessage =

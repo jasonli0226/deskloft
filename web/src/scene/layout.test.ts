@@ -243,3 +243,16 @@ test("sub-agents of an agent without a desk stay reachable", () => {
     [["z-parent", ["z-child"]]]
   );
 });
+
+test("offline desks with a terminal stay visible", () => {
+  const sessions = [
+    makeSession({ sessionId: "kept", state: "offline", terminalId: "t1" }),
+    makeSession({ sessionId: "kept:a1", parentSessionId: "kept", state: "offline" }),
+    makeSession({ sessionId: "gone", state: "offline" }),
+  ];
+
+  const layout = computeLoftLayout(sessions, false);
+  assert.deepEqual(deskIds(layout), ["kept"]);
+  assert.equal(layout.subagentPods.length, 0);
+  assert.equal(layout.hiddenOfflineCount, 2);
+});

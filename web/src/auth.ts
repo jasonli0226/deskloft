@@ -11,7 +11,7 @@ const UNAUTHORIZED = 401;
 let memoryToken: string | null = null;
 
 /** Hex, because subprotocol names allow only some characters. */
-function toHex(text: string): string {
+export function toHex(text: string): string {
   return Array.from(new TextEncoder().encode(text), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");

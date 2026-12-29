@@ -6,7 +6,11 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://127.0.0.1:4517",
+      // Keeps `Host` as the browser sent it, so that it still matches `Origin`.
+      "/api": {
+        target: "http://127.0.0.1:4517",
+        changeOrigin: false,
+      },
       "/ws": {
         target: "ws://127.0.0.1:4517",
         ws: true,

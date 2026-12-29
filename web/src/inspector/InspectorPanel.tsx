@@ -267,15 +267,18 @@ export function InspectorPanel({
             >
               {isMuted ? "Muted" : "Mute"}
             </button>
-            <button
-              type="button"
-              className="toolbar-btn toolbar-btn-danger"
-              disabled={dismissing}
-              onClick={() => void handleDismiss()}
-              title="Remove this desk from the loft immediately (DELETE /api/v1/sessions/:id)"
-            >
-              {dismissing ? "Dismissing…" : "Dismiss"}
-            </button>
+            {/* The hub refuses to dismiss the desk of a launched terminal. */}
+            {!session.terminalId && (
+              <button
+                type="button"
+                className="toolbar-btn toolbar-btn-danger"
+                disabled={dismissing}
+                onClick={() => void handleDismiss()}
+                title="Remove this desk from the loft immediately (DELETE /api/v1/sessions/:id)"
+              >
+                {dismissing ? "Dismissing…" : "Dismiss"}
+              </button>
+            )}
             <button
               type="button"
               className="toolbar-btn"

@@ -1,6 +1,12 @@
 import { create } from "zustand";
-import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth";
-import { reconnectDelayMs } from "./reconnect";
+import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth.ts";
+import {
+  followSelection,
+  selectDesk,
+  selectTerminalDesk,
+  type Selection,
+} from "./control/selection.ts";
+import { reconnectDelayMs } from "./reconnect.ts";
 import type { IdleActivity } from "./scene/idleActivity";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
 import type { AgentSession, ServerMessage } from "./types";
@@ -42,9 +48,8 @@ function loadBool(key: string, fallback: boolean): boolean {
 /** `missing` and `rejected` ask the user for a token. */
 type TokenStatus = "ok" | "missing" | "rejected";
 
-interface LabStoreState {
+interface LabStoreState extends Selection {
   sessions: Record<string, AgentSession>;
-  selectedSessionId: string | null;
   connected: boolean;
   tokenStatus: TokenStatus;
   demoMode: boolean;
@@ -53,6 +58,8 @@ interface LabStoreState {
   hudVisible: boolean;
   idleOverrides: Record<string, IdleActivity>;
   selectSession: (sessionId: string | null) => void;
+  /** Selects the desk of a launched terminal now, or when it arrives. */
+  selectTerminal: (terminalId: string) => void;
   applyMessage: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;
   setTokenStatus: (status: TokenStatus) => void;
@@ -63,9 +70,38 @@ interface LabStoreState {
   setIdleOverride: (sessionId: string, activity: IdleActivity | null) => void;
 }
 
+type MessagePatch = Pick<LabStoreState, "sessions"> &
+  Partial<Pick<LabStoreState, "demoMode" | "idleOverrides">>;
+
+function reduceMessage(state: LabStoreState, msg: ServerMessage): MessagePatch {
+  if (msg.kind === "snapshot") {
+    const next: Record<string, AgentSession> = {};
+    for (const session of msg.sessions) {
+      next[session.sessionId] = session;
+    }
+    const nextOverrides: Record<string, IdleActivity> = {};
+    for (const [id, act] of Object.entries(state.idleOverrides)) {
+      if (id in next) nextOverrides[id] = act;
+    }
+    return { sessions: next, demoMode: msg.demo_mode, idleOverrides: nextOverrides };
+  }
+
+  if (msg.kind === "session_upsert") {
+    return { sessions: { ...state.sessions, [msg.session.sessionId]: msg.session } };
+  }
+
+  const remaining = { ...state.sessions };
+  delete remaining[msg.session_id];
+  const nextOverrides = { ...state.idleOverrides };
+  delete nextOverrides[msg.session_id];
+  return { sessions: remaining, idleOverrides: nextOverrides };
+}
+
 export const useLabStore = create<LabStoreState>((set) => ({
   sessions: {},
   selectedSessionId: null,
+  selectedTerminalId: null,
+  awaitedTerminalId: null,
   connected: false,
   tokenStatus: "ok",
   demoMode: false,
@@ -74,7 +110,9 @@ export const useLabStore = create<LabStoreState>((set) => ({
   hudVisible: true,
   idleOverrides: {},
 
-  selectSession: (sessionId) => set({ selectedSessionId: sessionId }),
+  selectSession: (sessionId) => set((s) => selectDesk(s.sessions, sessionId)),
+  selectTerminal: (terminalId) =>
+    set((s) => selectTerminalDesk(s.sessions, s, terminalId)),
   setConnected: (connected) => set({ connected }),
   setTokenStatus: (tokenStatus) => set({ tokenStatus }),
   submitToken: (token) => {
@@ -105,43 +143,8 @@ export const useLabStore = create<LabStoreState>((set) => ({
 
   applyMessage: (msg) =>
     set((state) => {
-      if (msg.kind === "snapshot") {
-        const next: Record<string, AgentSession> = {};
-        for (const session of msg.sessions) {
-          next[session.sessionId] = session;
-        }
-        const nextOverrides: Record<string, IdleActivity> = {};
-        for (const [id, act] of Object.entries(state.idleOverrides)) {
-          if (id in next) nextOverrides[id] = act;
-        }
-        return {
-          sessions: next,
-          demoMode: msg.demo_mode,
-          idleOverrides: nextOverrides,
-        };
-      }
-
-      if (msg.kind === "session_upsert") {
-        return {
-          sessions: {
-            ...state.sessions,
-            [msg.session.sessionId]: msg.session,
-          },
-        };
-      }
-
-      const remaining = { ...state.sessions };
-      delete remaining[msg.session_id];
-      const nextOverrides = { ...state.idleOverrides };
-      delete nextOverrides[msg.session_id];
-      return {
-        sessions: remaining,
-        idleOverrides: nextOverrides,
-        selectedSessionId:
-          state.selectedSessionId === msg.session_id
-            ? null
-            : state.selectedSessionId,
-      };
+      const patch = reduceMessage(state, msg);
+      return { ...patch, ...followSelection(state, patch.sessions, msg) };
     }),
 }));
 

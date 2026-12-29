@@ -3,7 +3,7 @@ import { ContactShadows, Grid, RoundedBox } from "@react-three/drei";
 import { AgentAvatar } from "./AgentAvatar";
 import { CameraRig } from "./CameraRig";
 import { DeskStation, EmptyDeskStation } from "./DeskStation";
-import type { LoftLayout } from "./layout.ts";
+import { visibleSessions, type LoftLayout } from "./layout.ts";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 import { LoungePoufs } from "./LoungePoufs";
 import { LOUNGE_ORIGIN, LOUNGE_SPOTS } from "./loungeSpots";
@@ -90,8 +90,8 @@ export function LoftScene({
     return deskOfHidden?.position ?? null;
   }, [selectedSessionId, layout, idleOrder]);
 
-  const visibleSessions = useMemo(
-    () => (showOffline ? sessions : sessions.filter((s) => s.state !== "offline")),
+  const shownSessions = useMemo(
+    () => visibleSessions(sessions, showOffline),
     [sessions, showOffline]
   );
 
@@ -179,7 +179,7 @@ export function LoftScene({
       />
 
       {/* L-Shaped Office Architecture */}
-      <LoftArchitecture sessions={visibleSessions} room={room} theme={theme} />
+      <LoftArchitecture sessions={shownSessions} room={room} theme={theme} />
 
       {/* Right-Side Pantry & Lounge Zone */}
       <LoungeArea position={LOUNGE_ORIGIN} theme={theme} />
