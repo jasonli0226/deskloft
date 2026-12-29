@@ -124,3 +124,54 @@ test("selecting something else or closing the Inspector cancels the waiting", ()
     remove("launch:t1");
   }
 });
+
+/** The hub's messages when the session of t1 is resumed in the agent of t2. */
+function resumeInOtherTerminal(afterEach: () => void) {
+  for (const step of [
+    () => upsert(session("s1", "t2")),
+    () => remove("launch:t2"),
+    () => upsert(session("launch:t1", "t1")),
+  ]) {
+    step();
+    afterEach();
+  }
+}
+const shownTerminal = () => store().sessions[selected() ?? ""]?.terminalId;
+
+test("the selection never changes to another agent that resumes the session", () => {
+  snapshot(session("s1", "t1"), session("launch:t2", "t2"));
+  store().selectSession("s1");
+  resumeInOtherTerminal(() => {
+    assert.notEqual(shownTerminal(), "t2");
+    assert.notEqual(store().selectedTerminalId, "t2");
+  });
+  assert.equal(selected(), "launch:t1");
+  assert.equal(store().selectedTerminalId, "t1");
+  assert.equal(store().awaitedTerminalId, null);
+});
+
+test("a desk that the user chooses meanwhile is not left for the old terminal", () => {
+  snapshot(session("s1", "t1"), session("launch:t2", "t2"), session("other"));
+  store().selectSession("s1");
+  upsert(session("s1", "t2"));
+  assert.equal(selected(), null);
+  store().selectSession("other");
+  upsert(session("launch:t1", "t1"));
+  assert.equal(selected(), "other");
+});
+
+test("a newer launch stays awaited when the selected session changes its terminal", () => {
+  snapshot(session("s1", "t1"), session("launch:t2", "t2"));
+  store().selectSession("s1");
+  store().selectTerminal("t3");
+  resumeInOtherTerminal(() => assert.notEqual(shownTerminal(), "t2"));
+  upsert(session("launch:t3", "t3"));
+  assert.equal(selected(), "launch:t3");
+});
+
+test("a snapshot does not move the selection to another terminal either", () => {
+  snapshot(session("s1", "t1"), session("launch:t2", "t2"));
+  store().selectSession("s1");
+  snapshot(session("s1", "t2"), session("launch:t1", "t1"));
+  assert.equal(selected(), "launch:t1");
+});

@@ -121,7 +121,7 @@ cargo run -- hub
 cd web && pnpm install && pnpm dev
 ```
 
-Open **`http://localhost:5173`**.
+Open **`http://127.0.0.1:5173`**.
 
 ### LAN / Tailscale Access
 
@@ -408,7 +408,7 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 - **New line:** `Shift+Enter` does the same as `Enter`. Many agents accept `Alt+Enter` or `Ctrl+J` for a new line.
 - **Paste:** `Ctrl+Shift+V`, or `Cmd+V` on macOS. Several lines arrive as one paste if the agent supports that. Control characters are removed.
 - **Copy:** Hold `Shift` (macOS: `Option`) and drag to select. Then press `Ctrl+Insert` (macOS: `Cmd+C`).
-- **Scroll back:** Use the mouse wheel. `q` goes back to the end.
+- **Scroll back:** Use the mouse wheel. While you are scrolled back, the agent does not get what you type, also not an approval. A yellow hint below the terminal tells you so. Press `q` or scroll down to the end, and then type. This applies to all viewers of the same terminal.
 - **Links** in the terminal are plain text. Programs in it cannot change your clipboard or the window title.
 
 **Buttons:**
@@ -421,6 +421,10 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 You can open the same agent in several browser tabs. All of them can type. The terminal has the size of the tab that was used last.
 
 **When the hub restarts,** the terminal connects again by itself, and the agent keeps running. A generated token changes at each start, so the tab then asks for the new one. If you were typing in the terminal, the token field takes the focus and ignores the keys until you pause for a second. Anything you type while the terminal is not connected is dropped.
+
+**When the terminal closes while you type,** for example because the agent was removed or tmux ended, your next keys do nothing. They do not reach the loft or a button. A notice tells you so. Click, or press `Tab` or `Ctrl+Shift+Enter`, to go on.
+
+**When another agent resumes the session** that you are looking at, the tab does not switch to that agent. The Inspector stays with the terminal you chose. It can close for a moment until the desk of that terminal is back.
 
 ### Desks of Launched Agents
 
@@ -443,7 +447,7 @@ A removed desk stays away, also if the agent was stopped in the middle of its wo
 - **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link. A new session that you start later inside the same agent gets its own desk. Runs without a UI, such as `jas run` and `codex exec`, never link.
 - **Antigravity** has two more rules. Only conversations of the command-line program `agy` can link, not those of the app or the IDE. And the hub uses the folder that Antigravity saves for the conversation. It reads this about every 10 seconds, so for a short time you can see two desks.
 
-While you launch Codex, jas or `agy`, the hub links no session of the same kind in that folder. It decides with the next activity after the launch.
+While you launch Codex, jas or `agy`, the hub links no session of the same kind in that folder, or at the root of its Git repository. It decides with the next activity after the launch.
 
 If more than one session or launch fits, the hub links none of them, also not later. You then see one desk for the terminal and another one for the activity. To get one desk, remove the terminal and launch the agent again. The hub also never links folders with a very long path, or with a path that looks like it contains a secret.
 
@@ -466,7 +470,7 @@ tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'
 
 - **To leave, close the terminal window.** The agent keeps running.
 - **The tmux prefix key is off,** so `Ctrl+B` and all other keys reach the agent.
-- **The mouse scrolls and copies:** The wheel scrolls back, and dragging selects and copies text. `q` leaves the scrollback. tmux's right-click menus are off, because they can split or kill the terminal.
+- **The mouse scrolls and copies:** The wheel scrolls back, and dragging selects and copies text. While you are scrolled back, the agent does not get what you type, and tmux shows your position in the top right corner. `q` or scrolling to the end returns. tmux's right-click menus are off, because they can split or kill the terminal.
 - **Inside your own tmux,** the command works too, but your own prefix key still belongs to your tmux.
 
 DeskLoft uses its own tmux server, one for each hub port: `deskloft-<port>`. It is separate from your tmux sessions, and it does not read your tmux config.
@@ -565,7 +569,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 ### Agent Lifecycle in the Loft
 - **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.
 - **Idle:** Buddy walks over to the lounge sofa and automatically cycles through expressive idle activities — napping with a snoring bubble and rising `Zzz`s, scrolling a glowing phone, sipping a steaming mug of coffee, listening to music with headphones and floating notes, or stretching with a yawn — while keeping any still-running sub-agent pods visible at its desk. Open an idle agent in the Inspector to pin a specific **Lounge Activity** or return it to `Auto`.
-- **Offline:** Session exits (or its local PID terminates); desk is hidden unless **Show offline** is enabled.
+- **Offline:** Session exits (or its local PID terminates); desk is hidden unless **Show offline** is enabled. Desks of [launched agents](#desks-of-launched-agents) are always shown.
 
 ---
 

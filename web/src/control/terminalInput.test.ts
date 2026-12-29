@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindInput, createReplyGate, isLeaveKey, withoutControls } from "./terminalInput.ts";
+import {
+  bindInput,
+  createReplyGate,
+  createVersionReply,
+  isLeaveKey,
+  isScrolledBack,
+  withoutControls,
+} from "./terminalInput.ts";
 
 const LEAVE = {
   key: "Enter",
@@ -88,4 +95,41 @@ test("nothing is answered or typed until the output of the older connection is s
   assert.equal(gate.isOpen(), false);
   queue[1].done?.();
   assert.equal(gate.isOpen(), true);
+});
+
+test("tmux learns the terminal's version once per connection", () => {
+  const sent: string[] = [];
+  const version = createVersionReply(() => true, (data) => sent.push(data));
+  version.asked();
+  version.asked();
+  assert.deepEqual(sent, ["\x1bP>|xterm.js\x1b\\"]);
+  version.connected();
+  version.asked();
+  version.asked();
+  assert.equal(sent.length, 2);
+});
+
+test("a version query of an older connection is not answered, and costs no answer", () => {
+  let isOpen = false;
+  let sent = 0;
+  const version = createVersionReply(() => isOpen, () => (sent += 1));
+  version.connected();
+  version.asked();
+  assert.equal(sent, 0);
+  isOpen = true;
+  version.asked();
+  assert.equal(sent, 1);
+});
+
+test("tmux does not take the version for a terminal with other features", () => {
+  let name = "";
+  createVersionReply(() => true, (data) => (name = data.slice("\x1bP>|".length))).asked();
+  // tmux changes the features of the client for these names.
+  for (const known of ["XTerm(", "tmux ", "iTerm2 "]) assert.ok(!name.startsWith(known), known);
+});
+
+test("the title tells whether tmux ignores what is typed", () => {
+  assert.equal(isScrolledBack("DeskLoft: scrolled back"), true);
+  assert.equal(isScrolledBack("DeskLoft"), false);
+  assert.equal(isScrolledBack(""), false);
 });

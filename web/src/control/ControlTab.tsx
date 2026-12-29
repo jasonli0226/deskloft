@@ -50,16 +50,10 @@ function useControlAccess(terminalId: string) {
   return { status, access };
 }
 
-interface NoAccessProps {
-  status: ControlStatus | null;
-  /** Whether the user was typing into the terminal that this replaces. */
-  hadFocus: boolean;
-}
-
 /** Shown instead of the terminal until the hub grants access. */
-function NoAccess({ status, hadFocus }: NoAccessProps) {
+function NoAccess({ status }: { status: ControlStatus | null }) {
   const refresh = useControlStore((s) => s.refresh);
-  if (status?.kind === "unauthorized") return <ControlTokenForm takesFocus={hadFocus} />;
+  if (status?.kind === "unauthorized") return <ControlTokenForm />;
   if (status?.kind !== "off" && status?.kind !== "unreachable") {
     return <div className="control-note">Checking access to the hub…</div>;
   }
@@ -110,12 +104,11 @@ function CopyAttachCommand({ terminalId }: { terminalId: string }) {
 export function ControlTab({ session, isExpanded, onToggleExpand }: ControlTabProps) {
   const terminalId = session.terminalId!;
   const { status, access } = useControlAccess(terminalId);
-  const terminalHasFocus = useRef(false);
 
   if (!access) {
     return (
       <div className="control-tab">
-        <NoAccess status={status} hadFocus={terminalHasFocus.current} />
+        <NoAccess status={status} />
       </div>
     );
   }
@@ -149,12 +142,7 @@ export function ControlTab({ session, isExpanded, onToggleExpand }: ControlTabPr
       <div className="agent-status" role="status">
         {STATUS_TEXT[terminalStatus]}
       </div>
-      {!isLost && (
-        <TerminalLoader
-          terminalId={terminalId}
-          onFocusChange={(hasFocus) => (terminalHasFocus.current = hasFocus)}
-        />
-      )}
+      {!isLost && <TerminalLoader terminalId={terminalId} />}
     </div>
   );
 }

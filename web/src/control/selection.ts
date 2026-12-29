@@ -81,13 +81,19 @@ export function followSelection(
   }
   if (!currentId) return pick(selection);
 
-  const terminalId = sessions[currentId]?.terminalId ?? selection.selectedTerminalId;
+  const currentTerminalId = sessions[currentId]?.terminalId;
+  const terminalId = selection.selectedTerminalId ?? currentTerminalId ?? null;
   const holder = terminalId ? holderOf(sessions, terminalId, currentId, upserted) : null;
   if (holder) {
     return { ...pick(selection), selectedSessionId: holder, selectedTerminalId: terminalId };
   }
+  const none = { selectedSessionId: null, selectedTerminalId: null, selectionKey: null };
+  if (currentTerminalId) {
+    // Another agent has resumed the session. Following it would send the user's next keys to that
+    // agent. The hub gives the old terminal a desk of its own soon.
+    return { ...none, awaitedTerminalId: awaitedTerminalId ?? terminalId };
+  }
   if (msg.kind === "session_removed" && msg.session_id === currentId) {
-    const none = { selectedSessionId: null, selectedTerminalId: null, selectionKey: null };
     return { ...pick(selection), ...none };
   }
   return { ...pick(selection), selectedTerminalId: terminalId };

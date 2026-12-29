@@ -5,12 +5,24 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { CharacterWidths } from "./characterWidth";
-import { bindInput, createReplyGate, isLeaveKey } from "./terminalInput";
+import {
+  bindInput,
+  createReplyGate,
+  createVersionReply,
+  isLeaveKey,
+  isScrolledBack,
+} from "./terminalInput";
 import { connectTerminal, type TerminalPhase } from "./terminalSocket";
 
 const FIT_DELAY_MS = 50;
 const HYPERLINK_SEQUENCE = 8;
+const VERSION_QUERY = { prefix: ">", final: "q" };
 const THEME = { background: "#0d1117", foreground: "#e6edf3", cursor: "#7dd3fc" };
+
+export interface TerminalEvents {
+  onPhase: (phase: TerminalPhase, closeCode?: number) => void;
+  onScrolledBack: (isScrolledBack: boolean) => void;
+}
 
 export interface MountedTerminal {
   retry: () => void;
@@ -47,7 +59,7 @@ export function mountTerminal(
   screen: HTMLElement,
   frame: HTMLElement,
   terminalId: string,
-  onPhase: (phase: TerminalPhase, closeCode?: number) => void
+  { onPhase, onScrolledBack }: TerminalEvents
 ): MountedTerminal {
   const terminal = createTerminal();
   const fit = new FitAddon();
@@ -72,6 +84,7 @@ export function mountTerminal(
     onPhase: (phase, closeCode) => {
       // The previous connection may have ended in the middle of anything.
       if (phase === "open" && hasOutput) replies.restart();
+      if (phase === "open") version.connected();
       onPhase(phase, closeCode);
     },
     onOutput: (bytes, done) => {
@@ -79,14 +92,22 @@ export function mountTerminal(
       terminal.write(bytes, done);
     },
   });
-  terminal.onData((data) => {
+  const send = (data: string) => {
     if (replies.isOpen()) connection.send(data);
+  };
+  const version = createVersionReply(replies.isOpen, send);
+  terminal.parser.registerCsiHandler(VERSION_QUERY, () => {
+    version.asked();
+    return true;
   });
+  terminal.onData(send);
   terminal.onBinary((data) => {
     if (!replies.isOpen()) return;
     connection.sendBytes(Uint8Array.from(data, (char) => char.charCodeAt(0)));
   });
   terminal.onResize(connection.resize);
+  // Only tmux sets the title. It keeps those of programs to itself.
+  terminal.onTitleChange((title) => onScrolledBack(isScrolledBack(title)));
 
   let fitTimer: number | undefined;
   const observer = new ResizeObserver(() => {

@@ -12,6 +12,7 @@ use tower_http::services::ServeDir;
 
 use crate::auth;
 use crate::control::{control_router, Control};
+use crate::framing::forbid_framing;
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
 use crate::origin::guard_origin;
 use crate::state::{Dismissal, LabStore};
@@ -60,7 +61,9 @@ pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
         api
     };
 
-    router.layer(middleware::from_fn_with_state(token_required, guard_origin))
+    router
+        .layer(middleware::from_fn_with_state(token_required, guard_origin))
+        .layer(middleware::map_response(forbid_framing))
 }
 
 fn is_authorized(expected: Option<&str>, headers: &HeaderMap) -> bool {
@@ -281,7 +284,7 @@ mod tests {
 
     #[tokio::test]
     async fn allows_loopback_hosts_and_same_origin() {
-        for host in ["127.0.0.1:4517", "localhost:5173", "[::1]:4517", "localhost"] {
+        for host in ["127.0.0.1:4517", "127.0.0.1:5173", "localhost:5173", "[::1]:4517", "localhost"] {
             let origin = format!("http://{host}");
             let headers = [("host", host), ("origin", origin.as_str())];
             let status = status_for(None, "/api/v1/state", &headers).await;

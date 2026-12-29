@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { AlertToggle } from "./alerts/AlertToggle";
+import { KeyHoldNotice } from "./control/KeyHoldNotice";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
@@ -375,6 +376,8 @@ export function App() {
           </span>
         </div>
       )}
+
+      <KeyHoldNotice />
 
       {/* Right-Side Resizable Agent Inspector Panel */}
       {hudVisible && selected && (

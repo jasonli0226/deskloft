@@ -20,7 +20,7 @@ cd web && pnpm install && cd ..
 # Terminal 1: run the Rust hub (add --demo for simulated agents)
 cargo run -- hub --demo
 
-# Terminal 2: run the Vite dev server (http://localhost:5173)
+# Terminal 2: run the Vite dev server (http://127.0.0.1:5173)
 cd web && pnpm dev
 ```
 

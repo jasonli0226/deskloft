@@ -16,6 +16,7 @@
 - `src/control.rs` — Control API (`/api/v1/control`, `/api/v1/terminals`) behind `--control`: loopback only, with its own token.
 - `src/control_socket.rs` — `/ws/terminals/{id}`: connects one browser terminal to a launched agent; `viewers.rs` limits and closes the sockets.
 - `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `bindings.rs` (what the mouse and keys may do in tmux), `environment.rs` (what agents do not inherit), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
+- `src/framing.rs` — Headers on every response that keep other pages from framing the loft.
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
 - `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity, `desk/pending.rs` covers launches in progress, and `desk/stopped.rs` keeps removed desks away.
@@ -52,7 +53,7 @@
 - **Verify Rust changes:** `cargo test`
 - **Verify frontend changes:** `cd web && pnpm test && pnpm build` (runs both `web/tests/*.test.ts` and `web/src/**/*.test.ts`, type-checks, and builds `web/dist`).
 - **Run locally (single process):** `cargo run -- hub` (or `--demo` for simulated agents) serves `./web/dist` at `http://127.0.0.1:4517`.
-- **Run locally (frontend hot reload):** `cargo run -- hub` in one terminal and `cd web && pnpm dev` in another (`http://localhost:5173`, proxying `/api` and `/ws` to `:4517`).
+- **Run locally (frontend hot reload):** `cargo run -- hub` in one terminal and `cd web && pnpm dev` in another (`http://127.0.0.1:5173`, proxying `/api` and `/ws` to `:4517`).
 - **Shared ports:** Do not kill or collide with user-started DeskLoft servers already running on `:4517` or `:5173`. Use `--port <other>` when running an isolated test hub.
 - **Keep docs in sync:** Update `docs/setup-guide.md`, `README.md`, and `docs/design-spec.md` in the same PR when adding adapters, CLI flags, or user-visible behavior.
 

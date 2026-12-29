@@ -175,6 +175,25 @@ async fn the_wheel_scrolls_and_copy_mode_can_be_left() {
     assert!(viewer.shows("typed-again").await);
 }
 
+/// The web client shows a hint while it has this title; see `terminalInput.ts`.
+#[tokio::test]
+async fn the_title_tells_that_typing_is_ignored() {
+    let Some(server) = TestServer::new() else {
+        return;
+    };
+    let meta = launch(&server, &format!("printf '\\033]2;DeskLoft: scrolled back\\007'; {LINES}"));
+    let mut viewer = Viewer::attach(&server, &meta).await;
+    // Not the title that the agent has set.
+    assert!(viewer.shows("]0;DeskLoft\x07").await);
+
+    for leave in ["q", "\x1b[<65;40;5M"] {
+        viewer.press(WHEEL_UP, 40, 5).await;
+        assert!(viewer.shows("]0;DeskLoft: scrolled back\x07").await);
+        viewer.send(leave).await;
+        assert!(viewer.shows("]0;DeskLoft\x07").await);
+    }
+}
+
 #[tokio::test]
 async fn dragging_selects_and_copies() {
     let Some(server) = TestServer::new() else {

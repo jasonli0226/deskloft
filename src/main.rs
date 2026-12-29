@@ -9,6 +9,7 @@ mod control_socket;
 mod demo;
 mod desk;
 mod follow;
+mod framing;
 mod git;
 mod hook;
 mod hook_token;

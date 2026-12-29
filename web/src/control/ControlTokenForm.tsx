@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { loadControlToken } from "./controlApi";
 import { useControlStore } from "./controlStore";
 import { saferAddress } from "./hubAddress";
+import { takeKeys } from "./keyHold";
 import { isPossibleToken, waitForQuiet } from "./tokenEntry";
 
 function LocalhostAdvice({ address }: { address: string }) {
@@ -19,14 +20,20 @@ function LocalhostAdvice({ address }: { address: string }) {
  * Takes over the focus of the terminal that was here, so that the keys do not become shortcuts
  * of the loft. The field stays read-only until the user stops typing to the agent.
  */
-function useFocusFromTerminal(takesFocus: boolean) {
+function useFocusFromTerminal() {
   const inputRef = useRef<HTMLInputElement>(null);
   const typingRef = useRef<ReturnType<typeof waitForQuiet> | null>(null);
-  const [isHeld, setIsHeld] = useState(takesFocus);
+  const [isHeld, setIsHeld] = useState(false);
+
+  // Before the browser handles the next key.
+  useLayoutEffect(() => {
+    if (!takeKeys()) return;
+    inputRef.current?.focus();
+    setIsHeld(true);
+  }, []);
 
   useEffect(() => {
     if (!isHeld) return;
-    inputRef.current?.focus();
     const typing = waitForQuiet(() => setIsHeld(false));
     typingRef.current = typing;
     return typing.stop;
@@ -36,10 +43,10 @@ function useFocusFromTerminal(takesFocus: boolean) {
 }
 
 /** Asks for the control token. Shown while the hub refuses control without a valid one. */
-export function ControlTokenForm({ takesFocus }: { takesFocus: boolean }) {
+export function ControlTokenForm() {
   const checking = useControlStore((s) => s.checking);
   const submitToken = useControlStore((s) => s.submitToken);
-  const { inputRef, isHeld, onKeyDown } = useFocusFromTerminal(takesFocus);
+  const { inputRef, isHeld, onKeyDown } = useFocusFromTerminal();
   const [value, setValue] = useState("");
   const [isImpossible, setIsImpossible] = useState(false);
   const address = saferAddress(window.location);

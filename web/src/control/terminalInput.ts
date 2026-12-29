@@ -2,6 +2,10 @@
 
 const KEY_EVENTS = ["keydown", "keypress", "keyup"] as const;
 const FULL_RESET = "\x1bc";
+/** tmux gives terminals that it knows by name other features, but it does not know this one. */
+const VERSION_REPLY = "\x1bP>|xterm.js\x1b\\";
+/** Set by the hub; see `TITLE` in `src/terminal/tmux.rs`. */
+const SCROLLED_BACK_TITLE = "DeskLoft: scrolled back";
 /** All control characters except tab and line breaks. */
 const PASTED_CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
 
@@ -13,6 +17,9 @@ export const isLeaveKey = (press: KeyPress) =>
 
 /** Pasted control characters could end the paste early, and then press Enter. */
 export const withoutControls = (text: string) => text.replace(PASTED_CONTROLS, "");
+
+/** Whether tmux shows older output, and so ignores what is typed. Also true for other viewers. */
+export const isScrolledBack = (title: string) => title === SCROLLED_BACK_TITLE;
 
 interface InputTarget {
   paste: (text: string) => void;
@@ -67,5 +74,34 @@ export function createReplyGate(write: (data: string, done: () => void) => void)
       write(FULL_RESET, () => (pendingResets -= 1));
     },
     isOpen: () => pendingResets === 0,
+  };
+}
+
+export interface VersionReply {
+  /** To be called for each new connection. */
+  connected: () => void;
+  /** To be called for each version query. */
+  asked: () => void;
+}
+
+/**
+ * tmux asks for the version when it attaches. Until it knows, it holds each Esc back for half a
+ * second. A second query could only come from a program, and the answer would be typed to the
+ * agent.
+ */
+export function createVersionReply(
+  canSend: () => boolean,
+  send: (data: string) => void
+): VersionReply {
+  let isDue = true;
+  return {
+    connected: () => {
+      isDue = true;
+    },
+    asked: () => {
+      if (!isDue || !canSend()) return;
+      isDue = false;
+      send(VERSION_REPLY);
+    },
   };
 }

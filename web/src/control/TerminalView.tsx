@@ -1,85 +1,79 @@
-import { useEffect, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
+import { afterPhase, describeConnection, FIRST_CONNECTION } from "./connectionStatus";
+import { holdKeys } from "./keyHold";
 import { mountTerminal, type MountedTerminal } from "./mountTerminal";
-import type { TerminalPhase } from "./terminalSocket";
 
 export interface TerminalViewProps {
   terminalId: string;
-  /** Also stays true while the user is in another window. */
-  onFocusChange: (hasFocus: boolean) => void;
 }
 
-interface Connection {
-  phase: TerminalPhase;
-  closeCode?: number;
-  /** Whether the last attempt failed, so that the user may want to connect now. */
-  hasFailed: boolean;
+/** Belongs to a terminal that has the focus. Holds the keys if it goes away like that. */
+function useKeysAfterRemoval(screenRef: RefObject<HTMLDivElement | null>) {
+  // A layout effect, because it is cleaned up while the terminal still has the focus.
+  useLayoutEffect(() => {
+    const screen = screenRef.current!;
+    return () => {
+      if (screen.contains(document.activeElement)) holdKeys();
+    };
+  }, []);
 }
 
-const canRetry = (phase: TerminalPhase) => phase === "reconnecting" || phase === "gone";
+interface TerminalHintProps {
+  isScrolledBack: boolean;
+  hasFocus: boolean;
+}
 
-const PHASE_TEXT: Record<TerminalPhase, string> = {
-  connecting: "Connecting…",
-  open: "Connected",
-  reconnecting: "Reconnecting…",
-  gone: "This terminal no longer exists.",
-  unauthorized: "Token refused",
-};
-/** Close codes that tell the user more than the phase does. */
-const REASONS: Record<number, string> = {
-  1011: "The hub could not attach. Retrying…",
-  4008: "Too slow. Reconnecting…",
-  4009: "8 viewers already. Retrying…",
-};
-
-/** `connecting` keeps the button, disabled, while the next attempt runs. */
-const afterPhase = (last: Connection, phase: TerminalPhase, closeCode?: number): Connection => ({
-  phase,
-  closeCode,
-  hasFailed: canRetry(phase) || (phase === "connecting" && last.hasFailed),
-});
-
-function describe({ phase, closeCode }: Connection): string {
-  const reason = closeCode === undefined ? undefined : REASONS[closeCode];
-  return phase === "reconnecting" && reason ? reason : PHASE_TEXT[phase];
+function TerminalHint({ isScrolledBack, hasFocus }: TerminalHintProps) {
+  const focusHint = hasFocus ? (
+    <>
+      <kbd>Ctrl+Shift+Enter</kbd> to leave
+    </>
+  ) : (
+    "Click the terminal to type"
+  );
+  return (
+    <span>
+      {/* Always there, because a new element would not be announced. */}
+      <span className="terminal-scrolled" role="status">
+        {isScrolledBack && (
+          <>
+            Typing is ignored while scrolled back. Press <kbd>q</kbd> or scroll to the end.
+          </>
+        )}
+      </span>
+      {!isScrolledBack && focusHint}
+    </span>
+  );
 }
 
 /** The live terminal of a launched agent. Use `terminalId` as its key. */
-export function TerminalView({ terminalId, onFocusChange }: TerminalViewProps) {
+export function TerminalView({ terminalId }: TerminalViewProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef<MountedTerminal | null>(null);
-  const [connection, setConnection] = useState<Connection>({
-    phase: "connecting",
-    hasFailed: false,
-  });
+  const [connection, setConnection] = useState(FIRST_CONNECTION);
+  const [isScrolledBack, setIsScrolledBack] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
+  useKeysAfterRemoval(screenRef);
 
   useEffect(() => {
-    const mounted = mountTerminal(
-      screenRef.current!,
-      frameRef.current!,
-      terminalId,
-      (phase, closeCode) => setConnection((last) => afterPhase(last, phase, closeCode))
-    );
+    const mounted = mountTerminal(screenRef.current!, frameRef.current!, terminalId, {
+      onPhase: (phase, closeCode) => setConnection((last) => afterPhase(last, phase, closeCode)),
+      onScrolledBack: setIsScrolledBack,
+    });
     mountedRef.current = mounted;
-    // A terminal that was removed with the focus could not report that.
-    onFocusChange(false);
     return mounted.dispose;
   }, [terminalId]);
 
-  const changeFocus = (next: boolean) => {
-    setHasFocus(next);
-    onFocusChange(next);
-  };
   // The frame only has the focus after the user has left the terminal.
-  const onFocus = (event: FocusEvent) => changeFocus(event.target !== frameRef.current);
+  const onFocus = (event: FocusEvent) => setHasFocus(event.target !== frameRef.current);
   // When the user goes to another window, the focus comes back with them.
   const onBlur = (event: FocusEvent) => {
-    if (event.target !== document.activeElement) changeFocus(false);
+    if (event.target !== document.activeElement) setHasFocus(false);
   };
 
-  const { phase, hasFailed } = connection;
-  const viewClass = `terminal-view${phase === "open" ? "" : " terminal-inactive"}`;
+  const isOpen = connection.shown === "open";
+  const viewClass = `terminal-view${isOpen ? "" : " terminal-inactive"}`;
   return (
     <div className={`${viewClass}${hasFocus ? " terminal-focused" : ""}`}>
       <div
@@ -94,22 +88,14 @@ export function TerminalView({ terminalId, onFocusChange }: TerminalViewProps) {
         <div ref={screenRef} className="terminal-screen" />
       </div>
       <div className="terminal-footer">
-        <span>
-          {hasFocus ? (
-            <>
-              <kbd>Ctrl+Shift+Enter</kbd> to leave
-            </>
-          ) : (
-            "Click the terminal to type"
-          )}
-        </span>
+        <TerminalHint isScrolledBack={isOpen && isScrolledBack} hasFocus={hasFocus} />
         <span className="terminal-status">
-          <span role="status">{describe(connection)}</span>
-          {hasFailed && (
+          <span role="status">{describeConnection(connection)}</span>
+          {connection.hasFailed && (
             <button
               type="button"
               className="toolbar-btn"
-              disabled={!canRetry(phase)}
+              disabled={!connection.canRetry}
               onClick={() => mountedRef.current?.retry()}
             >
               Connect now
