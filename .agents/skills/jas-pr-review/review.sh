@@ -42,9 +42,13 @@ if [[ ! -s "$work/tree/.jas-review/pr.diff" ]]; then
   exit 2
 fi
 
+# The model can spend the default cap of 16000 tokens on reasoning and then return no findings.
+MAX_OUTPUT_TOKENS=32000
+
 # The project is not trusted: a pull request must not configure its own reviewer.
 status=0
 (cd "$work/tree" && jas run --read-only --model "$MODEL" --wrap-up --timeout "$TIMEOUT" \
+  --max-output-tokens "$MAX_OUTPUT_TOKENS" \
   --name "review $target" --output-schema "$skill_dir/findings.schema.json" \
   -o "$work/result.json" "$(cat "$skill_dir/prompt.md")") > "$work/jas.log" 2>&1 || status=$?
 if [[ "$status" -ne 0 || ! -s "$work/result.json" ]]; then
