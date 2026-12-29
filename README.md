@@ -127,7 +127,7 @@ cd web && pnpm test && pnpm build
 
 - `deskloft hub` binds strictly to `127.0.0.1:4517` by default.
 - Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page prompts for the token and sends it via the `deskloft.token.<hex>` WebSocket subprotocol — never in the URL.
-- Launching agents is off by default. `--control` turns it on for the local machine only, with its own control token. It does not work with `--lan` or through a proxy.
+- Launching agents is off by default. `--control` turns it on for the local machine only, with its own control token. It does not work with `--lan`. The hub refuses control requests from proxies that announce themselves with forwarding headers. It cannot recognize others, so do not forward or tunnel the port.
 - Terminals of launched agents are not redacted. Their content goes only to viewers with the control token, never into logs or the loft's event stream.
 - The redactor scrubs home paths, API keys, bearer tokens, private key headers, and `.env` assignments before events enter state or leave the host.
 

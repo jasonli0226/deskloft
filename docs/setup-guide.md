@@ -315,34 +315,51 @@ This needs [tmux](#tmux-optional). Without `--control`, the hub only watches age
 deskloft hub --control
 ```
 
+From a clone, `scripts/start.sh --control` works too. `--control` needs a fixed port, so `--port 0` is refused.
+
 The hub prints a new **control token** at each start:
 
 ```text
 Control token: 3f9c…
 ```
 
-To keep the same token, set it yourself. It needs at least 16 characters, without spaces:
+To keep the same token, store one in a file that only you can read. It needs at least 16 characters, without spaces:
 
 ```bash
-export DESKLOFT_CONTROL_TOKEN="$(openssl rand -hex 32)"
-deskloft hub --control
+(umask 077 && openssl rand -hex 32 > ~/.deskloft-control-token)
 ```
 
-A token that you set is not printed.
+Set it only for the hub command:
 
-- **Keep it secret.** Whoever has the control token can run agents as you. It is not the hub token (`DESKLOFT_TOKEN`), and the two must differ. Launched agents do not get it.
-- **This machine only.** `--control` does not work together with `--lan`. The hub also refuses control requests that come through Tailscale Serve or another proxy.
+```bash
+DESKLOFT_CONTROL_TOKEN="$(cat ~/.deskloft-control-token)" deskloft hub --control
+```
+
+A token that you set is not printed. Avoid a plain `export DESKLOFT_CONTROL_TOKEN=…`: agents that you start by hand from that shell inherit it.
+
+- **Keep it secret.** Whoever has the control token can run agents as you. It is not the hub token (`DESKLOFT_TOKEN`), and the two must differ. Agents that the hub launches do not get it in their environment.
+- **Agents are not isolated from each other.** Every program that runs as you, also a launched agent, can use DeskLoft's tmux server and type into other agents. The control token does not protect against that.
+- **This machine only.** `--control` does not work together with `--lan`. The hub also refuses control requests with a forwarding header (`Forwarded` or `X-Forwarded-…`), which Tailscale Serve and many other proxies add.
+- **Do not forward or tunnel the port,** for example with `ssh -L` or `socat`. The hub cannot recognize a proxy that adds no such header. Then only the control token protects your machine.
 - **Logs go to stderr, the generated token goes to stdout.** `2> hub.log` stores only logs. If you capture stdout, also together with stderr (`> hub.log 2>&1`), the file contains the generated token.
 
-### Launch, List & Stop
+### Launch & Stop
 
-These examples need `DESKLOFT_CONTROL_TOKEN` in the shell where you run `curl`. For another port, replace `4517`.
+Open another terminal and enter the control token. This works in bash and zsh. Paste the token and press Enter. It is not shown, and it does not get into the shell history:
+
+```bash
+read -rs DESKLOFT_CONTROL_TOKEN
+```
+
+If you stored the token in a file, use `read -r DESKLOFT_CONTROL_TOKEN < ~/.deskloft-control-token` instead. Do not export the variable. Then programs that you start from this shell do not get it.
+
+In the examples below, `printf` passes the token to `curl` through a pipe. It is part of the shell, so the token does not show up in the process list. For another port, replace `4517`.
 
 See which agents you can launch, and your recent folders:
 
 ```bash
-curl -H "Authorization: Bearer $DESKLOFT_CONTROL_TOKEN" \
-  http://127.0.0.1:4517/api/v1/control
+printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
+  curl -H @- http://127.0.0.1:4517/api/v1/control
 ```
 
 The hub looks for `claude`, `codex`, `agy`, `pi` and `jas` in the `PATH` it was started with.
@@ -350,10 +367,10 @@ The hub looks for `claude`, `codex`, `agy`, `pi` and `jas` in the `PATH` it was 
 Launch an agent in a folder. Use a full path, or one that starts with `~/`:
 
 ```bash
-curl -X POST http://127.0.0.1:4517/api/v1/terminals \
-  -H "Authorization: Bearer $DESKLOFT_CONTROL_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"agentKind": "pi-agent", "workspacePath": "~/projects/my-repo"}'
+printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
+  curl -H @- -X POST http://127.0.0.1:4517/api/v1/terminals \
+    -H "Content-Type: application/json" \
+    -d '{"agentKind": "pi-agent", "workspacePath": "~/projects/my-repo"}'
 ```
 
 `agentKind` is `claude-code`, `codex`, `antigravity`, `pi-agent` or `jas`. The answer has the `terminalId` and an `attachCommand` for your terminal.
@@ -361,8 +378,14 @@ curl -X POST http://127.0.0.1:4517/api/v1/terminals \
 Stop the agent, or remove one that has already ended:
 
 ```bash
-curl -X DELETE -H "Authorization: Bearer $DESKLOFT_CONTROL_TOKEN" \
-  http://127.0.0.1:4517/api/v1/terminals/<terminalId>
+printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
+  curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>"
+```
+
+The API cannot list the terminals. Ask tmux instead. The sessions are named `dl-<terminalId>`:
+
+```bash
+tmux -L deskloft-4517 -f /dev/null list-sessions
 ```
 
 The hub keeps up to 32 terminals. Agents that have ended count until you remove them.
@@ -379,6 +402,7 @@ tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'
 
 - **To leave, close the terminal window.** The agent keeps running.
 - **The tmux prefix key is off,** so `Ctrl+B` and all other keys reach the agent.
+- **The mouse scrolls and copies:** The wheel scrolls back, and dragging selects and copies text. `q` leaves the scrollback. tmux's right-click menus are off, because they can split or kill the terminal.
 - **Inside your own tmux,** the command works too, but your own prefix key still belongs to your tmux.
 
 DeskLoft uses its own tmux server, one for each hub port: `deskloft-<port>`. It is separate from your tmux sessions, and it does not read your tmux config.
@@ -387,7 +411,9 @@ DeskLoft uses its own tmux server, one for each hub port: `deskloft-<port>`. It 
 
 Agents survive a hub restart. Start the hub again on the same port, and it finds them.
 
-You can also list and stop them without the hub:
+**New agents may get old variables.** While any terminal is still open, agents that you launch after a restart get the environment of the first launch. A changed API key, for example, does not reach them. Only these variables are current: `DESKLOFT_TOKEN`, `PATH`, and the display, SSH and Kerberos variables that tmux updates itself, such as `DISPLAY` and `SSH_AUTH_SOCK`. To change the others, remove all terminals first, also those of ended agents. Then start the hub with the new environment.
+
+You can also list and stop agents without the hub:
 
 ```bash
 # List the agents
@@ -412,7 +438,7 @@ These commands only hang up. Unlike the hub, they do not use force on an agent t
 
 | Close code | Meaning |
 | :--- | :--- |
-| `1000` | The viewer was detached. The agent still runs. |
+| `1000` | The viewer was detached. The terminal is still there. |
 | `1001` | The hub stops. The agent still runs. |
 | `1011` | The hub could not attach. |
 | `4000` | Wrong, missing or oversized message |
@@ -492,8 +518,8 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |
 | **The hub says `--control needs tmux 3.2 or newer`, or a launch answers `503`** | tmux is missing or too old. Check with `tmux -V` and [install it](#tmux-optional). |
 | **Control requests answer `401`** | The control token is missing or wrong. A generated token changes at each start. The hub token does not work here. |
-| **Control requests answer `403`** | The request came through a proxy, from another website, or with an address that is not local. Use `http://127.0.0.1:<port>` on the machine that runs the hub. |
-| **Control addresses answer `404`** | The hub runs without `--control`. |
+| **Control requests answer `403`** | The request came through a proxy that adds forwarding headers, from another website, or with an address that is not local. Use `http://127.0.0.1:<port>` on the machine that runs the hub. |
+| **Control addresses answer `404` or `405`** | The hub runs without `--control`. |
 | **`--control` and `--lan` stop with an error** | Control is for the local machine only. Leave out one of the two. |
 | **A launch says `This agent is not installed or cannot be launched`** | The agent is not on the `PATH` of the hub. Start the hub from a shell where, for example, `which claude` finds it. |
 | **An agent ends at once** | Its last screen stays until you remove it. Read it with `tmux -L deskloft-4517 -f /dev/null capture-pane -p -S - -t '=dl-<terminalId>:'`. Keep the `:` at the end. |
