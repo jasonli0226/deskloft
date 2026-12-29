@@ -62,23 +62,17 @@ See [docs/setup-guide.md](docs/setup-guide.md) for the full setup & user manual 
 
 Every adapter emits normalized events into 9 canonical states. Rapid tool changes pass through an `800ms` dwell window (delayed, never dropped) to prevent flicker, while `waiting_approval`, `error`, `idle`, and `offline` transition immediately.
 
-## Quickstart (Demo Mode)
+## Quickstart
 
-Run the Rust hub with the built-in multi-agent simulator (`--demo`):
-
-```bash
-cargo run -- hub --demo
-```
-
-In a second terminal, start the 3D web UI:
+You need Rust (stable), Node.js 20+ and `pnpm`. From a clone, one command builds the web UI and the hub, then runs it with simulated agents:
 
 ```bash
-cd web
-pnpm install
-pnpm dev
+scripts/start.sh --demo
 ```
 
-Open `http://localhost:5173` to watch simulated Claude Code, Codex, Antigravity, and Pi Agent workers animate across the 3D loft.
+Open `http://127.0.0.1:4517` to watch simulated Claude Code, Codex, Antigravity, and Pi Agent workers animate across the 3D loft. Leave out `--demo` to watch your real agents. Other options go to `deskloft hub`, for example `--port 4600`.
+
+To work on the frontend with hot reload, use the [two-terminal setup](docs/setup-guide.md#frontend-development-mode-hot-reload) instead.
 
 ## Watching Real Agents
 

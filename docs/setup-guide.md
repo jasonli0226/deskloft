@@ -23,12 +23,31 @@ pnpm --version
 
 ## 2. Install & Build
 
-Clone the repository, build the web bundle once, and install the `deskloft` binary:
+### One Command
+
+Clone the repository and run the start script:
 
 ```bash
 git clone https://github.com/jasonli0226/deskloft.git
 cd deskloft
+scripts/start.sh          # add --demo for simulated agents
+```
 
+Open **`http://127.0.0.1:4517`** in your browser. The script:
+
+- Checks for `cargo`, Node.js 20+ and `pnpm`, and names what is missing. It does not install them.
+- Builds the web UI and the release binary, then runs the hub. It works from any directory.
+- Passes further options to `deskloft hub`, for example `--port 4600` (see [Hub CLI Flags](#hub-cli-flags)). It sets `--static-dir` itself.
+- Stops with a message when the port is already in use. It does not stop the other process.
+- Prints the `install-hooks` command for Claude Code, but does not change your settings.
+
+The script does not put `deskloft` on your `PATH`. For that, follow the manual steps.
+
+### Manual Steps
+
+From the repository root, build the web bundle once and install the `deskloft` binary:
+
+```bash
 # 1. Build the 3D web UI into ./web/dist
 cd web
 pnpm install
@@ -80,7 +99,7 @@ Run the Rust hub and the Vite dev server in two terminals:
 cargo run -- hub
 
 # Terminal 2 — Vite dev server (proxies /api and /ws to 127.0.0.1:4517)
-cd web && pnpm dev
+cd web && pnpm install && pnpm dev
 ```
 
 Open **`http://localhost:5173`**.
@@ -315,7 +334,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **`http://127.0.0.1:4517` returns `404`** | The frontend bundle has not been built or `deskloft hub` was started outside the repo. Run `cd web && pnpm build`, then start `deskloft hub --static-dir /path/to/deskloft/web/dist`. |
 | **Claude Code is running, but no desk appears** | 1. Verify hooks are installed: `deskloft install-hooks` should print `Settings are already up to date.`<br>2. Check hub health: `curl http://127.0.0.1:4517/api/v1/health`.<br>3. Test hook delivery with verbose stderr: `echo '{"session_id":"test","hook_event_name":"SessionStart"}' \| deskloft hook --verbose`.<br>4. If using a custom port or a token, ensure both the hub and hooks match. Status `401` in step 3 means the token is missing or wrong: run `deskloft install-hooks --token <token> --write`. |
 | **Antigravity, `jas`, or Pi session does not appear** | Make sure `deskloft hub` was started *without* `--demo` and *without* `--no-watch`, and that the conversation had activity within the last 10 minutes. |
-| **`Address already in use` on port `4517`** | Another `deskloft hub` instance is already running. Stop the existing process or choose another port with `deskloft hub --port 4518` (and update Claude hooks via `deskloft install-hooks --port 4518 --write`). |
+| **`Address already in use`, or `port 4517 is already in use` from `scripts/start.sh`** | Another `deskloft hub` instance is already running. Stop the existing process or choose another port with `deskloft hub --port 4518` (and update Claude hooks via `deskloft install-hooks --port 4518 --write`). |
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
 | **The page keeps asking for a token** | The token does not match the one the hub was started with (`--token` or `DESKLOFT_TOKEN`). |
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |

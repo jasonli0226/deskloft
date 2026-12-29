@@ -1,0 +1,174 @@
+//! Runs `scripts/start.sh` with stub tools on `PATH`, so nothing is built or served.
+#![cfg(unix)]
+
+use std::fs;
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/start.sh");
+const REPO: &str = env!("CARGO_MANIFEST_DIR");
+
+/// Stub `cargo`, `node` and `pnpm` that log their arguments.
+struct Tools {
+    dir: PathBuf,
+}
+
+impl Tools {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("deskloft-start-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let tools = Self { dir };
+        tools.stub("cargo", "echo \"cargo $*\" >> \"$STUB_LOG\"");
+        tools.stub("pnpm", "echo \"pnpm $*\" >> \"$STUB_LOG\"");
+        tools.stub("node", "echo v20.0.0");
+        tools
+    }
+
+    fn stub(&self, name: &str, body: &str) {
+        let path = self.dir.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn without(self, name: &str) -> Self {
+        fs::remove_file(self.dir.join(name)).unwrap();
+        self
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        // `PATH` holds only the stubs, so tools installed on this machine stay hidden.
+        Command::new("/bin/bash")
+            .arg(SCRIPT)
+            .args(args)
+            .current_dir(&self.dir)
+            .env("PATH", &self.dir)
+            .env("STUB_LOG", self.dir.join("log"))
+            .output()
+            .unwrap()
+    }
+
+    fn log(&self) -> Vec<String> {
+        fs::read_to_string(self.dir.join("log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+impl Drop for Tools {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn free_port() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port().to_string()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn builds_then_runs_the_hub_from_another_directory() {
+    let tools = Tools::new();
+    let port = free_port();
+    let output = tools.run(&["--demo", "--port", &port]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let manifest = Path::new(REPO).join("Cargo.toml");
+    let manifest = manifest.display();
+    assert_eq!(
+        tools.log(),
+        [
+            format!("pnpm --dir {REPO}/web install --frozen-lockfile"),
+            format!("pnpm --dir {REPO}/web build"),
+            format!("cargo build --release --manifest-path {manifest}"),
+            format!(
+                "cargo run --quiet --release --manifest-path {manifest} -- \
+                 hub --static-dir {REPO}/web/dist --demo --port {port}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn prints_the_hook_command_for_the_chosen_port_without_running_it() {
+    let tools = Tools::new();
+    let port = free_port();
+    let output = tools.run(&[&format!("--port={port}")]);
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(&format!("install-hooks --port {port}")), "{stdout}");
+    assert!(!tools.log().iter().any(|line| line.contains("install-hooks")));
+}
+
+#[test]
+fn names_every_missing_tool_and_builds_nothing() {
+    let tools = Tools::new().without("cargo").without("pnpm");
+    let output = tools.run(&["--port", &free_port()]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = stderr(&output);
+    assert!(stderr.contains("cargo"), "{stderr}");
+    assert!(stderr.contains("pnpm"), "{stderr}");
+    assert!(!stderr.contains("Node.js"), "{stderr}");
+    assert!(tools.log().is_empty());
+}
+
+#[test]
+fn names_missing_node() {
+    let tools = Tools::new().without("node");
+    let output = tools.run(&["--port", &free_port()]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("Node.js 20+"));
+}
+
+#[test]
+fn rejects_an_old_node() {
+    let tools = Tools::new();
+    tools.stub("node", "echo v18.19.1");
+    let output = tools.run(&["--port", &free_port()]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("found v18.19.1"));
+    assert!(tools.log().is_empty());
+}
+
+#[test]
+fn reports_a_port_in_use_before_building() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let tools = Tools::new();
+
+    for args in [vec!["--port", &port], vec![&*format!("--port={port}")]] {
+        let output = tools.run(&args);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(stderr(&output).contains(&format!("port {port} is already in use")));
+    }
+    assert!(tools.log().is_empty());
+}
+
+#[test]
+fn stops_when_the_web_build_fails() {
+    let tools = Tools::new();
+    tools.stub("pnpm", "exit 3");
+    let output = tools.run(&["--port", &free_port()]);
+
+    assert_eq!(output.status.code(), Some(3));
+    assert!(tools.log().is_empty());
+}
+
+#[test]
+fn help_needs_no_tools() {
+    let tools = Tools::new().without("cargo").without("node").without("pnpm");
+    let output = tools.run(&["--help"]);
+
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: scripts/start.sh"));
+}

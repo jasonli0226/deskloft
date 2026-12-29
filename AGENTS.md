@@ -28,6 +28,7 @@
 - `src/process.rs` — `ps`-based liveness and Claude ancestor PID lookup.
 - `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).
 - `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`, `DELETE /api/v1/sessions/{id}`) and `/ws` broadcaster with localhost/token/Origin checks.
+- `scripts/start.sh` — Builds from source and runs the hub; tested with stub tools in `tests/start_script.rs`.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
