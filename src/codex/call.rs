@@ -88,8 +88,12 @@ fn patched_file(patch: &str) -> Option<String> {
 /// Whether the header Codex puts above command output reports a non-zero exit code.
 pub fn has_failed(output: &Value) -> bool {
     let text = output.as_str().or_else(|| output.pointer("/0/text")?.as_str());
-    let header = text.unwrap_or_default().lines().take_while(|line| *line != OUTPUT_MARKER);
-    let mut codes = header.filter_map(|line| {
+    let lines: Vec<&str> = text.unwrap_or_default().lines().collect();
+    // Without the marker there is no header, only text from the tool.
+    let Some(end) = lines.iter().position(|line| *line == OUTPUT_MARKER) else {
+        return false;
+    };
+    let mut codes = lines[..end].iter().filter_map(|line| {
         EXIT_CODE_HEADERS.iter().find_map(|prefix| line.strip_prefix(prefix))
     });
     codes.next().is_some_and(|code| code.trim() != "0")
@@ -176,6 +180,7 @@ mod tests {
             (json!("Process running with session ID 5\nOutput:\n"), false),
             (json!([{"type": "input_text", "text": "Exit code: 2\nOutput:\n"}]), true),
             (json!("plain text"), false),
+            (json!("a file that says\nExit code: 1\nwithout a header"), false),
             (json!(null), false),
         ] {
             assert_eq!(has_failed(&output), failed, "{output}");
