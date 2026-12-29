@@ -1,0 +1,318 @@
+//! Runs agents in a private tmux server, so they survive a hub restart. This is the only
+//! code that runs the `tmux` program. All calls block.
+
+use std::ffi::OsString;
+use std::io;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::model::AgentKind;
+
+/// Variables that neither tmux nor an agent may inherit from the hub. `DESKLOFT_TOKEN` is
+/// not listed, because agent hooks need it to report to the hub.
+pub(crate) const REMOVED_ENV: [&str; 4] =
+    ["DESKLOFT_CONTROL_TOKEN", "TMUX", "TMUX_PANE", "CLAUDECODE"];
+
+const PROGRAM: &str = "tmux";
+const MIN_VERSION: (u32, u32) = (3, 2);
+/// Runs an agent that has no arguments; see `agent_command`.
+const ENV_PROGRAM: &str = "/usr/bin/env";
+/// Set on the agent's own pane, so panes that are split from it are not listed.
+const META_OPTION: &str = "@deskloft_meta";
+const LIST_FORMAT: &str = "#{session_name}|#{pane_pid}|#{pane_dead}|#{@deskloft_meta}";
+const OPTIONS: [(&str, &str); 9] = [
+    ("remain-on-exit", "on"),
+    ("status", "off"),
+    ("mouse", "on"),
+    ("history-limit", "50000"),
+    ("escape-time", "10"),
+    ("window-size", "latest"),
+    ("prefix", "None"),
+    ("prefix2", "None"),
+    ("default-terminal", "tmux-256color"),
+];
+/// How often, and how long apart, to retry when the server exits during a command.
+const EXIT_RETRIES: u32 = 10;
+const EXIT_RETRY_DELAY: Duration = Duration::from_millis(20);
+
+/// A private tmux server, named by its socket.
+#[derive(Clone)]
+pub struct Tmux {
+    socket: String,
+}
+
+/// What the hub needs to rebuild a terminal after a restart. Stored in tmux.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalMeta {
+    pub terminal_id: Uuid,
+    pub agent_kind: AgentKind,
+    pub workspace: PathBuf,
+    pub launched_at: DateTime<Utc>,
+    pub agent_session_id: Option<String>,
+}
+
+pub struct Pane {
+    pub meta: TerminalMeta,
+    pub pid: u32,
+    /// The agent has exited and only its screen is left.
+    pub dead: bool,
+}
+
+pub enum Listing {
+    Panes(Vec<Pane>),
+    /// tmux said that no server runs, so every agent is gone.
+    NoServer,
+}
+
+/// tmux's answer to a command.
+enum Reply {
+    Done(String),
+    /// The command failed, with tmux's reason.
+    Refused(String),
+}
+
+impl Tmux {
+    pub fn new(socket: String) -> Self {
+        Self { socket }
+    }
+
+    /// Whether a supported tmux is installed.
+    pub fn version_ok() -> bool {
+        tmux_command()
+            .arg("-V")
+            .output()
+            .is_ok_and(|output| is_supported(&String::from_utf8_lossy(&output.stdout)))
+    }
+
+    /// Starts `argv` in a new session, in the folder `meta.workspace`. The program must be
+    /// an absolute path.
+    pub fn launch(&self, meta: &TerminalMeta, argv: &[OsString]) -> io::Result<()> {
+        let agent = agent_command(argv)?;
+        let encoded = to_hex(&serde_json::to_vec(meta)?);
+        let session = session_name(meta.terminal_id);
+        let target = pane_target(meta.terminal_id);
+
+        // One invocation, so the options apply even to an agent that exits at once.
+        let mut args = Vec::new();
+        for (name, value) in OPTIONS {
+            args.extend(["set-option", "-g", name, value, ";"].map(OsString::from));
+        }
+        args.extend(["new-session", "-d", "-s", &session, "--"].map(OsString::from));
+        args.extend(agent.into_iter().map(escape_separator));
+        args.extend(
+            [
+                ";",
+                "set-option",
+                "-p",
+                "-t",
+                &target,
+                META_OPTION,
+                &encoded,
+            ]
+            .map(OsString::from),
+        );
+
+        // The folder is not passed with `-c`, where tmux would expand `#(...)`.
+        match self.run(&args, Some(&meta.workspace))? {
+            Reply::Done(_) => Ok(()),
+            Reply::Refused(reason) => Err(io::Error::other(reason)),
+        }
+    }
+
+    /// Lists the launched agents. An error means that their state is unknown, not that
+    /// they are gone.
+    pub fn list(&self) -> io::Result<Listing> {
+        let args = ["list-panes", "-a", "-F", LIST_FORMAT].map(OsString::from);
+        match self.run(&args, None)? {
+            Reply::Done(output) => Ok(Listing::Panes(
+                output.lines().filter_map(parse_pane).collect(),
+            )),
+            Reply::Refused(reason) if means_no_server(&reason) => Ok(Listing::NoServer),
+            Reply::Refused(reason) => Err(io::Error::other(reason)),
+        }
+    }
+
+    /// Ends the session and hangs up its agent. A session that is already gone is fine.
+    pub fn kill(&self, terminal_id: Uuid) -> io::Result<()> {
+        let args = ["kill-session", "-t", &session_target(terminal_id)].map(OsString::from);
+        match self.run(&args, None)? {
+            Reply::Refused(reason) if !means_no_session(&reason) => Err(io::Error::other(reason)),
+            _ => Ok(()),
+        }
+    }
+
+    /// The command that shows the terminal, to be run in a PTY without `REMOVED_ENV`.
+    pub fn attach_argv(&self, terminal_id: Uuid) -> Vec<OsString> {
+        let target = session_target(terminal_id);
+        // `-u` because the browser terminal always understands UTF-8.
+        let command = ["-u", "attach-session", "-t", &target];
+        [PROGRAM]
+            .into_iter()
+            .chain(self.server_args())
+            .chain(command)
+            .map(OsString::from)
+            .collect()
+    }
+
+    /// The attach command for a user's shell. The target is quoted because zsh expands
+    /// words that start with `=`.
+    pub fn attach_hint(&self, terminal_id: Uuid) -> String {
+        let target = session_target(terminal_id);
+        format!("{PROGRAM} -L {} attach -t '{target}'", self.socket)
+    }
+
+    /// Selects the private server and ignores the user's tmux configuration.
+    fn server_args(&self) -> [&str; 4] {
+        ["-L", &self.socket, "-f", "/dev/null"]
+    }
+
+    /// Runs one tmux command. A server that is just exiting drops the command, so it is
+    /// sent again until that server is gone.
+    fn run(&self, args: &[OsString], folder: Option<&Path>) -> io::Result<Reply> {
+        let mut retries = EXIT_RETRIES;
+        loop {
+            let reply = self.run_once(args, folder)?;
+            let exiting = matches!(&reply, Reply::Refused(reason) if means_server_exiting(reason));
+            if !exiting || retries == 0 {
+                return Ok(reply);
+            }
+            retries -= 1;
+            thread::sleep(EXIT_RETRY_DELAY);
+        }
+    }
+
+    fn run_once(&self, args: &[OsString], folder: Option<&Path>) -> io::Result<Reply> {
+        let mut command = tmux_command();
+        command.args(self.server_args()).args(args);
+        if let Some(folder) = folder {
+            command.current_dir(folder);
+        }
+        let output = command.output()?;
+        if output.status.success() {
+            return Ok(Reply::Done(
+                String::from_utf8_lossy(&output.stdout).into_owned(),
+            ));
+        }
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        Ok(Reply::Refused(reason))
+    }
+}
+
+fn tmux_command() -> Command {
+    let mut command = Command::new(PROGRAM);
+    command.stdin(Stdio::null());
+    for name in REMOVED_ENV {
+        command.env_remove(name);
+    }
+    command
+}
+
+fn session_name(terminal_id: Uuid) -> String {
+    format!("dl-{terminal_id}")
+}
+
+/// `=` turns off tmux's prefix and pattern matching.
+fn session_target(terminal_id: Uuid) -> String {
+    format!("={}", session_name(terminal_id))
+}
+
+/// Commands that take a pane need the `:` to look for a session of that name.
+fn pane_target(terminal_id: Uuid) -> String {
+    format!("{}:", session_target(terminal_id))
+}
+
+/// tmux executes two or more words directly but passes a single word to a shell. `env`
+/// adds a word without changing anything else.
+fn agent_command(argv: &[OsString]) -> io::Result<Vec<OsString>> {
+    let invalid = |message| Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    match argv {
+        [program, ..] if !Path::new(program).is_absolute() => {
+            invalid("the agent's program must be an absolute path")
+        }
+        [] => invalid("the agent has no program"),
+        // `env` would read it as a variable assignment.
+        [program] if program.as_bytes().contains(&b'=') => {
+            invalid("the path of the agent's program must not contain '='")
+        }
+        [program] => Ok(vec![ENV_PROGRAM.into(), program.clone()]),
+        _ => Ok(argv.to_vec()),
+    }
+}
+
+/// tmux ends a command at an argument with a trailing `;`, unless it is written as `\;`.
+fn escape_separator(arg: OsString) -> OsString {
+    match arg.as_bytes().strip_suffix(b";") {
+        Some(start) => OsString::from_vec([start, br"\;"].concat()),
+        None => arg,
+    }
+}
+
+/// Parses a line of `LIST_FORMAT`. `None` for panes that DeskLoft did not launch.
+fn parse_pane(line: &str) -> Option<Pane> {
+    let mut fields = line.splitn(4, '|');
+    let session = fields.next()?;
+    let pid = fields.next()?.parse().ok()?;
+    let dead = fields.next()? == "1";
+    let meta: TerminalMeta = serde_json::from_slice(&from_hex(fields.next()?)?).ok()?;
+    (session == session_name(meta.terminal_id)).then_some(Pane { meta, pid, dead })
+}
+
+/// The socket refuses connections or does not exist. Other connection errors, such as a
+/// denied permission, say nothing about the server.
+fn means_no_server(reason: &str) -> bool {
+    reason.starts_with("no server running on ")
+        || (reason.starts_with("error connecting to ")
+            && reason.ends_with("(No such file or directory)"))
+}
+
+fn means_no_session(reason: &str) -> bool {
+    means_no_server(reason) || reason.starts_with("can't find session: ")
+}
+
+/// Also printed when the server crashes; a retry then finds no server.
+fn means_server_exiting(reason: &str) -> bool {
+    reason.starts_with("server exited")
+}
+
+/// Parses the output of `tmux -V`, such as `tmux 3.6a` or `tmux next-3.7`.
+fn is_supported(version: &str) -> bool {
+    let parse = || {
+        let number = version.trim().strip_prefix("tmux ")?;
+        let (major, minor) = number
+            .strip_prefix("next-")
+            .unwrap_or(number)
+            .split_once('.')?;
+        let minor = minor.split(|c: char| !c.is_ascii_digit()).next()?;
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    };
+    parse().is_some_and(|version: (u32, u32)| version >= MIN_VERSION)
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| match pair {
+            [high, low] => u8::try_from(digit(*high)? * 16 + digit(*low)?).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "tmux_test_server.rs"]
+mod test_server;
+#[cfg(test)]
+#[path = "tmux_tests.rs"]
+mod tests;
