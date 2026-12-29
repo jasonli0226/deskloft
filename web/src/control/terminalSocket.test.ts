@@ -171,6 +171,24 @@ test("reconnects after a delay, and waits longer while nothing is shown", async 
   assert.equal(asked, 0);
 });
 
+test("shows each attempt, so that a button to connect now can wait for it", async () => {
+  let reply = (_status: ControlStatus) => {};
+  answer = new Promise((resolve) => (reply = resolve));
+  connect();
+  latest().open();
+  latest().end(1001);
+  await settle();
+  assert.equal(phases.at(-1), "reconnecting");
+  mock.timers.tick(DELAY_MS);
+  assert.equal(phases.at(-1), "connecting");
+  latest().end(1006);
+  await settle();
+  assert.equal(phases.at(-1), "connecting");
+  reply(UNREACHABLE);
+  await settle();
+  assert.equal(phases.at(-1), "reconnecting");
+});
+
 test("stops when the hub refuses the token", async () => {
   connect();
   answer = REFUSED;

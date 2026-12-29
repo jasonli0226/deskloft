@@ -19,6 +19,8 @@ use super::environment::removed_variables;
 
 /// Agent hooks need this one, but a viewer does not.
 const HUB_TOKEN_VARIABLE: &str = "DESKLOFT_TOKEN";
+/// Describes the terminal that started the hub, not the viewer.
+const COLOR_VARIABLE: &str = "COLORTERM";
 /// What xterm.js emulates.
 const TERM: &str = "xterm-256color";
 /// Output that waits for a slow viewer. Once it is full, the PTY is not read any more.
@@ -116,6 +118,7 @@ fn client_command(argv: Vec<OsString>) -> CommandBuilder {
     for name in removed_variables().into_iter().chain([HUB_TOKEN_VARIABLE.into()]) {
         command.env_remove(name);
     }
+    command.env_remove(COLOR_VARIABLE);
     command.env("TERM", TERM);
     // Like every other tmux call. The default is the home folder, which may not exist.
     command.cwd(".");

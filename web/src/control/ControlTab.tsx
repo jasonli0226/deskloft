@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 // Not in TerminalView: Vite does not load the styles of a chunk again after a failure.
 import "@xterm/xterm/css/xterm.css";
 import { useCopyFeedback } from "../inspector/useCopyFeedback";
@@ -50,10 +50,16 @@ function useControlAccess(terminalId: string) {
   return { status, access };
 }
 
+interface NoAccessProps {
+  status: ControlStatus | null;
+  /** Whether the user was typing into the terminal that this replaces. */
+  hadFocus: boolean;
+}
+
 /** Shown instead of the terminal until the hub grants access. */
-function NoAccess({ status }: { status: ControlStatus | null }) {
+function NoAccess({ status, hadFocus }: NoAccessProps) {
   const refresh = useControlStore((s) => s.refresh);
-  if (status?.kind === "unauthorized") return <ControlTokenForm />;
+  if (status?.kind === "unauthorized") return <ControlTokenForm takesFocus={hadFocus} />;
   if (status?.kind !== "off" && status?.kind !== "unreachable") {
     return <div className="control-note">Checking access to the hub…</div>;
   }
@@ -77,21 +83,43 @@ function NoAccess({ status }: { status: ControlStatus | null }) {
   );
 }
 
+function CopyAttachCommand({ terminalId }: { terminalId: string }) {
+  const { copiedKey, copy } = useCopyFeedback();
+  const [isMissing, setIsMissing] = useState(false);
+
+  const onClick = async () => {
+    const command = await useControlStore.getState().findAttachCommand(terminalId);
+    setIsMissing(command === null);
+    if (command !== null) copy("attach", command);
+  };
+
+  const label = isMissing ? "No answer. Copy again" : "Copy attach command";
+  return (
+    <button
+      type="button"
+      className="toolbar-btn"
+      title="Opens this agent in a normal terminal"
+      onClick={() => void onClick()}
+    >
+      {copiedKey === "attach" ? "Copied" : label}
+    </button>
+  );
+}
+
 /** Controls a launched agent. Its terminal stays when the desk gets another session. */
 export function ControlTab({ session, isExpanded, onToggleExpand }: ControlTabProps) {
   const terminalId = session.terminalId!;
   const { status, access } = useControlAccess(terminalId);
-  const { copiedKey, copy } = useCopyFeedback();
+  const terminalHasFocus = useRef(false);
 
   if (!access) {
     return (
       <div className="control-tab">
-        <NoAccess status={status} />
+        <NoAccess status={status} hadFocus={terminalHasFocus.current} />
       </div>
     );
   }
 
-  const attachCommand = attachCommandOf(access, terminalId);
   const terminalStatus = session.terminalStatus ?? "running";
   const isLost = terminalStatus === "lost";
   const actions = (
@@ -105,17 +133,7 @@ export function ControlTab({ session, isExpanded, onToggleExpand }: ControlTabPr
           {isExpanded ? "Shrink" : "Expand"}
         </button>
       )}
-      {!isLost && (
-        <button
-          type="button"
-          className="toolbar-btn"
-          disabled={attachCommand === null}
-          title="Opens this agent in a normal terminal"
-          onClick={() => copy("attach", attachCommand!)}
-        >
-          {copiedKey === "attach" ? "Copied" : "Copy attach command"}
-        </button>
-      )}
+      {!isLost && <CopyAttachCommand key={terminalId} terminalId={terminalId} />}
     </>
   );
   return (
@@ -131,7 +149,12 @@ export function ControlTab({ session, isExpanded, onToggleExpand }: ControlTabPr
       <div className="agent-status" role="status">
         {STATUS_TEXT[terminalStatus]}
       </div>
-      {!isLost && <TerminalLoader terminalId={terminalId} />}
+      {!isLost && (
+        <TerminalLoader
+          terminalId={terminalId}
+          onFocusChange={(hasFocus) => (terminalHasFocus.current = hasFocus)}
+        />
+      )}
     </div>
   );
 }

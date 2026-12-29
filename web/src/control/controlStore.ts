@@ -14,6 +14,8 @@ interface ControlState {
   refresh: () => Promise<ControlStatus>;
   /** Uses this token from now on. An empty one is ignored. */
   submitToken: (token: string) => Promise<ControlStatus>;
+  /** Asks the hub if the command is not known yet. `null` if that does not help. */
+  findAttachCommand: (terminalId: string) => Promise<string | null>;
 }
 
 function accessAfter(status: ControlStatus, access: ControlAccess | null): ControlAccess | null {
@@ -47,6 +49,13 @@ export const useControlStore = create<ControlState>((set, get) => ({
       set({ access: null });
     }
     return get().refresh();
+  },
+
+  findAttachCommand: async (terminalId) => {
+    const known = attachCommandOf(get().access, terminalId);
+    if (known !== null) return known;
+    await get().refresh();
+    return attachCommandOf(get().access, terminalId);
   },
 }));
 

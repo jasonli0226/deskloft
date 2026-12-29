@@ -403,7 +403,7 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 3. Enter the control token. The browser tab keeps it until you close the tab.
 4. Click the terminal and type.
 
-**Keys:** While the terminal has the focus, all keys go to the agent, also `Esc`, `Tab` and the loft shortcuts. Press **`Ctrl+Shift+Esc`** to leave the terminal, or click outside it. Then the loft shortcuts work again. After `Ctrl+Shift+Esc`, `Shift+Tab` goes to the buttons and `Tab` goes back into the terminal. The browser keeps a few keys for itself, such as `Ctrl+W` and `Ctrl+T`.
+**Keys:** While the terminal has the focus, all keys go to the agent, also `Esc`, `Tab` and the loft shortcuts. The frame around it is then blue. Press **`Ctrl+Shift+Enter`** to leave the terminal, or click outside it. Then the loft shortcuts work again. After `Ctrl+Shift+Enter`, `Shift+Tab` goes to the buttons and `Tab` goes back into the terminal. The browser keeps a few keys for itself, such as `Ctrl+W` and `Ctrl+T`.
 
 - **New line:** `Shift+Enter` does the same as `Enter`. Many agents accept `Alt+Enter` or `Ctrl+J` for a new line.
 - **Paste:** `Ctrl+Shift+V`, or `Cmd+V` on macOS. Several lines arrive as one paste if the agent supports that. Control characters are removed.
@@ -420,7 +420,7 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 
 You can open the same agent in several browser tabs. All of them can type. The terminal has the size of the tab that was used last.
 
-**When the hub restarts,** the terminal connects again by itself, and the agent keeps running. A generated token changes at each start, so the tab then asks for the new one. Anything you type while the terminal is not connected is dropped.
+**When the hub restarts,** the terminal connects again by itself, and the agent keeps running. A generated token changes at each start, so the tab then asks for the new one. If you were typing in the terminal, the token field takes the focus and ignores the keys until you pause for a second. Anything you type while the terminal is not connected is dropped.
 
 ### Desks of Launched Agents
 

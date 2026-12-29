@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { removeTerminal } from "./controlApi";
 import { useControlStore } from "./controlStore";
 
@@ -15,17 +15,32 @@ export function StopAgent({ terminalId, isRunning, actions }: StopAgentProps) {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
+  const questionRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const showsQuestion = isAsking && isRunning && !isBusy;
 
-  useEffect(() => {
-    if (showsQuestion) cancelRef.current?.focus();
-  }, [showsQuestion]);
-
   const cancel = () => {
     setIsAsking(false);
-    stopRef.current?.focus();
+    // The user may have gone on typing in the terminal.
+    const focused = document.activeElement;
+    const isElsewhere = focused !== document.body && !questionRef.current?.contains(focused);
+    if (!isElsewhere) stopRef.current?.focus();
   };
+
+  useEffect(() => {
+    if (!showsQuestion) return;
+    cancelRef.current?.focus();
+    // Wherever the focus is by now. Otherwise the key would close the Inspector, or reach the
+    // agent.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [showsQuestion]);
 
   const remove = async () => {
     setIsAsking(false);
@@ -40,13 +55,6 @@ export function StopAgent({ terminalId, isRunning, actions }: StopAgentProps) {
       // The token may be the reason. The tab then asks for a new one.
       void useControlStore.getState().refresh();
     }
-  };
-
-  const onQuestionKey = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    // Would also close the Inspector.
-    event.stopPropagation();
-    cancel();
   };
 
   const idleLabel = isRunning ? "Stop agent" : "Remove";
@@ -68,10 +76,10 @@ export function StopAgent({ terminalId, isRunning, actions }: StopAgentProps) {
       </div>
       {showsQuestion && (
         <div
+          ref={questionRef}
           className="control-confirm"
           role="alertdialog"
           aria-labelledby="stop-question"
-          onKeyDown={onQuestionKey}
         >
           <p id="stop-question">Stop this agent? It ends at once, and its desk goes away.</p>
           <button

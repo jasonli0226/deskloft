@@ -1455,7 +1455,12 @@ body,
   overflow: hidden;
 }
 
-.terminal-frame:focus-within {
+/* The frame only holds the place after the user has left the terminal. */
+.control-tab .terminal-frame:focus-visible {
+  outline: none;
+}
+
+.terminal-focused .terminal-frame {
   border-color: #38bdf8;
 }
 

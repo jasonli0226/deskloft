@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useState, type ReactNode } from "react";
+import type { TerminalViewProps } from "./TerminalView";
 
 const loadView = () =>
   lazy(() => import("./TerminalView").then((module) => ({ default: module.TerminalView })));
@@ -32,7 +33,7 @@ class LoadBoundary extends Component<BoundaryProps, { hasFailed: boolean }> {
 }
 
 /** Loads xterm.js only when a terminal is shown. */
-export function TerminalLoader({ terminalId }: { terminalId: string }) {
+export function TerminalLoader(props: TerminalViewProps) {
   const [attempt, setAttempt] = useState(0);
   const retry = () => {
     LoadedView = loadView();
@@ -41,7 +42,7 @@ export function TerminalLoader({ terminalId }: { terminalId: string }) {
   return (
     <LoadBoundary key={attempt} onRetry={retry}>
       <Suspense fallback={<div className="control-note">Loading the terminal…</div>}>
-        <LoadedView key={terminalId} terminalId={terminalId} />
+        <LoadedView key={props.terminalId} {...props} />
       </Suspense>
     </LoadBoundary>
   );

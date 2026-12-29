@@ -288,6 +288,8 @@ fn attaches_to_the_exact_session() {
         "-f",
         "/dev/null",
         "-u",
+        "-T",
+        "RGB",
         "attach-session",
         "-t",
     ];

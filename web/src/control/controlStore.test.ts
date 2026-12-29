@@ -99,3 +99,14 @@ test("an empty token is no token", async () => {
   void state().submitToken(" new-token\n");
   assert.equal(calls[1].token, "new-token");
 });
+
+test("asks again for an attach command that is not known yet", async () => {
+  const failed = state().findAttachCommand("t1");
+  calls[0].answer(502);
+  assert.equal(await failed, null);
+  const found = state().findAttachCommand("t1");
+  calls[1].answer(200, READY);
+  assert.equal(await found, "tmux attach");
+  assert.equal(await state().findAttachCommand("t1"), "tmux attach");
+  assert.equal(calls.length, 2);
+});

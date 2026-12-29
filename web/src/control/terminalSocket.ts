@@ -136,6 +136,7 @@ export function openTerminal(viewer: TerminalViewer, env: Environment): Terminal
 
   const connect = () => {
     isIdle = false;
+    viewer.onPhase("connecting");
     const current = env.createSocket();
     if (!current) return void recover(NEVER_OPENED, false);
     let wasOpen = false;
@@ -162,7 +163,6 @@ export function openTerminal(viewer: TerminalViewer, env: Environment): Terminal
     };
   };
 
-  viewer.onPhase("connecting");
   connect();
 
   return {
@@ -172,7 +172,6 @@ export function openTerminal(viewer: TerminalViewer, env: Environment): Terminal
     retry: () => {
       if (!isIdle || isClosed) return;
       clearTimeout(retryTimer);
-      viewer.onPhase("connecting");
       connect();
     },
     close: () => {
