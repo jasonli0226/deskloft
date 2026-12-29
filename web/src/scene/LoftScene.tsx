@@ -207,6 +207,7 @@ export function LoftScene({
               session={desk.session}
               deskPosition={desk.position}
               loungeSpot={loungeSpot}
+              seatIndex={spotIndex}
               onSelect={() => onSelectSession(desk.session.sessionId)}
             />
             {desk.withoutPod.length > 0 && (

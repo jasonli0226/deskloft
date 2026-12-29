@@ -1,12 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { useLabStore } from "../store";
 import {
   AGENT_ACCENT,
   STATE_COLOR,
   type AgentSession,
 } from "../types";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
+import {
+  computeIdlePose,
+  hashSessionSeed,
+  idleBadgeText,
+  idleCycleDurationMs,
+  resolveIdleActivity,
+} from "./idleActivity";
+import {
+  CoffeeMugProp,
+  HandheldPhone,
+  HeadphonesProp,
+  MusicNotesParticles,
+  SleepingSnoreBubble,
+  SleepingZzzParticles,
+} from "./IdleProps";
 import type { LoungeSpot } from "./loungeSpots";
 import { StatusBadge3D } from "./StatusBadge3D";
 
@@ -14,6 +30,7 @@ interface AgentAvatarProps {
   session: AgentSession;
   deskPosition: [number, number, number];
   loungeSpot: LoungeSpot;
+  seatIndex?: number;
   scale?: number;
   onSelect: () => void;
 }
@@ -22,6 +39,7 @@ interface ChibiArmProps {
   side: "left" | "right";
   color: string;
   armRef: React.RefObject<THREE.Group | null>;
+  children?: React.ReactNode;
 }
 
 const STATE_BADGE: Record<AgentSession["state"], string> = {
@@ -36,7 +54,7 @@ const STATE_BADGE: Record<AgentSession["state"], string> = {
   error: "! ERROR",
 };
 
-function ChibiArm({ side, color, armRef }: ChibiArmProps) {
+function ChibiArm({ side, color, armRef, children }: ChibiArmProps) {
   const sign = side === "left" ? -1 : 1;
 
   return (
@@ -101,6 +119,7 @@ function ChibiArm({ side, color, armRef }: ChibiArmProps) {
           />
         </mesh>
       </group>
+      {children}
     </group>
   );
 }
@@ -109,6 +128,7 @@ export function AgentAvatar({
   session,
   deskPosition,
   loungeSpot,
+  seatIndex = 0,
   scale = 1,
   onSelect,
 }: AgentAvatarProps) {
@@ -117,14 +137,45 @@ export function AgentAvatar({
   const headRef = useRef<THREE.Group>(null);
   const leftArmRef = useRef<THREE.Group>(null);
   const rightArmRef = useRef<THREE.Group>(null);
+  const snoreBubbleRef = useRef<THREE.Group>(null);
+  const phoneRef = useRef<THREE.Group>(null);
   const initializedRef = useRef(false);
+  const wasWalkingRef = useRef(false);
+  const wasYawningRef = useRef(false);
+  const wasIdleRef = useRef(session.state === "idle");
+
   const [blinking, setBlinking] = useState(false);
+  const [walking, setWalking] = useState(false);
+  const [yawning, setYawning] = useState(false);
+  const [idleCycle, setIdleCycle] = useState(0);
+
+  const idleOverride = useLabStore(
+    (s) => s.idleOverrides[session.sessionId] ?? null
+  );
+  const seedOffset = useMemo(
+    () => (hashSessionSeed(session.sessionId) % 1000) * 0.013,
+    [session.sessionId]
+  );
+
+  const idleActivity = resolveIdleActivity({
+    sessionId: session.sessionId,
+    seated: loungeSpot.seated,
+    cycleIndex: idleCycle,
+    seatIndex,
+    override: idleOverride,
+  });
+  const showIdleProps = session.state === "idle" && !walking;
 
   const color = AGENT_ACCENT[session.agentKind];
   const stateColor = STATE_COLOR[session.state];
   const isUrgent =
     session.state === "waiting_approval" || session.state === "error";
-  const expr = stateToExpression(session.state, blinking);
+  const expr = stateToExpression(
+    session.state,
+    blinking,
+    showIdleProps ? idleActivity : undefined,
+    showIdleProps && idleActivity === "stretch" && yawning
+  );
   const faceTexture = getFaceTexture(expr);
 
   useEffect(() => {
@@ -134,6 +185,36 @@ export function AgentAvatar({
     }, 3400 + Math.random() * 1800);
     return () => window.clearInterval(id);
   }, []);
+
+  // Automatically rotate idle activities while lounging unless user pinned one
+  useEffect(() => {
+    const isIdle = session.state === "idle";
+    if (!isIdle) {
+      if (wasIdleRef.current) {
+        wasIdleRef.current = false;
+        setIdleCycle((c) => c + 1);
+      }
+      if (wasYawningRef.current) {
+        wasYawningRef.current = false;
+        setYawning(false);
+      }
+      return;
+    }
+    wasIdleRef.current = true;
+    if (idleOverride) return;
+    const dwellMs = idleCycleDurationMs(session.sessionId);
+    const id = window.setInterval(() => {
+      setIdleCycle((c) => c + 1);
+    }, dwellMs);
+    return () => window.clearInterval(id);
+  }, [session.state, session.sessionId, idleOverride]);
+
+  useEffect(() => {
+    if (idleActivity !== "stretch" && wasYawningRef.current) {
+      wasYawningRef.current = false;
+      setYawning(false);
+    }
+  }, [idleActivity]);
 
   useFrame(({ clock }, delta) => {
     const t = clock.getElapsedTime();
@@ -163,6 +244,10 @@ export function AgentAvatar({
     const dz = targetZ - moverRef.current.position.z;
     const dist = Math.hypot(dx, dz);
     const isWalking = dist > 0.08;
+    if (isWalking !== wasWalkingRef.current) {
+      wasWalkingRef.current = isWalking;
+      setWalking(isWalking);
+    }
 
     const step = Math.min(1, delta * 3.2);
     moverRef.current.position.x = THREE.MathUtils.lerp(
@@ -260,12 +345,41 @@ export function AgentAvatar({
         break;
       }
       case "idle": {
-        headRef.current.rotation.z = Math.sin(t * 1.1) * 0.08;
-        headRef.current.rotation.y = Math.sin(t * 0.8) * 0.16;
-        leftArmRef.current.rotation.x = -0.45;
-        leftArmRef.current.rotation.z = -0.26;
-        rightArmRef.current.rotation.x = -0.45;
-        rightArmRef.current.rotation.z = 0.26;
+        const pose = computeIdlePose(idleActivity, t, seedOffset);
+        bodyRef.current.scale.set(
+          scale * (1 - pose.breathe * 0.5),
+          scale * (1 + pose.breathe),
+          scale * (1 - pose.breathe * 0.5)
+        );
+        bodyRef.current.position.y = pose.bodyY;
+        headRef.current.rotation.set(
+          pose.headRot[0],
+          pose.headRot[1],
+          pose.headRot[2]
+        );
+        leftArmRef.current.rotation.set(
+          pose.leftArmRot[0],
+          pose.leftArmRot[1],
+          pose.leftArmRot[2]
+        );
+        rightArmRef.current.rotation.set(
+          pose.rightArmRot[0],
+          pose.rightArmRot[1],
+          pose.rightArmRot[2]
+        );
+
+        if (snoreBubbleRef.current) {
+          const s = pose.snoreBubbleScale;
+          snoreBubbleRef.current.scale.set(s, s, s);
+        }
+        if (phoneRef.current) {
+          phoneRef.current.position.y = 0.72 + Math.sin(t * 1.8 + seedOffset) * 0.012;
+          phoneRef.current.rotation.x = -0.78 - pose.phoneTap * 0.05;
+        }
+        if (pose.isYawning !== wasYawningRef.current) {
+          wasYawningRef.current = pose.isYawning;
+          setYawning(pose.isYawning);
+        }
         break;
       }
       default:
@@ -342,11 +456,26 @@ export function AgentAvatar({
               depthWrite={false}
             />
           </mesh>
+
+          {showIdleProps && idleActivity === "sleeping" && (
+            <SleepingSnoreBubble bubbleRef={snoreBubbleRef} />
+          )}
+          {showIdleProps && idleActivity === "music" && (
+            <HeadphonesProp accentColor={color} />
+          )}
         </group>
+
+        {showIdleProps && idleActivity === "phone" && (
+          <HandheldPhone phoneRef={phoneRef} />
+        )}
 
         {/* Expressive Vinyl Arms & Sculpted Mitten Hands */}
         <ChibiArm side="left" color={color} armRef={leftArmRef} />
-        <ChibiArm side="right" color={color} armRef={rightArmRef} />
+        <ChibiArm side="right" color={color} armRef={rightArmRef}>
+          {showIdleProps && idleActivity === "coffee" && (
+            <CoffeeMugProp seedOffset={seedOffset} />
+          )}
+        </ChibiArm>
 
         {/* Stubby Cute Legs */}
         <mesh position={[-0.1, 0.42, 0.14]} rotation={[1.25, 0, 0.12]} castShadow>
@@ -359,9 +488,24 @@ export function AgentAvatar({
         </mesh>
       </group>
 
+      {showIdleProps && idleActivity === "sleeping" && (
+        <SleepingZzzParticles scale={scale} seedOffset={seedOffset} />
+      )}
+      {showIdleProps && idleActivity === "music" && (
+        <MusicNotesParticles
+          scale={scale}
+          seedOffset={seedOffset}
+          accentColor={color}
+        />
+      )}
+
       {/* Overhead 3D Billboard Status Pill travels with the buddy! */}
       <StatusBadge3D
-        label={`${session.parentSessionId ? "↳ " : ""}${session.displayName} · ${STATE_BADGE[session.state]}`}
+        label={`${session.parentSessionId ? "↳ " : ""}${session.displayName} · ${
+          session.state === "idle" && showIdleProps
+            ? idleBadgeText(idleActivity, Boolean(session.parentSessionId))
+            : STATE_BADGE[session.state]
+        }`}
         subtitle={subtitle}
         accentColor={color}
         stateColor={stateColor}

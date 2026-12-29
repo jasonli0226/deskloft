@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth";
 import { reconnectDelayMs } from "./reconnect";
+import type { IdleActivity } from "./scene/idleActivity";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
 import type { AgentSession, ServerMessage } from "./types";
 
@@ -50,6 +51,7 @@ interface LabStoreState {
   timeMode: TimeOfDayMode;
   showOffline: boolean;
   hudVisible: boolean;
+  idleOverrides: Record<string, IdleActivity>;
   selectSession: (sessionId: string | null) => void;
   applyMessage: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;
@@ -58,6 +60,7 @@ interface LabStoreState {
   setTimeMode: (mode: TimeOfDayMode) => void;
   toggleShowOffline: () => void;
   toggleHud: () => void;
+  setIdleOverride: (sessionId: string, activity: IdleActivity | null) => void;
 }
 
 export const useLabStore = create<LabStoreState>((set) => ({
@@ -69,6 +72,7 @@ export const useLabStore = create<LabStoreState>((set) => ({
   timeMode: loadInitialTimeMode(),
   showOffline: loadBool(SHOW_OFFLINE_KEY, false),
   hudVisible: true,
+  idleOverrides: {},
 
   selectSession: (sessionId) => set({ selectedSessionId: sessionId }),
   setConnected: (connected) => set({ connected }),
@@ -88,6 +92,16 @@ export const useLabStore = create<LabStoreState>((set) => ({
       return { showOffline: next };
     }),
   toggleHud: () => set((s) => ({ hudVisible: !s.hudVisible })),
+  setIdleOverride: (sessionId, activity) =>
+    set((s) => {
+      const next = { ...s.idleOverrides };
+      if (activity === null) {
+        delete next[sessionId];
+      } else {
+        next[sessionId] = activity;
+      }
+      return { idleOverrides: next };
+    }),
 
   applyMessage: (msg) =>
     set((state) => {
@@ -96,7 +110,15 @@ export const useLabStore = create<LabStoreState>((set) => ({
         for (const session of msg.sessions) {
           next[session.sessionId] = session;
         }
-        return { sessions: next, demoMode: msg.demo_mode };
+        const nextOverrides: Record<string, IdleActivity> = {};
+        for (const [id, act] of Object.entries(state.idleOverrides)) {
+          if (id in next) nextOverrides[id] = act;
+        }
+        return {
+          sessions: next,
+          demoMode: msg.demo_mode,
+          idleOverrides: nextOverrides,
+        };
       }
 
       if (msg.kind === "session_upsert") {
@@ -110,8 +132,11 @@ export const useLabStore = create<LabStoreState>((set) => ({
 
       const remaining = { ...state.sessions };
       delete remaining[msg.session_id];
+      const nextOverrides = { ...state.idleOverrides };
+      delete nextOverrides[msg.session_id];
       return {
         sessions: remaining,
+        idleOverrides: nextOverrides,
         selectedSessionId:
           state.selectedSessionId === msg.session_id
             ? null
