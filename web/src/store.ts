@@ -3,17 +3,37 @@ import type { TimeOfDayMode } from "./scene/lightingTheme";
 import type { AgentSession, ServerMessage } from "./types";
 
 const TIME_MODE_KEY = "deskloft.timeMode";
+const SHOW_OFFLINE_KEY = "deskloft.showOffline";
 
-function loadInitialTimeMode(): TimeOfDayMode {
+function readStorage(key: string): string | null {
   try {
-    const saved = window.localStorage.getItem(TIME_MODE_KEY);
-    if (saved === "auto" || saved === "day" || saved === "evening") {
-      return saved;
-    }
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
   } catch {
     // Ignore storage access restrictions
   }
+}
+
+function loadInitialTimeMode(): TimeOfDayMode {
+  const saved = readStorage(TIME_MODE_KEY);
+  if (saved === "auto" || saved === "day" || saved === "evening") {
+    return saved;
+  }
   return "auto";
+}
+
+function loadBool(key: string, fallback: boolean): boolean {
+  const saved = readStorage(key);
+  if (saved === "true") return true;
+  if (saved === "false") return false;
+  return fallback;
 }
 
 interface LabStoreState {
@@ -22,10 +42,14 @@ interface LabStoreState {
   connected: boolean;
   demoMode: boolean;
   timeMode: TimeOfDayMode;
+  showOffline: boolean;
+  hudVisible: boolean;
   selectSession: (sessionId: string | null) => void;
   applyMessage: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;
   setTimeMode: (mode: TimeOfDayMode) => void;
+  toggleShowOffline: () => void;
+  toggleHud: () => void;
 }
 
 export const useLabStore = create<LabStoreState>((set) => ({
@@ -34,17 +58,22 @@ export const useLabStore = create<LabStoreState>((set) => ({
   connected: false,
   demoMode: false,
   timeMode: loadInitialTimeMode(),
+  showOffline: loadBool(SHOW_OFFLINE_KEY, true),
+  hudVisible: true,
 
   selectSession: (sessionId) => set({ selectedSessionId: sessionId }),
   setConnected: (connected) => set({ connected }),
   setTimeMode: (timeMode) => {
-    try {
-      window.localStorage.setItem(TIME_MODE_KEY, timeMode);
-    } catch {
-      // Ignore storage access restrictions
-    }
+    writeStorage(TIME_MODE_KEY, timeMode);
     set({ timeMode });
   },
+  toggleShowOffline: () =>
+    set((s) => {
+      const next = !s.showOffline;
+      writeStorage(SHOW_OFFLINE_KEY, String(next));
+      return { showOffline: next };
+    }),
+  toggleHud: () => set((s) => ({ hudVisible: !s.hudVisible })),
 
   applyMessage: (msg) =>
     set((state) => {
