@@ -1,15 +1,17 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use tower_http::cors::{Any, CorsLayer};
+use tokio::sync::broadcast::{self, error::RecvError};
 use tower_http::services::ServeDir;
 
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
+use crate::origin::guard_origin;
 use crate::state::LabStore;
 
 #[derive(Clone)]
@@ -31,6 +33,7 @@ struct WsQuery {
 }
 
 pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
+    let token_required = state.auth_token.is_some();
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/state", get(state_handler))
@@ -44,12 +47,7 @@ pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
         api
     };
 
-    router.layer(
-        CorsLayer::new()
-            .allow_origin(Any)
-            .allow_methods(Any)
-            .allow_headers(Any),
-    )
+    router.layer(middleware::from_fn_with_state(token_required, guard_origin))
 }
 
 fn is_authorized(expected: Option<&str>, headers: &HeaderMap, query_token: Option<&str>) -> bool {
@@ -119,22 +117,44 @@ async fn ws_handler(
     Ok(ws.on_upgrade(move |socket| handle_socket(socket, state.store)))
 }
 
+async fn snapshot_message(store: &LabStore) -> ServerMessage {
+    ServerMessage::Snapshot {
+        sessions: store.snapshot().await,
+        demo_mode: store.demo_mode(),
+    }
+}
+
+/// Returns the next message to forward to a client, or `None` once the store is gone.
+/// A client that fell behind is resubscribed and resynced with a full snapshot.
+async fn next_message(
+    rx: &mut broadcast::Receiver<ServerMessage>,
+    store: &LabStore,
+) -> Option<ServerMessage> {
+    match rx.recv().await {
+        Ok(msg) => Some(msg),
+        Err(RecvError::Lagged(skipped)) => {
+            tracing::warn!(skipped, "WebSocket client lagged; resyncing");
+            *rx = store.subscribe();
+            Some(snapshot_message(store).await)
+        }
+        Err(RecvError::Closed) => None,
+    }
+}
+
 async fn handle_socket(socket: WebSocket, store: LabStore) {
     let (mut sender, mut receiver) = socket.split();
 
-    let snapshot = ServerMessage::Snapshot {
-        sessions: store.snapshot().await,
-        demo_mode: store.demo_mode(),
-    };
+    // Subscribe before the snapshot so no update falls between the two.
+    let mut rx = store.subscribe();
+    let snapshot = snapshot_message(&store).await;
     if let Ok(payload) = serde_json::to_string(&snapshot) {
         if sender.send(Message::Text(payload.into())).await.is_err() {
             return;
         }
     }
 
-    let mut rx = store.subscribe();
     let send_task = tokio::spawn(async move {
-        while let Ok(msg) = rx.recv().await {
+        while let Some(msg) = next_message(&mut rx, &store).await {
             if let Ok(payload) = serde_json::to_string(&msg) {
                 if sender.send(Message::Text(payload.into())).await.is_err() {
                     break;
@@ -194,5 +214,93 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(authorized.status(), StatusCode::OK);
+    }
+
+    async fn status_for(token: Option<&str>, uri: &str, headers: &[(&str, &str)]) -> StatusCode {
+        let app = build_router(
+            AppState {
+                store: LabStore::new(false),
+                auth_token: token.map(str::to_string),
+            },
+            None,
+        );
+        let mut request = Request::builder().uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        app.oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn rejects_cross_origin_requests() {
+        for origin in ["https://evil.example", "http://localhost:9999", "null"] {
+            for uri in ["/api/v1/state", "/ws"] {
+                let headers = [("host", "127.0.0.1:4317"), ("origin", origin)];
+                let status = status_for(None, uri, &headers).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{origin} {uri}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_non_loopback_host_without_token() {
+        for host in ["evil.example:4317", "127.0.0.1.evil.example", "localhost.evil.example"] {
+            let status = status_for(None, "/api/v1/state", &[("host", host)]).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{host}");
+        }
+    }
+
+    #[tokio::test]
+    async fn allows_loopback_hosts_and_same_origin() {
+        for host in ["127.0.0.1:4317", "localhost:5173", "[::1]:4317", "localhost"] {
+            let origin = format!("http://{host}");
+            let headers = [("host", host), ("origin", origin.as_str())];
+            let status = status_for(None, "/api/v1/state", &headers).await;
+            assert_eq!(status, StatusCode::OK, "{host}");
+        }
+    }
+
+    #[tokio::test]
+    async fn allows_lan_host_with_token() {
+        let headers = [
+            ("host", "192.168.1.10:4317"),
+            ("origin", "http://192.168.1.10:4317"),
+            ("authorization", "Bearer secret-token"),
+        ];
+        let status = status_for(Some("secret-token"), "/api/v1/state", &headers).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn lagged_client_is_resynced_with_snapshot() {
+        const MORE_THAN_CHANNEL_CAPACITY: usize = 300;
+        let store = LabStore::new(false);
+        let mut rx = store.subscribe();
+        for i in 0..MORE_THAN_CHANNEL_CAPACITY {
+            let event = serde_json::from_value(serde_json::json!({
+                "eventId": format!("e{i}"),
+                "sessionId": "s1",
+                "hostId": "h1",
+                "agentKind": "claude-code",
+                "timestamp": "2026-01-01T00:00:00Z",
+                "type": "tool_start",
+            }))
+            .unwrap();
+            store.ingest(event).await;
+        }
+
+        let Some(ServerMessage::Snapshot { sessions, .. }) = next_message(&mut rx, &store).await
+        else {
+            panic!("expected a snapshot after lagging");
+        };
+        assert_eq!(
+            sessions[0].metrics.tool_calls,
+            MORE_THAN_CHANNEL_CAPACITY as u64
+        );
+        // Stale buffered upserts must not roll the client back after the snapshot.
+        assert!(rx.is_empty());
     }
 }

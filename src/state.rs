@@ -13,6 +13,8 @@ use crate::redact::redact_event;
 const MIN_STATE_DWELL_MS: i64 = 800;
 const IDLE_AFTER_SECS: i64 = 30;
 const OFFLINE_AFTER_SECS: i64 = 600;
+/// Measured from the last event, so decayed sessions stay visible as offline for 5 minutes.
+const REMOVE_AFTER_SECS: i64 = 900;
 const MAX_RECENT_ACTIVITY: usize = 30;
 
 /// Maps raw agent tool names into canonical DeskLoft activity states.
@@ -108,11 +110,21 @@ impl LabStore {
         updated
     }
 
-    /// Transitions inactive sessions from working -> idle -> offline on a periodic tick.
+    /// Transitions inactive sessions from working -> idle -> offline -> removed on a periodic tick.
     pub async fn sweep_stale(&self, now: DateTime<Utc>) {
         let mut changed = Vec::new();
+        let mut removed = Vec::new();
         {
             let mut guard = self.sessions.write().await;
+            guard.retain(|session_id, session| {
+                let elapsed = now.signed_duration_since(session.last_event_at);
+                let expired = session.state == ActivityState::Offline
+                    && elapsed >= Duration::seconds(REMOVE_AFTER_SECS);
+                if expired {
+                    removed.push(session_id.clone());
+                }
+                !expired
+            });
             for session in guard.values_mut() {
                 let elapsed = now.signed_duration_since(session.last_event_at);
                 let next_state = match session.state {
@@ -136,6 +148,9 @@ impl LabStore {
             }
         }
 
+        for session_id in removed {
+            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+        }
         for session in changed {
             let _ = self.tx.send(ServerMessage::SessionUpsert { session });
         }
@@ -345,5 +360,25 @@ mod tests {
             .await;
         let snap = store.snapshot().await;
         assert_eq!(snap[0].state, ActivityState::Offline);
+    }
+
+    #[tokio::test]
+    async fn stale_sweep_removes_long_offline_sessions() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        store
+            .ingest(sample_event("s1", EventKind::SessionEnd, None, t0))
+            .await;
+        let mut rx = store.subscribe();
+
+        store.sweep_stale(t0 + Duration::seconds(899)).await;
+        assert_eq!(store.snapshot().await.len(), 1);
+
+        store.sweep_stale(t0 + Duration::seconds(900)).await;
+        assert!(store.snapshot().await.is_empty());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ServerMessage::SessionRemoved { session_id }) if session_id == "s1"
+        ));
     }
 }

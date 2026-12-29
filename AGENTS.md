@@ -9,6 +9,7 @@
 - `src/main.rs` — CLI (`clap`) for `hub` and `node` modes.
 - `src/model.rs` — Canonical `AgentKind`, `ControlMode`, `ActivityState`, `AgentSession`, `AgentEvent`, and WebSocket frame types.
 - `src/redact.rs` — Secret and path redaction pipeline applied before state ingestion.
+- `src/origin.rs` — Host/Origin guard applied to every HTTP and WebSocket request.
 - `src/state.rs` — State store, tool-to-activity classification, debounce/TTL rules, and broadcast channel.
 - `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).
 - `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`) and `/ws` broadcaster with localhost/token/Origin checks.

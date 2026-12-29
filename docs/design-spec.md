@@ -81,7 +81,7 @@ All adapters emit normalized events into one canonical schema so the 3D client r
 - `error` — Tool failure, crash, or unhandled error
 
 ### Debouncing & Decay
-To prevent visual flickering when tools fire rapidly, the reducer applies a minimum dwell window (`800ms`, bypassed immediately for `waiting_approval` and `error`) plus TTL decay timers (`30s` active → `idle`, `10m` idle → `offline`).
+To prevent visual flickering when tools fire rapidly, the reducer applies a minimum dwell window (`800ms`, bypassed immediately for `waiting_approval` and `error`) plus TTL decay timers (`30s` active → `idle`, `10m` idle → `offline`). Offline sessions are removed `15m` after their last event.
 
 ---
 
@@ -100,6 +100,7 @@ To prevent visual flickering when tools fire rapidly, the reducer applies a mini
 ## 5. Security, Privacy & Performance
 
 - **Safe-by-default networking:** `deskloft hub` binds strictly to `127.0.0.1:4317` by default. Multi-PC LAN access requires explicit `--lan` and a required bearer token (`--token` / `DESKLOFT_TOKEN`).
+- **Browser origin guard:** Requests whose `Origin` does not match `Host` are rejected. Without a token, `Host` must be loopback, which blocks DNS rebinding.
 - **Strict Redaction Pipeline:** Runs inside each Node before events leave the host. Strips home directories, API keys, bearer tokens, private key headers, and `.env` assignments. Never emits raw file contents or full prompt bodies by default.
 - **Resource Budgets:** Rust daemon `< 1%` CPU and `< 15 MB` RSS; 3D client targets 60 FPS active and pauses when hidden.
 

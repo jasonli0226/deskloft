@@ -14,8 +14,12 @@ fn secret_patterns() -> &'static [Regex] {
             r"\bsk-[a-zA-Z0-9_\-]{12,}\b",
             r"\bgh[pousr]_[a-zA-Z0-9]{20,}\b",
             r"\bAKIA[0-9A-Z]{16}\b",
-            r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\s*=\s*[^\s'\x22]+",
-            r"-----BEGIN [A-Z ]+ PRIVATE KEY-----",
+            // Assignments: NAME=value, NAME="value", NAME='value' (closing quote optional).
+            r#"(?i)\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*\s*=\s*(?:"(?:\\.|[^"\\])*"?|'[^']*'?|[^\s'"]+)"#,
+            // JSON string fields: "name": "value".
+            r#"(?i)"[A-Z0-9_\-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_\-]*"\s*:\s*"(?:\\.|[^"\\])*"?"#,
+            // Private keys, including the body; a missing END marker redacts to the end.
+            r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|$)",
         ]
         .into_iter()
         .map(|p| Regex::new(p).expect("valid static secret regex"))
@@ -51,6 +55,8 @@ pub fn redact_text(input: &str) -> String {
 /// Returns a new event with all user-facing string fields redacted.
 pub fn redact_event(event: &AgentEvent) -> AgentEvent {
     let mut next = event.clone();
+    next.payload.display_name = next.payload.display_name.as_deref().map(redact_text);
+    next.payload.git_branch = next.payload.git_branch.as_deref().map(redact_text);
     next.payload.target = next.payload.target.as_deref().map(redact_text);
     next.payload.workspace_path = next.payload.workspace_path.as_deref().map(redact_text);
     next.payload.tool_name = next.payload.tool_name.as_deref().map(redact_text);
@@ -76,5 +82,47 @@ mod tests {
         let cleaned = redact_text(&raw);
         assert_eq!(cleaned.chars().count(), MAX_TARGET_LEN);
         assert!(cleaned.ends_with('…'));
+    }
+
+    #[test]
+    fn scrubs_quoted_and_json_secrets() {
+        for raw in [
+            r#"export TOKEN="hunter2 with spaces" && run"#,
+            "DB_PASSWORD='hunter2' run",
+            r#"curl -d '{"password": "hunter2"}' run"#,
+            r#"SECRET="hunter2"#,
+        ] {
+            let cleaned = redact_text(raw);
+            assert!(!cleaned.contains("hunter2"), "{cleaned}");
+            assert!(!cleaned.contains("with spaces"), "{cleaned}");
+        }
+    }
+
+    #[test]
+    fn scrubs_private_key_header_and_body() {
+        for label in ["", "RSA ", "OPENSSH "] {
+            let raw = format!(
+                "a -----BEGIN {label}PRIVATE KEY-----\nMIIabc\n-----END {label}PRIVATE KEY----- b"
+            );
+            assert_eq!(redact_text(&raw), "a [REDACTED] b");
+        }
+        assert_eq!(redact_text("-----BEGIN PRIVATE KEY-----\nMIIabc"), "[REDACTED]");
+    }
+
+    #[test]
+    fn redacts_display_name_and_branch() {
+        let event: AgentEvent = serde_json::from_value(serde_json::json!({
+            "eventId": "e1",
+            "sessionId": "s1",
+            "hostId": "h1",
+            "agentKind": "custom",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "type": "session_start",
+            "payload": { "displayName": "TOKEN=hunter2", "gitBranch": "TOKEN=hunter2" },
+        }))
+        .unwrap();
+        let payload = redact_event(&event).payload;
+        assert_eq!(payload.display_name.as_deref(), Some("[REDACTED]"));
+        assert_eq!(payload.git_branch.as_deref(), Some("[REDACTED]"));
     }
 }
