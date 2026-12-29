@@ -162,13 +162,17 @@ Do not put the token in the address. Links with `?token=` still work: the page t
 
 ```mermaid
 flowchart LR
-    subgraph Local["Default Mode (Loopback Only)"]
+    subgraph Local["Default Mode (Loopback Watch-Only)"]
         LB["Local Browser"] -- "http://127.0.0.1:4517\n(No token needed)" --> LH["deskloft hub\n127.0.0.1:4517"]
     end
 
-    subgraph Remote["LAN / Tailscale Mode (--lan --token)"]
+    subgraph Control["Local Control Mode (--control, Loopback Only)"]
+        CB["Local Browser\n(http://127.0.0.1:4517)"] <-->|"Control token + /ws/terminals/{id}\n(No --lan, rejects forwarding headers)"| CH["deskloft hub --control\n127.0.0.1:4517 + private tmux"]
+    end
+
+    subgraph Remote["LAN / Tailscale Mode (--lan --token, Watch-Only)"]
         RB["Remote Browser"] -- "HTTPS (Tailscale Serve / TLS Proxy)\nToken via sessionStorage + WS subprotocol" --> PX["Reverse Proxy\nPreserves Host +\nX-Forwarded-Proto: https"]
-        PX --> RH["deskloft hub --lan\n0.0.0.0:4517\nValidates Origin + Bearer"]
+        PX --> RH["deskloft hub --lan\n0.0.0.0:4517\nValidates Origin + Bearer\n(Strips detail & errorMessage)"]
     end
 ```
 
@@ -201,6 +205,7 @@ flowchart LR
     PI["Pi Agent\n~/.pi/agent/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
     CU["Custom / Scripts"] -- "POST /api/v1/events\n(JSON webhook)" --> HUB
     HUB -- "WebSocket /ws\n(deskloft.v1)" --> UI["3D Loft Web UI\n& Agent Inspector"]
+    UI <== "Opt-in --control (loopback)\n/api/v1/terminals + /ws/terminals/{id}" ==> TMUX["Private tmux Server\nLaunches claude/codex/agy/pi/jas"]
 ```
 
 ### Agent Support Overview
@@ -324,6 +329,8 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 ---
 
 ## 5. Launching & Controlling Agents
+
+![Launching and Controlling an Agent in DeskLoft](assets/deskloft-control.gif)
 
 `deskloft hub --control` can start agents, show their terminals and stop them. The agents run in tmux, so they keep running when the hub stops.
 
