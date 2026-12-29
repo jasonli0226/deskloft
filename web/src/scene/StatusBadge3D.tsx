@@ -91,7 +91,7 @@ export function StatusBadge3D({
   }, [texture]);
 
   return (
-    <sprite position={position} scale={[1.56, 0.29, 1]} renderOrder={10}>
+    <sprite position={position} scale={[1.38, 0.26, 1]} renderOrder={10}>
       <spriteMaterial map={texture} transparent depthTest={false} />
     </sprite>
   );

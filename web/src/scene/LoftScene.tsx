@@ -1,4 +1,5 @@
 import { ContactShadows, Grid, OrbitControls, RoundedBox } from "@react-three/drei";
+import { AgentAvatar, type LoungeSpot } from "./AgentAvatar";
 import { DeskStation } from "./DeskStation";
 import { LoftArchitecture, LoungeArea } from "./OfficeProps";
 import type { AgentSession } from "../types";
@@ -13,27 +14,35 @@ function deskPositionForIndex(index: number): [number, number, number] {
   const cols = 2;
   const col = index % cols;
   const row = Math.floor(index / cols);
-  const x = (col - 0.5) * 3.5 - 1.3;
-  const z = (row - 0.5) * 3.2 - 0.1;
+  // Subtle horizontal stagger prevents front pills from overlapping back desks
+  const staggerX = row % 2 === 1 ? 0.35 : 0;
+  const x = (col - 0.5) * 3.55 - 1.65 + staggerX;
+  const z = (row - 0.5) * 3.45 - 0.1;
   return [x, 0, z];
 }
+
+// Lounge coordinates anchored to LoungeArea at [3.85, 0, -0.1]
+const LOUNGE_SPOTS: LoungeSpot[] = [
+  // Left sofa cushion (facing desks & camera at -1.02 rad)
+  { position: [4.26, 0.06, 1.38], rotationY: -1.02, seated: true },
+  // Right sofa cushion
+  { position: [4.62, 0.06, 0.78], rotationY: -1.02, seated: true },
+  // Standing by espresso machine on the coffee bar
+  { position: [3.62, 0, -0.98], rotationY: -0.35, seated: false },
+  // Chilling beside the round coffee table
+  { position: [3.15, 0, 0.35], rotationY: 0.75, seated: false },
+];
 
 export function LoftScene({
   sessions,
   selectedSessionId,
   onSelectSession,
 }: LoftSceneProps) {
-  const activeCount = sessions.filter(
-    (s) => s.state !== "offline" && s.state !== "idle"
-  ).length;
-
   return (
     <>
-      {/* Daylight Architectural Backdrop */}
       <color attach="background" args={["#d8e6f3"]} />
       <fog attach="fog" args={["#d8e6f3", 24, 48]} />
 
-      {/* Warm Daylight + Window Key Lighting */}
       <ambientLight intensity={0.82} />
       <hemisphereLight args={["#ffffff", "#d6c5b3", 0.88]} />
       <directionalLight
@@ -77,10 +86,10 @@ export function LoftScene({
 
       {/* Soft Area Rug under the Workstation Pod */}
       <RoundedBox
-        args={[7.4, 0.016, 6.8]}
+        args={[7.5, 0.016, 7.0]}
         radius={0.02}
         smoothness={2}
-        position={[-1.3, 0.008, 0.1]}
+        position={[-1.5, 0.008, 0.1]}
         receiveShadow
       >
         <meshStandardMaterial color="#e2e8f0" roughness={0.95} />
@@ -94,22 +103,33 @@ export function LoftScene({
         far={4.5}
       />
 
-      {/* L-Shaped Office Architecture, Windows, Telemetry Wall, Whiteboard, Server Rack, Bookshelf */}
-      <LoftArchitecture activeCount={activeCount} totalCount={sessions.length} />
+      {/* L-Shaped Office Architecture, Sky Windows, Live Telemetry Wall, Whiteboard, Server Rack, Bookshelf */}
+      <LoftArchitecture sessions={sessions} />
 
-      {/* Right-Side Pantry & Cozy Lounge Zone */}
-      <LoungeArea position={[4.5, 0, -0.1]} />
+      {/* Right-Side Pantry & Cozy Lounge Zone (framed inside default view) */}
+      <LoungeArea position={[3.85, 0, -0.1]} />
 
-      {/* Agent Workstations */}
-      {sessions.map((session, idx) => (
-        <DeskStation
-          key={session.sessionId}
-          session={session}
-          position={deskPositionForIndex(idx)}
-          selected={session.sessionId === selectedSessionId}
-          onSelect={() => onSelectSession(session.sessionId)}
-        />
-      ))}
+      {/* Agent Desks + Independent Walking Chibi Buddies */}
+      {sessions.map((session, idx) => {
+        const deskPos = deskPositionForIndex(idx);
+        const loungeSpot = LOUNGE_SPOTS[idx % LOUNGE_SPOTS.length];
+        return (
+          <group key={session.sessionId}>
+            <DeskStation
+              session={session}
+              position={deskPos}
+              selected={session.sessionId === selectedSessionId}
+              onSelect={() => onSelectSession(session.sessionId)}
+            />
+            <AgentAvatar
+              session={session}
+              deskPosition={deskPos}
+              loungeSpot={loungeSpot}
+              onSelect={() => onSelectSession(session.sessionId)}
+            />
+          </group>
+        );
+      })}
 
       <OrbitControls
         makeDefault
@@ -118,7 +138,7 @@ export function LoftScene({
         minDistance={5}
         maxDistance={24}
         maxPolarAngle={Math.PI / 2.15}
-        target={[0.2, 0.8, -0.3]}
+        target={[0.25, 0.8, -0.25]}
       />
     </>
   );
