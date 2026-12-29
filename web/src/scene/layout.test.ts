@@ -48,6 +48,19 @@ test("filters offline sessions when showOffline is false", () => {
   assert.equal(shown.hiddenOfflineCount, 0);
 });
 
+test("reverts to standby desks when all sessions are offline and hidden", () => {
+  const sessions = [
+    makeSession({ sessionId: "dead-1", state: "offline" }),
+    makeSession({ sessionId: "dead-2", state: "offline" }),
+    makeSession({ sessionId: "dead-3", state: "offline" }),
+  ];
+
+  const layout = computeLoftLayout(sessions, false);
+  assert.equal(layout.primaryDesks.length, 0);
+  assert.equal(layout.hiddenOfflineCount, 3);
+  assert.equal(layout.emptyDeskPositions.length, 2);
+});
+
 test("attaches sub-agents as hot-desk pods linked to their parent desk", () => {
   const sessions = [
     makeSession({ sessionId: "parent-1", displayName: "Claude Code" }),

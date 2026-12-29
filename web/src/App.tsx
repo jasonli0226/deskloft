@@ -86,10 +86,12 @@ export function App() {
     [sessions]
   );
 
-  const offlineCount = useMemo(
-    () => sessions.filter((s) => s.state === "offline").length,
+  const liveCount = useMemo(
+    () => sessions.filter((s) => s.state !== "offline").length,
     [sessions]
   );
+
+  const visibleCount = showOffline ? sessions.length : liveCount;
 
   const resetCamera = useCallback(() => {
     selectSession(null);
@@ -178,7 +180,8 @@ export function App() {
           <span>{connected ? "Connected" : "Reconnecting…"}</span>
           <span style={{ color: "#94a3b8" }}>|</span>
           <span>
-            {workingCount} working · {sessions.length} desks
+            {workingCount} working · {visibleCount}{" "}
+            {visibleCount === 1 ? "agent" : "agents"}
           </span>
           {demoMode && <span className="demo-tag">DEMO</span>}
 
@@ -197,15 +200,15 @@ export function App() {
 
           <AlertToggle />
 
-          {offlineCount > 0 && (
+          {sessions.length - liveCount > 0 && (
             <button
               type="button"
               className="icon-pill-btn"
               onClick={toggleShowOffline}
-              title="Toggle offline desks"
+              title="Toggle recently exited offline desks"
             >
               {showOffline
-                ? `Hide offline (${offlineCount})`
+                ? `Hide offline (${sessions.length - liveCount})`
                 : `Show offline (${layout.hiddenOfflineCount})`}
             </button>
           )}
@@ -258,8 +261,8 @@ export function App() {
         />
       </Canvas>
 
-      {/* Onboarding Empty State (Real Hub Mode with 0 connected agents) */}
-      {hudVisible && connected && sessions.length === 0 && (
+      {/* Onboarding Empty State (Real Hub Mode with 0 visible agents) */}
+      {hudVisible && connected && visibleCount === 0 && (
         <div className="empty-card">
           <div className="empty-title">Loft is ready — waiting for agents</div>
           <div className="empty-desc">

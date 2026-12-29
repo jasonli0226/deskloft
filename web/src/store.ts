@@ -58,7 +58,7 @@ export const useLabStore = create<LabStoreState>((set) => ({
   connected: false,
   demoMode: false,
   timeMode: loadInitialTimeMode(),
-  showOffline: loadBool(SHOW_OFFLINE_KEY, true),
+  showOffline: loadBool(SHOW_OFFLINE_KEY, false),
   hudVisible: true,
 
   selectSession: (sessionId) => set({ selectedSessionId: sessionId }),

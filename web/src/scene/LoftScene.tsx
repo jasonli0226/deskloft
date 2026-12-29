@@ -72,6 +72,11 @@ export function LoftScene({
     return pod ? pod.podPosition : null;
   }, [selectedSessionId, layout, idleOrder]);
 
+  const visibleSessions = useMemo(
+    () => (showOffline ? sessions : sessions.filter((s) => s.state !== "offline")),
+    [sessions, showOffline]
+  );
+
   return (
     <>
       <color attach="background" args={[palette.bgColor]} />
@@ -154,7 +159,7 @@ export function LoftScene({
       />
 
       {/* L-Shaped Office Architecture */}
-      <LoftArchitecture sessions={sessions} theme={theme} />
+      <LoftArchitecture sessions={visibleSessions} theme={theme} />
 
       {/* Right-Side Pantry & Lounge Zone */}
       <LoungeArea position={LOUNGE_ORIGIN} theme={theme} />
