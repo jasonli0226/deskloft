@@ -1,9 +1,9 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
@@ -42,6 +42,7 @@ pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/state", get(state_handler))
+        .route("/api/v1/sessions/{id}", delete(delete_session_handler))
         .route("/api/v1/events", post(ingest_handler).layer(DefaultBodyLimit::max(MAX_EVENT_BYTES)))
         .route("/ws", get(ws_handler))
         .with_state(state);
@@ -110,6 +111,21 @@ async fn state_handler(
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(Json(state.store.snapshot().await))
+}
+
+async fn delete_session_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<String>,
+) -> StatusCode {
+    if !is_authorized(state.auth_token.as_deref(), &headers) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    if state.store.remove_session(&session_id).await {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
 }
 
 async fn ingest_handler(
@@ -474,5 +490,89 @@ mod tests {
         assert!(response.starts_with("http/1.1 101"), "{response}");
         let response = handshake(None, "/ws", &[]).await;
         assert!(response.starts_with("http/1.1 101"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn delete_session_removes_broadcasts_and_enforces_guards() {
+        let store = LabStore::new(false);
+        let event: AgentEvent = serde_json::from_value(serde_json::json!({
+            "eventId": "e-del",
+            "sessionId": "s1:sub1",
+            "hostId": "h1",
+            "agentKind": "claude-code",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "type": "session_start",
+        }))
+        .unwrap();
+        store.ingest(event).await;
+        let mut rx = store.subscribe();
+
+        let app = build_router(
+            AppState {
+                store: store.clone(),
+                auth_token: Some("secret-token".into()),
+            },
+            None,
+        );
+
+        // Cross-origin rejected before auth.
+        let cross_origin = app
+            .clone()
+            .oneshot(
+                Request::delete("/api/v1/sessions/s1%3Asub1")
+                    .header("host", "127.0.0.1:4517")
+                    .header("origin", "https://evil.example")
+                    .header(header::AUTHORIZATION, "Bearer secret-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
+
+        // Missing token rejected.
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::delete("/api/v1/sessions/s1%3Asub1")
+                    .header("host", "127.0.0.1:4517")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // Authorized delete returns 204 and broadcasts session_removed.
+        let ok = app
+            .clone()
+            .oneshot(
+                Request::delete("/api/v1/sessions/s1%3Asub1")
+                    .header("host", "127.0.0.1:4517")
+                    .header(header::AUTHORIZATION, "Bearer secret-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::NO_CONTENT);
+        assert!(store.snapshot().await.is_empty());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ServerMessage::SessionRemoved { session_id }) if session_id == "s1:sub1"
+        ));
+
+        // Second delete returns 404.
+        let missing = app
+            .oneshot(
+                Request::delete("/api/v1/sessions/s1%3Asub1")
+                    .header("host", "127.0.0.1:4517")
+                    .header(header::AUTHORIZATION, "Bearer secret-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }

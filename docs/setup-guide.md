@@ -203,7 +203,7 @@ No setup is required. `deskloft hub` automatically watches `~/.codex/sessions` (
 - Sessions active within the last **10 minutes** appear when `deskloft hub` starts. Sub-agents appear at side pods linked to their parent desk and leave when their task ends.
 - Codex does not log when it exits, so its desk goes offline 10 minutes after the last activity.
 - **Approvals are inferred:** Codex does not log permission prompts. A command that requests extra sandbox permissions and has no result after 3 seconds appears as `waiting_approval`. After you approve it, it keeps that state until it finishes. Prompts for other reasons, such as the `untrusted` approval policy or MCP tools, appear as a running tool. Questions (`request_user_input`) appear as `waiting_approval` at once.
-- **Privacy:** Only tool names, file paths, and summarized command names (e.g. `cargo test`) are read into events. Prompts, answers, reasoning, patches, command arguments, and output are never copied.
+- **Privacy:** Tool names, file paths, summarized commands (e.g. `cargo test`), optional redacted human descriptions, and exit codes are emitted. Redacted command previews (`detail`) are loopback-only and stripped automatically whenever `--lan` is enabled. Prompts, answers, reasoning, patches, and command output are never copied.
 
 ### `jas` (`jas-agent`)
 
@@ -256,7 +256,7 @@ Use a new `eventId` for every event: the hub ignores an ID it has already seen f
 - `type`: `session_start`, `state_change`, `tool_start`, `tool_end`, `subagent_spawn`, `subagent_end`, `approval_requested`, `error`, `session_end`
 - `payload.state` (optional): `offline`, `idle`, `thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`
 
-All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`) pass through the hub's redaction pipeline before entering state.
+All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`, `description`, `detail`) pass through the hub's redaction pipeline before entering state; `detail` is stripped automatically whenever `--lan` is enabled. To dismiss a desk manually, call `DELETE /api/v1/sessions/<sessionId>` (same origin/token rules; returns `204` or `404`).
 
 ---
 
