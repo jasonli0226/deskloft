@@ -16,6 +16,7 @@ use futures_util::future::join_all;
 use uuid::Uuid;
 
 pub(crate) use self::matching::Launch;
+pub(crate) use self::pending::PendingLaunches;
 pub(crate) use self::stopped::StoppedSessions;
 use self::matching::{happened_at, holder, mark_ambiguous, matching_terminal, replaced_in};
 use crate::model::{
@@ -27,6 +28,7 @@ use crate::terminal::{run_blocking, Terminal, TerminalStatus, Terminals};
 use crate::{git, hook};
 
 mod matching;
+mod pending;
 mod stopped;
 
 const SESSION_PREFIX: &str = "launch:";
@@ -144,12 +146,15 @@ impl LabStore {
         applied: &[(&AgentEvent, bool)],
     ) {
         let mut launches = self.launches();
+        // Read while `sessions` is locked: what is no longer pending is in `launches` by now.
+        let pending = self.pending.list();
         mark_ambiguous(sessions, &mut launches);
         let mut changed: Vec<String> = Vec::new();
         let mut removed = Vec::new();
         for (event, is_new) in applied {
             changed.push(event.session_id.clone());
-            if let Some(id) = matching_terminal(event, *is_new, sessions, &launches) {
+            let matching = matching_terminal(event, *is_new, sessions, &launches, &pending);
+            if let Some(id) = matching {
                 let launch = launches.iter_mut().find(|launch| launch.id() == id);
                 match launch.and_then(|launch| link(sessions, event, launch)) {
                     Some(Previous::LaunchDesk(session_id)) => removed.push(session_id),

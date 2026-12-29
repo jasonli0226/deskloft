@@ -22,6 +22,21 @@ async fn types_and_reads() {
     hub.finish().await;
 }
 
+/// Without help, tmux rounds to the 256 colors that `TERM` promises.
+#[tokio::test]
+async fn shows_exact_colors() {
+    let Some(hub) = Hub::start(Limits::default()).await else {
+        return;
+    };
+    let script = r"printf '\033[38;2;1;22;203mtext \033[48;2;4;55;106mback'; exec cat";
+    let id = hub.launch_script(script).await;
+    let mut client = hub.view(id).await;
+
+    client.read_until("38;2;1;22;203").await;
+    client.read_until("48;2;4;55;106").await;
+    hub.finish().await;
+}
+
 /// The agent writes down the raw bytes it gets. They are sent at once, before tmux is ready.
 #[tokio::test]
 async fn input_arrives_unchanged_and_in_order() {

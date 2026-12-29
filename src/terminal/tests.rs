@@ -72,8 +72,13 @@ impl Terminals {
         kind: AgentKind,
         folder: &str,
     ) -> Result<Terminal, LaunchError> {
-        self.launch_as(Uuid::new_v4(), kind, folder).await
+        self.start(self.prepare_launch(Uuid::new_v4(), kind, folder).await?).await
     }
+}
+
+/// Makes launches, removals and refreshes wait until the result is dropped.
+pub(crate) async fn hold_operations(terminals: &Terminals) -> impl Drop + '_ {
+    terminals.inner.operation.lock().await
 }
 
 async fn wait_for_status(terminals: &Terminals, id: Uuid, status: TerminalStatus) -> Terminal {

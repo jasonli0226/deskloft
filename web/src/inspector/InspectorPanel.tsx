@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toggleSessionMuted, useSessionMuted } from "../alerts/mutedSessions";
+import { ControlTab } from "../control/ControlTab";
+import { useInspectorTabs } from "../control/useInspectorTabs";
 import { dismissSession } from "../sessionsApi";
 import { useLabStore } from "../store";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
@@ -19,8 +21,6 @@ import {
   formatRelativeTime,
 } from "./inspectorData";
 import { useCopyFeedback } from "./useCopyFeedback";
-
-type InspectorTab = "overview" | "timeline" | "subagents";
 
 const WIDTH_STORAGE_KEY = "deskloft.inspectorWidth";
 
@@ -73,7 +73,6 @@ export function InspectorPanel({
 }: InspectorPanelProps) {
   const [width, setWidth] = useState<number>(loadInitialWidth);
   const [dragging, setDragging] = useState(false);
-  const [tab, setTab] = useState<InspectorTab>("overview");
   /** Session whose Errors count was clicked, so its timeline opens with that filter. */
   const [errorsOpenedFor, setErrorsOpenedFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -89,8 +88,8 @@ export function InspectorPanel({
 
   const hasSubagentTab =
     childrenSessions.length > 0 || parent !== null || siblings.length > 0;
-  const activeTab: InspectorTab =
-    tab === "subagents" && !hasSubagentTab ? "overview" : tab;
+  const { activeTab, setTab, isExpanded, panelWidth, toggleExpand } =
+    useInspectorTabs(session, hasSubagentTab, width);
 
   // Tick every second while open so uptime and last-active stay live.
   useEffect(() => {
@@ -179,19 +178,21 @@ export function InspectorPanel({
   return (
     <aside
       className={`drawer${dragging ? " drawer-resizing" : ""}`}
-      style={{ width }}
+      style={{ width: panelWidth }}
       aria-label="Agent Inspector"
     >
-      <div
-        className="drawer-resize-handle"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize inspector panel"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-      />
+      {!isExpanded && (
+        <div
+          className="drawer-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize inspector panel"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+        />
+      )}
 
       {/* Header */}
       <header className="inspector-header">
@@ -267,23 +268,28 @@ export function InspectorPanel({
             >
               {isMuted ? "Muted" : "Mute"}
             </button>
-            <button
-              type="button"
-              className="toolbar-btn toolbar-btn-danger"
-              disabled={dismissing}
-              onClick={() => void handleDismiss()}
-              title="Remove this desk from the loft immediately (DELETE /api/v1/sessions/:id)"
-            >
-              {dismissing ? "Dismissing…" : "Dismiss"}
-            </button>
-            <button
-              type="button"
-              className="toolbar-btn"
-              onClick={toggleWidthMode}
-              title={isWide ? "Switch to compact width" : "Expand to wide view"}
-            >
-              {isWide ? "Compact" : "Wide"}
-            </button>
+            {/* The hub refuses to dismiss the desk of a launched terminal. */}
+            {!session.terminalId && (
+              <button
+                type="button"
+                className="toolbar-btn toolbar-btn-danger"
+                disabled={dismissing}
+                onClick={() => void handleDismiss()}
+                title="Remove this desk from the loft immediately (DELETE /api/v1/sessions/:id)"
+              >
+                {dismissing ? "Dismissing…" : "Dismiss"}
+              </button>
+            )}
+            {!isExpanded && (
+              <button
+                type="button"
+                className="toolbar-btn"
+                onClick={toggleWidthMode}
+                title={isWide ? "Switch to compact width" : "Expand to wide view"}
+              >
+                {isWide ? "Compact" : "Wide"}
+              </button>
+            )}
             <button
               type="button"
               className="close-btn"
@@ -392,6 +398,17 @@ export function InspectorPanel({
             <span className="tab-count">{subagentTabCount}</span>
           </button>
         )}
+        {session.terminalId && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "control"}
+            className={`inspector-tab${activeTab === "control" ? " active" : ""}`}
+            onClick={() => setTab("control")}
+          >
+            Control
+          </button>
+        )}
       </nav>
 
       {/* Tab Body */}
@@ -431,15 +448,12 @@ export function InspectorPanel({
             onSelectSession={onSelectSession}
           />
         )}
-      </div>
 
-      {/* Control Footer — omitted on read-only sessions */}
-      {session.controlMode !== "readonly" && (
-        <div className="control-footer">
-          <span className="control-mode-tag">{session.controlMode}</span>
-          <span>Interactive control plane lands in Phase 3 (#9).</span>
-        </div>
-      )}
+        {/* No session key: the terminal stays when its session changes. */}
+        {activeTab === "control" && (
+          <ControlTab session={session} isExpanded={isExpanded} onToggleExpand={toggleExpand} />
+        )}
+      </div>
     </aside>
   );
 }

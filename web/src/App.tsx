@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { AlertToggle } from "./alerts/AlertToggle";
+import { KeyHoldNotice } from "./control/KeyHoldNotice";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
 import { OverflowMenu } from "./OverflowMenu";
 import { TokenPrompt } from "./TokenPrompt";
 import { LoftScene } from "./scene/LoftScene";
-import { computeLoftLayout, type DeskSlots } from "./scene/layout.ts";
+import { computeLoftLayout, visibleSessions, type DeskSlots } from "./scene/layout.ts";
 import { CAMERA_FOV, OVERVIEW_CAMERA_POS } from "./scene/room.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
 
@@ -97,12 +98,13 @@ export function App() {
     [sessions]
   );
 
-  const liveCount = useMemo(
-    () => sessions.filter((s) => s.state !== "offline").length,
+  // Offline desks that the toggle can hide; those of launched terminals always stay.
+  const hideableCount = useMemo(
+    () => sessions.length - visibleSessions(sessions, false).length,
     [sessions]
   );
 
-  const visibleCount = showOffline ? sessions.length : liveCount;
+  const visibleCount = sessions.length - layout.hiddenOfflineCount;
 
   const resetCamera = useCallback(() => {
     selectSession(null);
@@ -261,7 +263,7 @@ export function App() {
 
           <AlertToggle />
 
-          {sessions.length - liveCount > 0 && (
+          {hideableCount > 0 && (
             <button
               type="button"
               className="icon-pill-btn"
@@ -269,7 +271,7 @@ export function App() {
               title="Toggle recently exited offline desks"
             >
               {showOffline
-                ? `Hide offline (${sessions.length - liveCount})`
+                ? `Hide offline (${hideableCount})`
                 : `Show offline (${layout.hiddenOfflineCount})`}
             </button>
           )}
@@ -374,6 +376,8 @@ export function App() {
           </span>
         </div>
       )}
+
+      <KeyHoldNotice />
 
       {/* Right-Side Resizable Agent Inspector Panel */}
       {hudVisible && selected && (

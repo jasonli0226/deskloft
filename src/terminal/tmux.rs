@@ -39,6 +39,9 @@ const OPTIONS: [(&str, &str); 10] = [
     // each new session. The index leaves tmux's defaults, such as SSH_AUTH_SOCK, in place.
     ("update-environment[100]", "DESKLOFT_TOKEN"),
 ];
+/// Tells the viewers when tmux ignores what they type. Set for each viewer, because the server
+/// may have been started by an older hub. The web client compares it; see `terminalInput.ts`.
+const TITLE: &str = "#{?pane_in_mode,DeskLoft: scrolled back,DeskLoft}";
 /// How often, and how long apart, to retry when the server exits during a command.
 const EXIT_RETRIES: u32 = 10;
 const EXIT_RETRY_DELAY: Duration = Duration::from_millis(20);
@@ -178,12 +181,18 @@ impl Tmux {
     /// The command that shows the terminal, to be run in a PTY without `removed_variables`.
     pub fn attach_argv(&self, terminal_id: Uuid) -> Vec<OsString> {
         let target = session_target(terminal_id);
-        // `-u` because the browser terminal always understands UTF-8.
-        let command = ["-u", "attach-session", "-t", &target];
+        // The browser terminal always understands UTF-8 (`-u`) and 24-bit colors, which its
+        // `TERM` does not promise.
+        let options = ["-u", "-T", "RGB"];
+        let titles = ["set-option", "-g", "set-titles", "on", ";"];
+        let title = ["set-option", "-g", "set-titles-string", TITLE, ";"];
         [PROGRAM]
             .into_iter()
             .chain(self.server_args())
-            .chain(command)
+            .chain(options)
+            .chain(titles)
+            .chain(title)
+            .chain(["attach-session", "-t", &target])
             .map(OsString::from)
             .collect()
     }

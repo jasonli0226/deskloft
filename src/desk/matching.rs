@@ -3,11 +3,12 @@
 //! Prefers no link to a wrong one: whoever opens a desk with a terminal types into that agent.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
+use super::pending::Pending;
 use super::{launch_desk_id, Sessions};
 use crate::model::{AgentEvent, AgentKind, AgentSession, EventKind};
 use crate::redact::exact_path_text;
@@ -26,8 +27,7 @@ pub(super) const LATE_EVENT_MARGIN: Duration = Duration::seconds(5);
 #[derive(Debug, Clone)]
 pub(crate) struct Launch {
     pub terminal: Terminal,
-    /// The launch folder and its repository root, written like the folders of sessions. Folders
-    /// that are not shown in full are left out, because others can look the same.
+    /// See `launch_folders`.
     folders: Vec<String>,
     /// When the store first saw that the agent had ended.
     ended_at: Option<DateTime<Utc>>,
@@ -45,10 +45,9 @@ pub(crate) struct Launch {
 
 impl Launch {
     pub fn new(terminal: &Terminal, repo_root: Option<PathBuf>) -> Self {
-        let folders = [Some(terminal.meta.workspace.clone()), repo_root];
         Self {
             terminal: terminal.clone(),
-            folders: folders.iter().flatten().filter_map(|path| exact_path_text(path)).collect(),
+            folders: launch_folders(&terminal.meta.workspace, repo_root.as_deref()),
             ended_at: None,
             ambiguous: false,
             linked_at: None,
@@ -104,6 +103,12 @@ impl Launch {
             && session.session_folder.as_ref().is_none_or(|folder| self.folders.contains(folder))
             && self.unlinked_host(sessions) == Some(session.host_id.as_str())
     }
+}
+
+/// The launch folder and its repository root, written like the folders of sessions. Folders that
+/// are not shown in full are left out, because others can look the same.
+pub(super) fn launch_folders(workspace: &Path, repo_root: Option<&Path>) -> Vec<String> {
+    [Some(workspace), repo_root].into_iter().flatten().filter_map(exact_path_text).collect()
 }
 
 /// Whether `event` cannot come from the agent that had the process `pane_pid` and ended at
@@ -162,6 +167,7 @@ pub(crate) fn matching_terminal(
     is_new_session: bool,
     sessions: &Sessions,
     launches: &[Launch],
+    pending: &[Pending],
 ) -> Option<Uuid> {
     let session = sessions.get(&event.session_id)?;
     // Antigravity may name the parent only after the first events.
@@ -174,7 +180,7 @@ pub(crate) fn matching_terminal(
     let id = match session.agent_kind {
         AgentKind::ClaudeCode => match_by_pid(event, is_new_session, session, sessions, launches),
         AgentKind::PiAgent => match_by_id(session, sessions, launches),
-        kind if is_matched_by_folder(kind) => match_by_folder(session, sessions, launches),
+        kind if is_matched_by_folder(kind) => match_by_folder(session, sessions, launches, pending),
         _ => None,
     }?;
     let launch = launches.iter().find(|launch| launch.id() == id)?;
@@ -234,8 +240,13 @@ fn match_by_folder(
     session: &AgentSession,
     sessions: &Sessions,
     launches: &[Launch],
+    pending: &[Pending],
 ) -> Option<Uuid> {
     session.session_folder.as_ref()?;
+    // It may belong to an agent whose terminal is not in `launches` yet. A later event decides.
+    if pending.iter().any(|launch| launch.may_be(session)) {
+        return None;
+    }
     let mut possible = launches.iter().filter(|launch| launch.may_be(session, sessions));
     let (Some(launch), None) = (possible.next(), possible.next()) else { return None };
     let is_only_session = sessions

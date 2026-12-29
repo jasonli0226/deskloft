@@ -1,0 +1,42 @@
+import { useState, useSyncExternalStore } from "react";
+import { useLabStore } from "../store";
+import type { AgentSession } from "../types";
+import {
+  chooseTab,
+  firstTabs,
+  followTabs,
+  toggleExpanded,
+  visibleTab,
+  type InspectorTab,
+} from "./inspectorTabs";
+
+/** Left and right of the expanded panel together. */
+const WINDOW_MARGIN = 32;
+
+function subscribeToResize(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
+
+/** The tab of the Inspector, and its width while the terminal is expanded. */
+export function useInspectorTabs(session: AgentSession, hasSubagents: boolean, width: number) {
+  const selectionKey = useLabStore((s) => s.selectionKey);
+  const [stored, setTabs] = useState(() => firstTabs(selectionKey, session));
+  const tabs = followTabs(stored, selectionKey, session);
+  // React repeats the render at once, so no other tab is shown in between.
+  if (tabs !== stored) setTabs(tabs);
+
+  const fullWidth = useSyncExternalStore(subscribeToResize, () => window.innerWidth) - WINDOW_MARGIN;
+  const activeTab = visibleTab(tabs, session, hasSubagents);
+  const canExpand = activeTab === "control" && fullWidth > width;
+  const isExpanded = canExpand && tabs.expanded;
+
+  return {
+    activeTab,
+    setTab: (tab: InspectorTab) => setTabs((current) => chooseTab(current, tab)),
+    isExpanded,
+    panelWidth: isExpanded ? fullWidth : width,
+    /** `null` when the panel already fills the window. */
+    toggleExpand: canExpand ? () => setTabs(toggleExpanded) : null,
+  };
+}

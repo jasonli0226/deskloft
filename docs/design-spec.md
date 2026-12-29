@@ -168,7 +168,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - **Overview:** Live focus banner, session metadata, activity breakdown, recent files/commands, and parent/child links.
   - **Timeline:** Full-width, filterable activity log with wrapped targets, step duration deltas, and relative + exact timestamps.
   - **Sub-Agents:** Shown with a live count badge whenever a session has children or siblings; displays each sub-agent's state, active tool/target, elapsed time, and one-click jump.
-  - **Control (Phase 3):** Enabled when `controlMode !== "readonly"` for a full interactive terminal: live output, prompts, approvals, and interrupts.
+  - **Control:** Only for agents launched by DeskLoft (sessions with a `terminalId`). A full interactive terminal for prompts, approvals, and interrupts, with Expand, Copy attach command, and Stop agent.
 
 ### Information Architecture
 - **Header:** Agent kind badge (`Claude Code`, `Codex CLI`, `Antigravity`, `Pi Agent`, `Custom`), display name, live status pill, session uptime (`startedAt`), live-ticking last activity (`lastEventAt`), prev/next arrows, expand, and close.

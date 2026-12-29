@@ -1,5 +1,5 @@
 import type { AgentSession } from "../types";
-import { describeAlert } from "./attention";
+import { describeAlert } from "./attention.ts";
 
 const CHIME_NOTES_HZ = [659.25, 880];
 const NOTE_SPACING_S = 0.16;

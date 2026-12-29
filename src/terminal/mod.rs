@@ -10,7 +10,7 @@ pub mod tmux;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -56,6 +56,21 @@ pub struct LaunchOptions {
     pub tmux: bool,
     pub agents: Vec<AgentKind>,
     pub folders: Vec<String>,
+}
+
+/// A launch that passed the checks and can start.
+pub struct PreparedLaunch {
+    id: Uuid,
+    kind: AgentKind,
+    workspace: PathBuf,
+    spec: LaunchSpec,
+}
+
+impl PreparedLaunch {
+    /// The real path of the folder.
+    pub fn workspace(&self) -> &Path {
+        &self.workspace
+    }
 }
 
 type Registry = BTreeMap<Uuid, Terminal>;
@@ -152,21 +167,23 @@ impl Terminals {
         terminals
     }
 
-    /// Starts an agent in `folder` as the terminal `id`, which must be new. If this times out
-    /// but the agent did start, the next refresh finds it.
-    pub async fn launch_as(
+    /// Checks whether an agent can start in `folder` as the terminal `id`, which must be new.
+    pub async fn prepare_launch(
         &self,
         id: Uuid,
         kind: AgentKind,
         folder: &str,
-    ) -> Result<Terminal, LaunchError> {
+    ) -> Result<PreparedLaunch, LaunchError> {
         let environment = self.inner.environment.clone();
         let folder = folder.to_owned();
-        let (spec, workspace) =
-            run_blocking(TIME_LIMIT, move || prepare(&environment, kind, &folder, id))
-                .await
-                .map_err(launch_failure)??;
+        run_blocking(TIME_LIMIT, move || prepare(&environment, kind, &folder, id))
+            .await
+            .map_err(launch_failure)?
+    }
 
+    /// Starts the agent. If this times out but the agent did start, the next refresh finds it.
+    pub async fn start(&self, launch: PreparedLaunch) -> Result<Terminal, LaunchError> {
+        let PreparedLaunch { id, kind, workspace, spec } = launch;
         let mut last_failure = self.inner.operation.lock().await;
         if self.inner.known.read().await.len() >= MAX_TERMINALS {
             return Err(LaunchError::TooManyTerminals);
@@ -245,13 +262,13 @@ fn prepare(
     kind: AgentKind,
     folder: &str,
     id: Uuid,
-) -> Result<(LaunchSpec, PathBuf), LaunchError> {
+) -> Result<PreparedLaunch, LaunchError> {
     if !Tmux::version_ok() {
         return Err(LaunchError::TmuxMissing);
     }
     let spec = launch_spec(kind, id, &environment.path)?;
     let workspace = resolve_folder(folder, &environment.home)?;
-    Ok((spec, workspace))
+    Ok(PreparedLaunch { id, kind, workspace, spec })
 }
 
 /// The terminals after tmux's answer. An error says nothing about them, so they stay as

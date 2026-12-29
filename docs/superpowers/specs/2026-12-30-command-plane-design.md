@@ -100,7 +100,7 @@ All routes below require the control token.
 
 | Route | Purpose |
 | :--- | :--- |
-| `GET /api/v1/control` | Available agents, recent folders, and whether tmux was found |
+| `GET /api/v1/control` | Available agents, recent folders, whether tmux was found, and `terminals`: the ID and attach command of each launched terminal |
 | `POST /api/v1/terminals` | Launch: `{ agentKind, workspacePath }` |
 | `DELETE /api/v1/terminals/:id` | End the agent if it is running, and remove its terminal and desk |
 | `/ws/terminals/:id` | Binary frames carry terminal bytes; JSON text frames carry resize |

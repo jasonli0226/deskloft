@@ -28,7 +28,7 @@ use crate::model::AgentKind;
 use crate::origin::is_loopback;
 use crate::state::LabStore;
 use crate::terminal::launch::LaunchError;
-use crate::terminal::Terminals;
+use crate::terminal::{Terminal, Terminals};
 
 const TOKEN_VARIABLE: &str = "DESKLOFT_CONTROL_TOKEN";
 /// Where control routes live, with or without a further path.
@@ -183,6 +183,8 @@ struct ControlInfo {
     tmux: bool,
     agents: Vec<AgentKind>,
     recent_folders: Vec<String>,
+    /// All of them, also those of ended agents. Oldest first.
+    terminals: Vec<TerminalAccess>,
 }
 
 async fn describe(
@@ -194,10 +196,13 @@ async fn describe(
         .launch_options(folders, MAX_RECENT_FOLDERS)
         .await
         .map_err(|error| ApiError::internal(format!("Cannot look for agents: {error}")))?;
+    let listed = control.terminals.all().await.into_iter();
+    let access = |known: Terminal| TerminalAccess::new(&control.terminals, known.meta.terminal_id);
     Ok(Json(ControlInfo {
         tmux: options.tmux,
         agents: options.agents,
         recent_folders: options.folders,
+        terminals: listed.map(access).collect(),
     }))
 }
 
@@ -223,29 +228,60 @@ struct LaunchRequest {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Launched {
+struct TerminalAccess {
     terminal_id: Uuid,
     attach_command: String,
+}
+
+impl TerminalAccess {
+    fn new(terminals: &Terminals, terminal_id: Uuid) -> Self {
+        Self { terminal_id, attach_command: terminals.tmux().attach_hint(terminal_id) }
+    }
 }
 
 async fn launch(
     State(ControlState { control, store }): State<ControlState>,
     body: Result<Json<LaunchRequest>, JsonRejection>,
-) -> Result<(StatusCode, Json<Launched>), ApiError> {
+) -> Result<(StatusCode, Json<TerminalAccess>), ApiError> {
     let Json(LaunchRequest { agent_kind, workspace_path }) = body?;
     detached(async move {
         let terminal_id = Uuid::new_v4();
         info!(action = "launch", %terminal_id, ?agent_kind, "control requested");
-        let launched = control.terminals.launch_as(terminal_id, agent_kind, &workspace_path).await;
+        let launched = start_agent(&control, &store, terminal_id, agent_kind, &workspace_path).await;
         launched.inspect_err(
             |error| warn!(action = "launch", %terminal_id, ?agent_kind, %error, "control failed"),
         )?;
         info!(action = "launch", %terminal_id, ?agent_kind, "control done");
-        store.sync_desks(&control.terminals).await;
-        let attach_command = control.terminals.tmux().attach_hint(terminal_id);
-        Ok((StatusCode::CREATED, Json(Launched { terminal_id, attach_command })))
+        Ok((StatusCode::CREATED, Json(TerminalAccess::new(&control.terminals, terminal_id))))
     })
     .await
+}
+
+/// Starts an agent and gives it a desk. Until its terminal is known, its session cannot get
+/// the terminal of an earlier launch.
+async fn start_agent(
+    control: &Control,
+    store: &LabStore,
+    id: Uuid,
+    kind: AgentKind,
+    folder: &str,
+) -> Result<(), LaunchError> {
+    let prepared = control.terminals.prepare_launch(id, kind, folder).await?;
+    let pending = store.announce_launch(kind, prepared.workspace()).await;
+    let started = control.terminals.start(prepared).await;
+    if matches!(started, Err(LaunchError::TmuxFailed(_))) {
+        // The agent may run anyway, for example after a timeout. The user need not wait for this.
+        let (terminals, store) = (control.terminals.clone(), store.clone());
+        tokio::spawn(async move {
+            terminals.refresh().await;
+            store.sync_desks(&terminals).await;
+            drop(pending);
+        });
+    } else {
+        store.sync_desks(&control.terminals).await;
+        drop(pending);
+    }
+    started.map(|_| ())
 }
 
 async fn remove(
