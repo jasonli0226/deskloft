@@ -366,7 +366,7 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
 mod env_tests;
 #[cfg(test)]
 #[path = "tmux_test_server.rs"]
-mod test_server;
+pub(super) mod test_server;
 #[cfg(test)]
 #[path = "tmux_tests.rs"]
 mod tests;
