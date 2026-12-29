@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth";
 import { reconnectDelayMs } from "./reconnect";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
 import type { AgentSession, ServerMessage } from "./types";
@@ -37,10 +38,14 @@ function loadBool(key: string, fallback: boolean): boolean {
   return fallback;
 }
 
+/** `missing` and `rejected` ask the user for a token. */
+type TokenStatus = "ok" | "missing" | "rejected";
+
 interface LabStoreState {
   sessions: Record<string, AgentSession>;
   selectedSessionId: string | null;
   connected: boolean;
+  tokenStatus: TokenStatus;
   demoMode: boolean;
   timeMode: TimeOfDayMode;
   showOffline: boolean;
@@ -48,6 +53,8 @@ interface LabStoreState {
   selectSession: (sessionId: string | null) => void;
   applyMessage: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;
+  setTokenStatus: (status: TokenStatus) => void;
+  submitToken: (token: string) => void;
   setTimeMode: (mode: TimeOfDayMode) => void;
   toggleShowOffline: () => void;
   toggleHud: () => void;
@@ -57,6 +64,7 @@ export const useLabStore = create<LabStoreState>((set) => ({
   sessions: {},
   selectedSessionId: null,
   connected: false,
+  tokenStatus: "ok",
   demoMode: false,
   timeMode: loadInitialTimeMode(),
   showOffline: loadBool(SHOW_OFFLINE_KEY, false),
@@ -64,6 +72,11 @@ export const useLabStore = create<LabStoreState>((set) => ({
 
   selectSession: (sessionId) => set({ selectedSessionId: sessionId }),
   setConnected: (connected) => set({ connected }),
+  setTokenStatus: (tokenStatus) => set({ tokenStatus }),
+  submitToken: (token) => {
+    saveToken(token);
+    set({ tokenStatus: "ok" });
+  },
   setTimeMode: (timeMode) => {
     writeStorage(TIME_MODE_KEY, timeMode);
     set({ timeMode });
@@ -107,22 +120,36 @@ export const useLabStore = create<LabStoreState>((set) => ({
     }),
 }));
 
+/** Reconnects until the hub refuses the token, which `tokenStatus` then reports. */
 export function connectLabSocket(): () => void {
   let closed = false;
   let socket: WebSocket | null = null;
   let retryTimer: number | null = null;
   let failedAttempts = 0;
 
+  const retryOrAskForToken = async (token: string | null, wasOpen: boolean) => {
+    const refused = !wasOpen && (await isTokenRefused(token));
+    if (closed) return;
+    if (refused) {
+      useLabStore.getState().setTokenStatus(token ? "rejected" : "missing");
+      return;
+    }
+    retryTimer = window.setTimeout(open, reconnectDelayMs(failedAttempts));
+    failedAttempts += 1;
+  };
+
   const open = () => {
     if (closed) return;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("token");
-    const query = token ? `?token=${encodeURIComponent(token)}` : "";
-    const url = `${protocol}//${window.location.host}/ws${query}`;
+    const token = loadToken();
+    let wasOpen = false;
 
-    socket = new WebSocket(url);
+    socket = new WebSocket(
+      `${protocol}//${window.location.host}/ws`,
+      socketProtocols(token)
+    );
     socket.onopen = () => {
+      wasOpen = true;
       failedAttempts = 0;
       useLabStore.getState().setConnected(true);
     };
@@ -136,10 +163,7 @@ export function connectLabSocket(): () => void {
     };
     socket.onclose = () => {
       useLabStore.getState().setConnected(false);
-      if (!closed) {
-        retryTimer = window.setTimeout(open, reconnectDelayMs(failedAttempts));
-        failedAttempts += 1;
-      }
+      if (!closed) void retryOrAskForToken(token, wasOpen);
     };
   };
 

@@ -4,6 +4,7 @@ import { AlertToggle } from "./alerts/AlertToggle";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
+import { TokenPrompt } from "./TokenPrompt";
 import { LoftScene } from "./scene/LoftScene";
 import {
   OVERVIEW_CAMERA_POS,
@@ -21,6 +22,7 @@ export function App() {
   const sessionsMap = useLabStore((s) => s.sessions);
   const selectedSessionId = useLabStore((s) => s.selectedSessionId);
   const connected = useLabStore((s) => s.connected);
+  const tokenStatus = useLabStore((s) => s.tokenStatus);
   const demoMode = useLabStore((s) => s.demoMode);
   const timeMode = useLabStore((s) => s.timeMode);
   const showOffline = useLabStore((s) => s.showOffline);
@@ -41,14 +43,17 @@ export function App() {
   const urgentCycleRef = useRef(0);
 
   useEffect(() => {
-    const disconnect = connectLabSocket();
+    if (tokenStatus !== "ok") return;
+    return connectLabSocket();
+  }, [tokenStatus]);
+
+  useEffect(() => {
     const onVisibility = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     const tick = window.setInterval(() => {
       setClockMinute(Math.floor(Date.now() / 60_000));
     }, 60_000);
     return () => {
-      disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(tick);
     };
@@ -306,6 +311,8 @@ export function App() {
       </Canvas>
 
       {/* Onboarding Empty State (Real Hub Mode with 0 visible agents) */}
+      <TokenPrompt />
+
       {hudVisible && connected && visibleCount === 0 && (
         <div className="empty-card">
           <div className="empty-title">Loft is ready — waiting for agents</div>

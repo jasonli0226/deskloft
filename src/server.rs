@@ -1,12 +1,12 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{DefaultBodyLimit, Query, State};
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use subtle::ConstantTimeEq;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tower_http::services::ServeDir;
@@ -17,6 +17,10 @@ use crate::state::LabStore;
 
 /// Events carry short summaries only, so real ones stay far below this.
 const MAX_EVENT_BYTES: usize = 256 * 1024;
+const SOCKET_PROTOCOL: &str = "deskloft.v1";
+/// Browsers cannot set `Authorization` on a WebSocket, so they offer the hex-encoded token as a
+/// second subprotocol. The hub never selects it, so it is not sent back.
+const TOKEN_PROTOCOL_PREFIX: &str = "deskloft.token.";
 
 #[derive(Clone)]
 pub struct AppState {
@@ -31,11 +35,6 @@ struct HealthResponse {
     /// Left out for callers without the token.
     #[serde(skip_serializing_if = "Option::is_none")]
     active_sessions: Option<usize>,
-}
-
-#[derive(Deserialize)]
-struct WsQuery {
-    token: Option<String>,
 }
 
 pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
@@ -61,16 +60,10 @@ fn token_matches(token: &str, secret: &str) -> bool {
     token.as_bytes().ct_eq(secret.as_bytes()).into()
 }
 
-fn is_authorized(expected: Option<&str>, headers: &HeaderMap, query_token: Option<&str>) -> bool {
+fn is_authorized(expected: Option<&str>, headers: &HeaderMap) -> bool {
     let Some(secret) = expected else {
         return true;
     };
-
-    if let Some(token) = query_token {
-        if token_matches(token, secret) {
-            return true;
-        }
-    }
 
     headers
         .get(header::AUTHORIZATION)
@@ -79,11 +72,25 @@ fn is_authorized(expected: Option<&str>, headers: &HeaderMap, query_token: Optio
         .is_some_and(|token| token_matches(token, secret))
 }
 
+fn is_socket_authorized(expected: Option<&str>, headers: &HeaderMap) -> bool {
+    is_authorized(expected, headers)
+        || expected.is_some_and(|secret| {
+            let secret: String = secret.bytes().map(|byte| format!("{byte:02x}")).collect();
+            headers
+                .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .flat_map(|value| value.split(','))
+                .filter_map(|protocol| protocol.trim().strip_prefix(TOKEN_PROTOCOL_PREFIX))
+                .any(|token| token_matches(token, &secret))
+        })
+}
+
 async fn health_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Json<HealthResponse> {
-    let active_sessions = if is_authorized(state.auth_token.as_deref(), &headers, None) {
+    let active_sessions = if is_authorized(state.auth_token.as_deref(), &headers) {
         Some(state.store.snapshot().await.len())
     } else {
         None
@@ -99,7 +106,7 @@ async fn state_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<AgentSession>>, StatusCode> {
-    if !is_authorized(state.auth_token.as_deref(), &headers, None) {
+    if !is_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(Json(state.store.snapshot().await))
@@ -110,7 +117,7 @@ async fn ingest_handler(
     headers: HeaderMap,
     Json(event): Json<AgentEvent>,
 ) -> Result<(StatusCode, Json<AgentSession>), StatusCode> {
-    if !is_authorized(state.auth_token.as_deref(), &headers, None) {
+    if !is_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let session = state.store.ingest(event).await;
@@ -121,17 +128,12 @@ async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<WsQuery>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    if !is_authorized(
-        state.auth_token.as_deref(),
-        &headers,
-        query.token.as_deref(),
-    ) {
+    if !is_socket_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }
 
-    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state.store)))
+    Ok(ws.protocols([SOCKET_PROTOCOL]).on_upgrade(move |socket| handle_socket(socket, state.store)))
 }
 
 async fn snapshot_message(store: &LabStore) -> ServerMessage {
@@ -408,5 +410,69 @@ mod tests {
             .unwrap();
         let status = app.oneshot(request).await.unwrap().status();
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    /// Opens a real socket, because the upgrade needs a live connection.
+    async fn handshake(token: Option<&str>, path: &str, headers: &[&str]) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let state = AppState {
+            store: LabStore::new(false),
+            auth_token: token.map(str::to_string),
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, build_router(state, None)).await.unwrap();
+        });
+        let mut request = format!(
+            "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        );
+        for header in headers {
+            request.push_str(&format!("{header}\r\n"));
+        }
+        request.push_str("\r\n");
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        server.abort();
+        String::from_utf8(head).unwrap().to_ascii_lowercase()
+    }
+
+    #[tokio::test]
+    async fn socket_takes_the_token_as_a_subprotocol() {
+        // Hex of "t0k,en é", which could not be sent as a header value as it is.
+        let offer = "Sec-WebSocket-Protocol: deskloft.v1, deskloft.token.74306b2c656e20c3a9";
+        let response = handshake(Some("t0k,en é"), "/ws", &[offer]).await;
+        assert!(response.starts_with("http/1.1 101"), "{response}");
+        assert!(response.contains("sec-websocket-protocol: deskloft.v1\r\n"), "{response}");
+        assert!(!response.contains("deskloft.token"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn socket_rejects_missing_wrong_and_url_tokens() {
+        for (path, headers) in [
+            ("/ws", vec![]),
+            ("/ws", vec!["Sec-WebSocket-Protocol: deskloft.v1"]),
+            ("/ws", vec!["Sec-WebSocket-Protocol: deskloft.v1, deskloft.token.00"]),
+            ("/ws", vec!["Sec-WebSocket-Protocol: deskloft.v1, deskloft.token."]),
+            ("/ws?token=t0k", vec![]),
+        ] {
+            let response = handshake(Some("t0k"), path, &headers).await;
+            assert!(response.starts_with("http/1.1 401"), "{path} {headers:?} {response}");
+        }
+    }
+
+    #[tokio::test]
+    async fn socket_accepts_bearer_header_and_open_hubs() {
+        let response = handshake(Some("t0k"), "/ws", &["Authorization: Bearer t0k"]).await;
+        assert!(response.starts_with("http/1.1 101"), "{response}");
+        let response = handshake(None, "/ws", &[]).await;
+        assert!(response.starts_with("http/1.1 101"), "{response}");
     }
 }

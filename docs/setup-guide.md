@@ -94,7 +94,9 @@ export DESKLOFT_TOKEN="replace-with-a-strong-random-token"
 deskloft hub --lan --static-dir /path/to/deskloft/web/dist
 ```
 
-Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the remote browser.
+Open **`http://<hub-ip-or-tailscale-host>:4517`** in the remote browser and enter the token when the page asks for it. The browser keeps it until you close the tab.
+
+Do not put the token in the address. Links with `?token=` still work: the page takes the token out of the address bar, but the browser history or a proxy log may already hold it. Plain HTTP does not encrypt the token, so prefer HTTPS, for example with Tailscale Serve.
 
 **Behind an HTTPS proxy:** The proxy must keep the original `Host` header and send `X-Forwarded-Proto: https`. Otherwise the hub answers `403` and the page stays on "Reconnecting…".
 
@@ -274,4 +276,5 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 | **Antigravity, `jas`, or Pi session does not appear** | Make sure `deskloft hub` was started *without* `--demo` and *without* `--no-watch`, and that the conversation had activity within the last 10 minutes. |
 | **`Address already in use` on port `4517`** | Another `deskloft hub` instance is already running. Stop the existing process or choose another port with `deskloft hub --port 4518` (and update Claude hooks via `deskloft install-hooks --port 4518 --write`). |
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
+| **The page keeps asking for a token** | The token does not match the one the hub was started with (`--token` or `DESKLOFT_TOKEN`). |
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |

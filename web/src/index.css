@@ -901,3 +901,38 @@ body,
   text-transform: uppercase;
   font-size: 10px;
 }
+
+.token-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(13, 17, 23, 0.72);
+  z-index: 40;
+}
+
+.token-form {
+  display: grid;
+  gap: 12px;
+  width: min(340px, 100%);
+  padding: 20px;
+  border-radius: 14px;
+  background: rgba(15, 21, 32, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 14px;
+}
+
+.token-form input {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: #0d1117;
+  color: inherit;
+  font: inherit;
+}
+
+.token-form p {
+  margin: 0;
+  color: #fca5a5;
+}
