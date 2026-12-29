@@ -50,12 +50,13 @@ fn is_trusted(headers: &HeaderMap, token_required: bool) -> bool {
     }
 }
 
-/// The scheme the browser used to reach the hub.
+/// The scheme the browser used to reach the hub. Chained proxies send a list, client side first.
 fn served_scheme(headers: &HeaderMap) -> &str {
     headers
         .get(FORWARDED_PROTO)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or(LISTENER_SCHEME)
+        .and_then(|protos| protos.split(',').next())
+        .map_or(LISTENER_SCHEME, str::trim)
 }
 
 fn is_loopback(host: &str) -> bool {

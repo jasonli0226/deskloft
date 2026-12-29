@@ -96,6 +96,8 @@ deskloft hub --lan --static-dir /path/to/deskloft/web/dist
 
 Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the remote browser.
 
+**Behind an HTTPS proxy:** The proxy must keep the original `Host` header and send `X-Forwarded-Proto: https`. Otherwise the hub answers `403` and the page stays on "Reconnecting…".
+
 ### Hub CLI Flags
 
 | Flag | Default | Purpose |
