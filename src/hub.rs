@@ -80,6 +80,10 @@ impl HubArgs {
         if !self.control {
             return Ok(None);
         }
+        // The tmux server is named after the port, so hubs on port 0 would share one.
+        if self.port == 0 {
+            return Err("--control needs a fixed port and cannot be used with --port 0".into());
+        }
         let (token, generated) = control_token(control_env)?;
         if Some(token.as_str()) == self.hub_token() {
             return Err("DESKLOFT_CONTROL_TOKEN must differ from the hub token".into());
@@ -276,6 +280,13 @@ mod tests {
     fn control_and_lan_conflict() {
         let error = check(&["--control", "--lan", "--token", "hub"], None).unwrap_err();
         assert!(error.contains("--control") && error.contains("--lan"), "{error}");
+    }
+
+    #[test]
+    fn port_0_is_only_refused_with_control() {
+        let error = check(&["--control", "--port", "0"], Some(CONTROL_TOKEN)).unwrap_err();
+        assert!(error.contains("--port 0"), "{error}");
+        assert_eq!(check(&["--port", "0"], None), Ok(None));
     }
 
     #[test]

@@ -271,15 +271,25 @@ fn bad_options_stop_the_start() {
         (vec![], Some("0123456789 abcdef")),
         (vec![], Some("0123456789abcdéf")),
     ] {
-        // Port 0 cannot collide if the hub starts by mistake.
         let mut hub = home.hub(&args, token);
-        hub.args(["--port", "0"]);
+        hub.args(["--port", &free_port().to_string()]);
         let output = run_briefly(hub);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         let printed = printed(&output);
         assert!(printed.starts_with("error: "), "{printed}");
         assert!(!printed.contains(token.unwrap()), "{printed}");
     }
+}
+
+/// Every hub on port 0 would use the tmux server `deskloft-0`.
+#[test]
+fn control_needs_a_fixed_port() {
+    let home = Home::new();
+    let output = run_briefly(home.hub(&["--port", "0"], Some(TOKEN)));
+
+    let printed = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{printed}");
+    assert!(printed.starts_with("error: ") && printed.contains("--port"), "{printed}");
 }
 
 /// Kills the program if it does not end by itself.
