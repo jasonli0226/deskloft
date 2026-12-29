@@ -1,0 +1,41 @@
+# DeskLoft
+
+Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
+
+## Architecture
+
+- **Rust Hub / Node daemon (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, redacts sensitive strings, reduces events into canonical desk states, and broadcasts deltas over WebSockets.
+- **3D Web App (`web/`)**: React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) rendering a procedural low-poly 3D office loft with zero external `.glb` dependencies.
+
+See [docs/design-spec.md](docs/design-spec.md) for the full design specification and phased roadmap.
+
+## Quickstart (Demo Mode)
+
+Run the Rust hub with the built-in multi-agent simulator (`--demo`):
+
+```bash
+cargo run -- hub --demo
+```
+
+In a second terminal, start the 3D web UI:
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+Open `http://localhost:5173` to watch simulated Claude Code, Codex, Antigravity, and Pi Agent workers animate across the 3D loft.
+
+## Running Tests
+
+```bash
+cargo test
+cd web && pnpm build
+```
+
+## Security Defaults
+
+- `deskloft hub` binds strictly to `127.0.0.1:4317` by default.
+- Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections.
+- The redactor scrubs home paths, API keys, bearer tokens, and `.env` assignments before events enter state or leave the host.

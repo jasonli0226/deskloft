@@ -1,0 +1,15 @@
+# Rust
+/target
+Cargo.lock
+
+# Web / Node
+web/node_modules
+web/dist
+web/.vite
+*.tsbuildinfo
+
+# Local secrets & runtime state
+.env
+.env.*
+*.log
+.DS_Store

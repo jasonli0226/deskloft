@@ -1,0 +1,24 @@
+# AGENTS.md — DeskLoft
+
+## Project Overview
+
+**DeskLoft** is a Rust (`tokio` + `axum`) + React Three Fiber (`web/`) application that visualizes running local and LAN AI coding agents (`claude-code`, `codex`, `antigravity`, `pi-agent`, `custom`) inside a procedural low-poly 3D office loft.
+
+## Repository Layout
+
+- `src/main.rs` — CLI (`clap`) for `hub` and `node` modes.
+- `src/model.rs` — Canonical `AgentKind`, `ControlMode`, `ActivityState`, `AgentSession`, `AgentEvent`, and WebSocket frame types.
+- `src/redact.rs` — Secret and path redaction pipeline applied before state ingestion.
+- `src/state.rs` — State store, tool-to-activity classification, debounce/TTL rules, and broadcast channel.
+- `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).
+- `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`) and `/ws` broadcaster with localhost/token/Origin checks.
+- `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
+- `docs/design-spec.md` — System design spec and roadmap.
+
+## Engineering Rules
+
+- Keep files focused (<400 lines typical) and functions small (<50 lines).
+- Prefer TDD (failing test first) for reducers, redactors, adapters, and protocol parsers.
+- Never emit raw file contents, full prompts, or unredacted secrets over HTTP/WebSockets or in logs.
+- Keep `127.0.0.1` as the default bind address; require explicit `--lan` + bearer token before accepting non-loopback traffic.
+- Verify Rust changes with `cargo test` and frontend changes with `cd web && pnpm build`.
