@@ -132,7 +132,7 @@ async fn start_control(port: u16, (token, generated): ControlToken) -> Control {
     terminals.refresh().await;
     tokio::spawn(refresh_periodically(terminals.clone()));
     if generated {
-        // Not logged, because logs are kept and shared.
+        // Not logged, because logs are kept and shared. They go to stderr.
         println!("Control token: {token}");
     }
     Control::new(terminals, token)

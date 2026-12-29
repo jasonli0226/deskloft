@@ -62,6 +62,12 @@ impl Drop for Home {
     }
 }
 
+#[derive(Debug, Default)]
+struct Printed {
+    stdout: String,
+    stderr: String,
+}
+
 /// A running hub, killed on drop.
 struct Hub {
     child: Child,
@@ -70,7 +76,7 @@ struct Hub {
 
 impl Hub {
     fn start(home: &Home, control_token: Option<&str>) -> Self {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_port();
         let child = home
             .hub(&["--port", &port.to_string()], control_token)
             .spawn()
@@ -94,8 +100,8 @@ impl Hub {
         response.split(' ').nth(1).map(str::to_string)
     }
 
-    /// Sends what Ctrl-C sends, and returns everything that the hub printed.
-    fn interrupt(mut self) -> String {
+    /// Sends what Ctrl-C sends, and returns what the hub printed.
+    fn interrupt(mut self) -> Printed {
         let pid = self.child.id().to_string();
         assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
         let start = Instant::now();
@@ -104,9 +110,10 @@ impl Hub {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(self.child.wait().unwrap().success());
-        let mut printed = String::new();
-        self.child.stdout.take().unwrap().read_to_string(&mut printed).unwrap();
-        self.child.stderr.take().unwrap().read_to_string(&mut printed).unwrap();
+        let mut printed = Printed::default();
+        let (stdout, stderr) = (self.child.stdout.take(), self.child.stderr.take());
+        stdout.unwrap().read_to_string(&mut printed.stdout).unwrap();
+        stderr.unwrap().read_to_string(&mut printed.stderr).unwrap();
         printed
     }
 }
@@ -116,6 +123,10 @@ impl Drop for Hub {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
@@ -140,19 +151,48 @@ fn a_given_token_works_and_is_never_printed() {
 
     let printed = hub.interrupt();
 
-    assert!(!printed.contains(TOKEN), "{printed}");
-    assert!(!printed.contains(TOKEN_LINE), "{printed}");
+    assert_eq!(printed.stdout, "");
+    assert!(!printed.stderr.contains(TOKEN), "{printed:?}");
 }
 
 #[test]
-fn an_empty_variable_gives_a_generated_token_that_is_printed_once() {
+fn a_generated_token_goes_to_stdout_and_logs_to_stderr() {
     let home = Home::new();
+    // An empty variable counts as unset.
     let printed = Hub::start(&home, Some("")).interrupt();
 
-    let mut lines = printed.lines().filter_map(|line| line.strip_prefix(TOKEN_LINE));
-    let token = lines.next().unwrap();
-    assert_eq!(token.len(), 64);
-    assert_eq!(printed.matches(token).count(), 1);
+    // Nothing else is on stdout, so a log file of stderr never has the token.
+    let line = printed.stdout.strip_prefix(TOKEN_LINE).unwrap();
+    let token = line.strip_suffix('\n').unwrap();
+    assert_eq!(token.len(), 64, "{printed:?}");
+    assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert!(printed.stderr.contains("DeskLoft hub listening"), "{printed:?}");
+    assert!(!printed.stderr.contains(token));
+}
+
+/// Claude Code reads the stdout of its hooks.
+#[test]
+fn the_hook_prints_nothing_to_stdout() {
+    let home = Home::new();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_deskloft"))
+        .args(["hook", "--verbose", "--port", &free_port().to_string()])
+        .env_clear()
+        .envs([("PATH", "/usr/bin:/bin"), ("RUST_LOG", "trace")])
+        .env("HOME", &home.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let payload = r#"{"hook_event_name":"SessionStart","session_id":"s1","cwd":"/"}"#;
+    child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+
+    let output = child.wait_with_output().unwrap();
+
+    assert!(output.status.success());
+    // No hub listens there. This shows that the payload was accepted and sent.
+    assert!(!output.stderr.is_empty());
+    assert_eq!(output.stdout, b"");
 }
 
 #[test]

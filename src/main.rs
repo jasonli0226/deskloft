@@ -94,6 +94,8 @@ enum Commands {
 
 fn main() {
     tracing_subscriber::fmt()
+        // stdout is for results, such as the generated control token, which no log may contain.
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "deskloft=info,tower_http=warn".into()),

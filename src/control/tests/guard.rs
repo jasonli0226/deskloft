@@ -146,3 +146,67 @@ async fn control_refuses_foreign_origins() {
     request.headers_mut().insert("origin", origin.parse().unwrap());
     assert_eq!(send(&app, request).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn control_refusals_have_a_json_body() {
+    // Without a hub token, the outer guard refuses these before the control guard sees them.
+    let app = app(idle_terminals());
+    for (method, uri, body) in routes() {
+        for (name, value) in [("origin", "https://evil.example"), ("host", "evil.example")] {
+            let mut request = authorized(method.clone(), &uri, &body);
+            request.headers_mut().insert(name, value.parse().unwrap());
+            assert_error(&send(&app, request).await, StatusCode::FORBIDDEN, "");
+        }
+    }
+}
+
+#[tokio::test]
+async fn control_wrong_methods_have_a_json_body() {
+    let app = app(idle_terminals());
+    for (uri, allowed) in [
+        ("/api/v1/control", "GET,HEAD"),
+        ("/api/v1/terminals", "POST"),
+        ("/api/v1/terminals/x", "DELETE"),
+    ] {
+        let request = authorized(Method::PUT, uri, "");
+        assert_error(&send(&app, request).await, StatusCode::METHOD_NOT_ALLOWED, "");
+        let response = app.clone().oneshot(authorized(Method::PUT, uri, "")).await.unwrap();
+        assert_eq!(response.headers()["allow"], allowed);
+
+        // The token is still checked first.
+        let request = request_without_token(Method::PUT, uri);
+        assert_error(&send(&app, request).await, StatusCode::UNAUTHORIZED, "");
+    }
+}
+
+#[tokio::test]
+async fn telemetry_refusals_stay_empty() {
+    let app = app(idle_terminals());
+    let size = async |request: Request<Body>| {
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, body.len())
+    };
+    for uri in ["/api/v1/state", "/ws", "/api/v1/controls"] {
+        let foreign = request(Method::GET, uri, &[("host", "evil.example")], "");
+        assert_eq!(size(foreign).await, (StatusCode::FORBIDDEN, 0), "{uri}");
+    }
+    let wrong_method = authorized(Method::PUT, "/api/v1/state", "");
+    assert_eq!(size(wrong_method).await, (StatusCode::METHOD_NOT_ALLOWED, 0));
+}
+
+#[tokio::test]
+async fn control_paths_look_nonexistent_by_default() {
+    let app = app_with(None, None, LabStore::new(false));
+    for uri in ["/api/v1/control", "/api/v1/terminals", "/api/v1/terminals/x", "/nonexistent"] {
+        for method in [Method::GET, Method::PUT, Method::DELETE] {
+            let response = send(&app, authorized(method, uri, "")).await;
+            assert_eq!(response, (StatusCode::NOT_FOUND, Value::Null), "{uri}");
+        }
+    }
+}
+
+fn request_without_token(method: Method, uri: &str) -> Request<Body> {
+    request(method, uri, &[("host", HOST)], "")
+}

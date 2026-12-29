@@ -27,6 +27,8 @@ use crate::terminal::launch::LaunchError;
 use crate::terminal::Terminals;
 
 const TOKEN_VARIABLE: &str = "DESKLOFT_CONTROL_TOKEN";
+/// Where control routes live, with or without a further path.
+const CONTROL_PATHS: [&str; 3] = ["/api/v1/control", "/api/v1/terminals", "/ws/terminals"];
 const MIN_TOKEN_LENGTH: usize = 16;
 /// Followed by the control token in hex; see `auth::offers_token`.
 const TOKEN_PROTOCOL_PREFIX: &str = "deskloft.control.";
@@ -97,10 +99,30 @@ pub fn control_router(control: Control, store: LabStore) -> Router {
         .route("/api/v1/control", get(describe))
         .route("/api/v1/terminals", post(launch))
         .route("/api/v1/terminals/{id}", delete(remove))
+        .method_not_allowed_fallback(refuse_method)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
-        // Covers only the routes above it, so add new ones there.
+        // Like the method fallback, covers only the routes above it. Add new ones at the top.
         .route_layer(guard)
         .with_state(ControlState { control, store })
+}
+
+/// Whether errors for this path need a JSON body. Does not depend on `--control`, so the
+/// answer does not tell whether control is on.
+pub fn is_control_path(path: &str) -> bool {
+    CONTROL_PATHS.iter().any(|route| {
+        let rest = path.strip_prefix(route);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// The answer of `guard_origin` for control paths.
+pub fn refuse_untrusted() -> Response {
+    let message = "This request came from an untrusted address or website.";
+    ApiError::new(StatusCode::FORBIDDEN, message).into_response()
+}
+
+async fn refuse_method() -> ApiError {
+    ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "This method is not supported here.")
 }
 
 /// Lets a request through if it was made directly to this machine and has the control token.

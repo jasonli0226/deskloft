@@ -4,7 +4,9 @@ use axum::extract::{Request, State};
 use axum::http::uri::Authority;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
+
+use crate::control;
 
 /// The hub itself only speaks plain HTTP.
 const LISTENER_SCHEME: &str = "http";
@@ -19,12 +21,16 @@ pub async fn guard_origin(
     State(token_required): State<bool>,
     request: Request,
     next: Next,
-) -> Result<Response, StatusCode> {
+) -> Response {
     if is_trusted(request.headers(), token_required) {
-        Ok(next.run(request).await)
+        return next.run(request).await;
+    }
+    let path = request.uri().path();
+    tracing::warn!(path, "rejected untrusted Host or Origin");
+    if control::is_control_path(path) {
+        control::refuse_untrusted()
     } else {
-        tracing::warn!(path = request.uri().path(), "rejected untrusted Host or Origin");
-        Err(StatusCode::FORBIDDEN)
+        StatusCode::FORBIDDEN.into_response()
     }
 }
 
