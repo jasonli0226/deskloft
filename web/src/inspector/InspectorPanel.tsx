@@ -97,6 +97,7 @@ export function InspectorPanel({
     setNowMs(Date.now());
     setDismissing(false);
     setDismissError(null);
+    setErrorsOpenedFor(null);
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [session.sessionId]);
