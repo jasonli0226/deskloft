@@ -9,6 +9,7 @@ This guide explains how to install and run **DeskLoft** on Ubuntu (Linux) and ma
 - **Rust** (stable toolchain with `cargo`) — <https://rustup.rs>
 - **Node.js 20+** and **pnpm** (for building or developing the 3D web frontend)
 - **Git**
+- **tmux 3.2 or newer** — optional, only for [launching agents](#5-launching--controlling-agents)
 
 Verify your tools:
 
@@ -17,6 +18,24 @@ rustc --version
 cargo --version
 node --version
 pnpm --version
+```
+
+### tmux (Optional)
+
+You only need tmux if you want DeskLoft to launch agents. Watching agents works without it.
+
+```bash
+# Ubuntu / Debian
+sudo apt install tmux
+
+# macOS
+brew install tmux
+```
+
+Check the version, which must be 3.2 or newer:
+
+```bash
+tmux -V
 ```
 
 ---
@@ -138,9 +157,12 @@ flowchart LR
 | `--port <PORT>` | `4517` | TCP port for HTTP API, WebSocket, and web UI |
 | `--lan` | `false` | Bind `0.0.0.0` instead of `127.0.0.1` (requires `--token` / `DESKLOFT_TOKEN`) |
 | `--token <SECRET>` | none | Bearer token required for `/api/v1/state`, `/api/v1/events`, and `/ws` (or set `DESKLOFT_TOKEN`) |
+| `--control` | `false` | Launch and control agents in tmux, on this machine only. Not with `--lan`. Uses its own token from `DESKLOFT_CONTROL_TOKEN`, or generates one (see [Launching & Controlling Agents](#5-launching--controlling-agents)) |
 | `--demo` | `false` | Spawn 4 simulated agents and disable local transcript watchers |
 | `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity, Codex, `jas`, and Pi) |
 | `--static-dir <DIR>` | `./web/dist` if present | Directory of built frontend files to serve |
+
+The hub writes its logs to stderr.
 
 ---
 
@@ -279,7 +301,130 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 
 ---
 
-## 5. Using the 3D Loft UI
+## 5. Launching & Controlling Agents
+
+`deskloft hub --control` can start agents, show their terminals and stop them. The agents run in tmux, so they keep running when the hub stops.
+
+**The browser UI for this is not there yet.** For now there is an HTTP API and a WebSocket. The 3D loft has no launch button and no terminal.
+
+This needs [tmux](#tmux-optional). Without `--control`, the hub only watches agents, and the addresses in this section do not exist.
+
+### Start the Hub with Control
+
+```bash
+deskloft hub --control
+```
+
+The hub prints a new **control token** at each start:
+
+```text
+Control token: 3f9c…
+```
+
+To keep the same token, set it yourself. It needs at least 16 characters, without spaces:
+
+```bash
+export DESKLOFT_CONTROL_TOKEN="$(openssl rand -hex 32)"
+deskloft hub --control
+```
+
+A token that you set is not printed.
+
+- **Keep it secret.** Whoever has the control token can run agents as you. It is not the hub token (`DESKLOFT_TOKEN`), and the two must differ. Launched agents do not get it.
+- **This machine only.** `--control` does not work together with `--lan`. The hub also refuses control requests that come through Tailscale Serve or another proxy.
+- **Logs go to stderr, the generated token goes to stdout.** `2> hub.log` stores only logs. If you capture stdout, also together with stderr (`> hub.log 2>&1`), the file contains the generated token.
+
+### Launch, List & Stop
+
+These examples need `DESKLOFT_CONTROL_TOKEN` in the shell where you run `curl`. For another port, replace `4517`.
+
+See which agents you can launch, and your recent folders:
+
+```bash
+curl -H "Authorization: Bearer $DESKLOFT_CONTROL_TOKEN" \
+  http://127.0.0.1:4517/api/v1/control
+```
+
+The hub looks for `claude`, `codex`, `agy`, `pi` and `jas` in the `PATH` it was started with.
+
+Launch an agent in a folder. Use a full path, or one that starts with `~/`:
+
+```bash
+curl -X POST http://127.0.0.1:4517/api/v1/terminals \
+  -H "Authorization: Bearer $DESKLOFT_CONTROL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"agentKind": "pi-agent", "workspacePath": "~/projects/my-repo"}'
+```
+
+`agentKind` is `claude-code`, `codex`, `antigravity`, `pi-agent` or `jas`. The answer has the `terminalId` and an `attachCommand` for your terminal.
+
+Stop the agent, or remove one that has already ended:
+
+```bash
+curl -X DELETE -H "Authorization: Bearer $DESKLOFT_CONTROL_TOKEN" \
+  http://127.0.0.1:4517/api/v1/terminals/<terminalId>
+```
+
+The hub keeps up to 32 terminals. Agents that have ended count until you remove them.
+
+**Known limit:** Stop ends the agent, by force if needed. A program that the agent started can survive if it ignores the hangup signal. Look for it with `ps` and end it yourself.
+
+### Attach from a Normal Terminal
+
+Run the `attachCommand` from the launch answer. It looks like this:
+
+```bash
+tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'
+```
+
+- **To leave, close the terminal window.** The agent keeps running.
+- **The tmux prefix key is off,** so `Ctrl+B` and all other keys reach the agent.
+- **Inside your own tmux,** the command works too, but your own prefix key still belongs to your tmux.
+
+DeskLoft uses its own tmux server, one for each hub port: `deskloft-<port>`. It is separate from your tmux sessions, and it does not read your tmux config.
+
+### When the Hub Is Gone
+
+Agents survive a hub restart. Start the hub again on the same port, and it finds them.
+
+You can also list and stop them without the hub:
+
+```bash
+# List the agents
+tmux -L deskloft-4517 -f /dev/null list-sessions
+
+# Stop one agent
+tmux -L deskloft-4517 -f /dev/null kill-session -t '=dl-<terminalId>'
+
+# Stop all agents of this hub
+tmux -L deskloft-4517 -f /dev/null kill-server
+```
+
+These commands only hang up. Unlike the hub, they do not use force on an agent that ignores that.
+
+### Terminal WebSocket
+
+`ws://127.0.0.1:4517/ws/terminals/<terminalId>` streams one terminal. Up to 8 viewers can share a terminal, and all of them can type. Closing the socket leaves the agent running.
+
+- **Subprotocols:** Offer `deskloft.terminal.v1` and `deskloft.control.<control token in hex>`. A client that can set headers may send `Authorization: Bearer` instead of the second one.
+- **First message:** Send `{"type":"resize","cols":80,"rows":24}` as text within 5 seconds. Send it again when the size changes.
+- **Terminal bytes:** Binary messages carry them in both directions. A message to the hub may have up to 64 KiB.
+
+| Close code | Meaning |
+| :--- | :--- |
+| `1000` | The viewer was detached. The agent still runs. |
+| `1001` | The hub stops. The agent still runs. |
+| `1011` | The hub could not attach. |
+| `4000` | Wrong, missing or oversized message |
+| `4004` | The terminal is unknown, removed or lost |
+| `4008` | Output or input was blocked for 10 seconds. Connect again. |
+| `4009` | The terminal already has 8 viewers |
+
+**Privacy:** Terminal bytes are not redacted and can show secrets. They travel only over this WebSocket. The hub logs when an agent is launched, attached to, detached from or stopped, but never what was typed or shown.
+
+---
+
+## 6. Using the 3D Loft UI
 
 ![DeskLoft 3D Loft UI and Agent Inspector Demo](assets/deskloft-demo.gif)
 
@@ -334,7 +479,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 
 ---
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Likely Cause & Fix |
 | :--- | :--- |
@@ -345,3 +490,11 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
 | **The page keeps asking for a token** | The token does not match the one the hub was started with (`--token` or `DESKLOFT_TOKEN`). |
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |
+| **The hub says `--control needs tmux 3.2 or newer`, or a launch answers `503`** | tmux is missing or too old. Check with `tmux -V` and [install it](#tmux-optional). |
+| **Control requests answer `401`** | The control token is missing or wrong. A generated token changes at each start. The hub token does not work here. |
+| **Control requests answer `403`** | The request came through a proxy, from another website, or with an address that is not local. Use `http://127.0.0.1:<port>` on the machine that runs the hub. |
+| **Control addresses answer `404`** | The hub runs without `--control`. |
+| **`--control` and `--lan` stop with an error** | Control is for the local machine only. Leave out one of the two. |
+| **A launch says `This agent is not installed or cannot be launched`** | The agent is not on the `PATH` of the hub. Start the hub from a shell where, for example, `which claude` finds it. |
+| **An agent ends at once** | Its last screen stays until you remove it. Read it with `tmux -L deskloft-4517 -f /dev/null capture-pane -p -S - -t '=dl-<terminalId>:'`. Keep the `:` at the end. |
+| **Agents still run after the hub stopped** | This is intended. Start the hub again on the same port, or [stop them by hand](#when-the-hub-is-gone). |

@@ -8,8 +8,14 @@
 
 - `src/main.rs` — CLI (`clap`) for `hub` and `node` modes.
 - `src/model.rs` — Canonical `AgentKind`, `ControlMode`, `ActivityState`, `AgentSession`, `AgentEvent`, and WebSocket frame types.
+- `src/hub.rs` — Hub options, startup, background tasks and shutdown.
+- `src/logging.rs` — Log setup; silences the libraries that log WebSocket content.
 - `src/redact.rs` — Secret and path redaction pipeline applied before state ingestion.
 - `src/origin.rs` — Host/Origin guard applied to every HTTP and WebSocket request.
+- `src/auth.rs` — Constant-time token checks, shared by the telemetry and control routes.
+- `src/control.rs` — Control API (`/api/v1/control`, `/api/v1/terminals`) behind `--control`: loopback only, with its own token.
+- `src/control_socket.rs` — `/ws/terminals/{id}`: connects one browser terminal to a launched agent; `viewers.rs` limits and closes the sockets.
+- `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
@@ -74,6 +80,6 @@ Multiple coding agents (Claude Code, Antigravity, Codex, `jas`, etc.) work on th
 
 - Keep files focused (<400 lines typical) and functions small (<50 lines).
 - Prefer TDD (failing test first) for reducers, redactors, adapters, and protocol parsers.
-- Never emit raw file contents, full prompts, or unredacted secrets over HTTP/WebSockets or in logs.
+- Never emit raw file contents, full prompts, or unredacted secrets over HTTP/WebSockets or in logs. The only exception: terminal bytes of launched agents are unredacted. They travel only over `/ws/terminals/{id}`, never into logs, events or `/ws`.
 - Keep `127.0.0.1` as the default bind address; require explicit `--lan` + bearer token before accepting non-loopback traffic.
 - Verify Rust changes with `cargo test` and frontend changes with `cd web && pnpm test && pnpm build`.
