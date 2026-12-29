@@ -1,5 +1,8 @@
-//! What an agent inherits. The tests change the environment, so each one runs in a child
-//! process of its own.
+//! What an agent inherits, and what happens without a working `ps`. The tests change the
+//! environment, so each one runs in a child process of its own.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use super::test_server::{read_when_written, TestServer};
 use super::*;
@@ -145,5 +148,32 @@ fn agents_keep_these_variables_without_cargo_run() {
         for name in SET_BY_CARGO.into_iter().chain(KEPT_WITH_CARGO) {
             assert_eq!(value(&env, name), Some(format!("/value-of-{name}").as_str()));
         }
+    });
+}
+
+/// Without `ps`, nobody could tell whether the agent has ended.
+#[test]
+fn a_failing_ps_keeps_the_session() {
+    in_child_process("a_failing_ps_keeps_the_session", |server| {
+        let meta = server.launch(&["/bin/cat"]);
+        let pid = server.pane(&meta).pid;
+        let path = std::env::var("PATH").unwrap();
+        let ps = server.dir.join("ps");
+        fs::write(&ps, "#!/bin/sh\necho broken >&2\nexit 1\n").unwrap();
+        fs::set_permissions(&ps, fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{path}", server.dir.display()));
+
+        // A second attempt must not succeed just because the first one ended the session.
+        for _ in 0..2 {
+            let error = server.tmux.kill(meta.terminal_id).unwrap_err();
+            assert!(error.to_string().contains(&pid.to_string()), "{error}");
+            assert_eq!(server.pane(&meta).pid, pid);
+        }
+
+        std::env::set_var("PATH", path);
+        assert_eq!(is_running(pid), Some(true));
+        server.tmux.kill(meta.terminal_id).unwrap();
+        assert_eq!(is_running(pid), Some(false));
+        assert!(server.panes().is_empty());
     });
 }

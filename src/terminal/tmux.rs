@@ -145,9 +145,14 @@ impl Tmux {
     }
 
     /// Ends the session and its agent, by force if the agent ignores the hangup. A session
-    /// that is already gone is fine. Fails if the agent still runs afterwards.
+    /// that is already gone is fine. Fails if the agent still runs afterwards, or without
+    /// ending anything if `ps` cannot tell whether it does.
     pub fn kill(&self, terminal_id: Uuid) -> io::Result<()> {
         let agent = self.running_pid(terminal_id)?;
+        if let Some(pid) = agent {
+            // Checked first, because without the session a second attempt would find nothing.
+            is_running(pid).ok_or_else(|| cannot_check(pid))?;
+        }
         let args = ["kill-session", "-t", &session_target(terminal_id)].map(OsString::from);
         match self.run(&args, None)? {
             Reply::Refused(reason) if !means_no_session(&reason) => {
@@ -257,9 +262,13 @@ fn ends_in_time(pid: u32) -> io::Result<bool> {
             Some(false) => return Ok(true),
             Some(true) if Instant::now() >= deadline => return Ok(false),
             Some(true) => thread::sleep(EXIT_POLL_INTERVAL),
-            None => return Err(io::Error::other(format!("cannot check process {pid}"))),
+            None => return Err(cannot_check(pid)),
         }
     }
+}
+
+fn cannot_check(pid: u32) -> io::Error {
+    io::Error::other(format!("cannot check process {pid}"))
 }
 
 fn session_name(terminal_id: Uuid) -> String {
