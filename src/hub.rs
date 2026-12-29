@@ -37,7 +37,7 @@ pub struct HubArgs {
     lan: bool,
 
     /// Bearer token required for API and WebSocket access (mandatory when --lan is enabled)
-    #[arg(long, env = "DESKLOFT_TOKEN")]
+    #[arg(long, env = "DESKLOFT_TOKEN", hide_env_values = true)]
     token: Option<String>,
 
     /// Let the browser on this machine launch and control agents in tmux. Uses its own token,
@@ -62,20 +62,25 @@ pub struct HubArgs {
 type ControlToken = (String, bool);
 
 impl HubArgs {
+    /// The hub token, or `None` if it is blank. A blank one would protect nothing but still
+    /// turn off the loopback check in `guard_origin`.
+    fn hub_token(&self) -> Option<&str> {
+        self.token.as_deref().filter(|token| !token.trim().is_empty())
+    }
+
     /// Checks the options before anything starts. Returns the control token if control is on.
     pub fn check(&self, control_env: Option<String>) -> Result<Option<ControlToken>, String> {
-        let hub_token = self.token.as_deref().unwrap_or_default();
         if self.control && self.lan {
             return Err("--control is for this machine only and cannot be used with --lan".into());
         }
-        if self.lan && hub_token.is_empty() {
+        if self.lan && self.hub_token().is_none() {
             return Err("--lan requires a bearer token via --token or DESKLOFT_TOKEN".into());
         }
         if !self.control {
             return Ok(None);
         }
         let (token, generated) = control_token(control_env)?;
-        if token == hub_token {
+        if Some(token.as_str()) == self.hub_token() {
             return Err("DESKLOFT_CONTROL_TOKEN must differ from the hub token".into());
         }
         Ok(Some((token, generated)))
@@ -113,7 +118,8 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
         Some(token) => Some(start_control(args.port, token).await),
         None => None,
     };
-    let state = AppState { store, auth_token: args.token, control };
+    let auth_token = args.hub_token().map(str::to_string);
+    let state = AppState { store, auth_token, control };
     let app = build_router(state, args.static_dir.or_else(default_static_dir));
 
     info!(host = %hook::host_name(), %addr, "DeskLoft hub listening");
@@ -231,18 +237,34 @@ mod tests {
 
     const CONTROL_TOKEN: &str = "control-token-0123456789";
 
-    fn check(args: &[&str], control_env: Option<&str>) -> Result<Option<ControlToken>, String> {
+    fn hub_args(args: &[&str]) -> HubArgs {
         let cli = Cli::try_parse_from(["deskloft", "hub"].iter().chain(args)).unwrap();
         let Commands::Hub(args) = cli.command else {
             panic!("expected the hub command");
         };
-        args.check(control_env.map(str::to_string))
+        args
+    }
+
+    fn check(args: &[&str], control_env: Option<&str>) -> Result<Option<ControlToken>, String> {
+        hub_args(args).check(control_env.map(str::to_string))
     }
 
     #[test]
     fn control_and_lan_conflict() {
         let error = check(&["--control", "--lan", "--token", "hub"], None).unwrap_err();
         assert!(error.contains("--control") && error.contains("--lan"), "{error}");
+    }
+
+    #[test]
+    fn a_blank_hub_token_counts_as_unset() {
+        for blank in ["", " ", "\t \n"] {
+            let args = hub_args(&["--token", blank]);
+            assert_eq!(args.hub_token(), None, "{blank:?}");
+            let error = check(&["--lan", "--token", blank], None).unwrap_err();
+            assert!(error.contains("--lan requires"), "{error}");
+        }
+        assert_eq!(hub_args(&["--token", "hub"]).hub_token(), Some("hub"));
+        assert_eq!(check(&["--lan", "--token", "hub"], None), Ok(None));
     }
 
     #[test]

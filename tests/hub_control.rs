@@ -2,7 +2,7 @@
 //! server is started.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -76,9 +76,14 @@ struct Hub {
 
 impl Hub {
     fn start(home: &Home, control_token: Option<&str>) -> Self {
+        Self::start_with(home, control_token, &[])
+    }
+
+    fn start_with(home: &Home, control_token: Option<&str>, env: &[(&str, &str)]) -> Self {
         let port = free_port();
         let child = home
             .hub(&["--port", &port.to_string()], control_token)
+            .envs(env.iter().copied())
             .spawn()
             .unwrap();
         let hub = Self { child, port };
@@ -98,6 +103,20 @@ impl Hub {
         let mut response = String::new();
         stream.read_to_string(&mut response).ok()?;
         response.split(' ').nth(1).map(str::to_string)
+    }
+
+    /// The status line of a WebSocket handshake with these headers.
+    fn handshake(&self, headers: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let request = format!(
+            "GET /ws HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             {headers}\r\n"
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        line.trim_end().to_string()
     }
 
     /// Sends what Ctrl-C sends, and returns what the hub printed.
@@ -193,6 +212,35 @@ fn the_hook_prints_nothing_to_stdout() {
     // No hub listens there. This shows that the payload was accepted and sent.
     assert!(!output.stderr.is_empty());
     assert_eq!(output.stdout, b"");
+}
+
+/// A website whose name was rebound to 127.0.0.1 must not read telemetry.
+#[test]
+fn a_blank_hub_token_does_not_open_the_hub_to_other_hosts() {
+    let home = Home::new();
+    for blank in ["", "  "] {
+        let hub = Hub::start_with(&home, Some(TOKEN), &[("DESKLOFT_TOKEN", blank)]);
+        let rebound = "Host: evil.example\r\nOrigin: http://evil.example\r\n\
+                       Sec-WebSocket-Protocol: deskloft.v1, deskloft.token.\r\n";
+        assert_eq!(hub.handshake(rebound), "HTTP/1.1 403 Forbidden", "{blank:?}");
+        // The hub is open to this machine, as without a token.
+        let local = format!("Host: 127.0.0.1:{}\r\n", hub.port);
+        assert_eq!(hub.handshake(&local), "HTTP/1.1 101 Switching Protocols");
+    }
+}
+
+#[test]
+fn help_does_not_show_the_hub_token() {
+    for command in ["hub", "hook", "install-hooks", "node"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_deskloft"))
+            .args([command, "--help"])
+            .env("DESKLOFT_TOKEN", "hub-token-value")
+            .output()
+            .unwrap();
+        let help = printed(&output);
+        assert!(help.contains("DESKLOFT_TOKEN"), "{help}");
+        assert!(!help.contains("hub-token-value"), "{help}");
+    }
 }
 
 #[test]

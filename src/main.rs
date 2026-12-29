@@ -87,7 +87,7 @@ enum Commands {
         hub: String,
 
         /// Bearer token matching the Hub's DESKLOFT_TOKEN
-        #[arg(long, env = "DESKLOFT_TOKEN")]
+        #[arg(long, env = "DESKLOFT_TOKEN", hide_env_values = true)]
         token: String,
     },
 }

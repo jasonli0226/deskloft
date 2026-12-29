@@ -4,9 +4,10 @@
 use axum::http::{header, HeaderMap};
 use subtle::ConstantTimeEq;
 
-/// Takes the same time wherever the first difference is. Only the length can leak.
+/// Takes the same time wherever the first difference is. Only the length can leak. An empty
+/// secret matches nothing.
 fn token_matches(token: &str, secret: &str) -> bool {
-    token.as_bytes().ct_eq(secret.as_bytes()).into()
+    !secret.is_empty() && token.as_bytes().ct_eq(secret.as_bytes()).into()
 }
 
 /// Whether the request has `Authorization: Bearer <secret>`.
@@ -30,4 +31,19 @@ pub fn offers_token(headers: &HeaderMap, prefix: &str, secret: &str) -> bool {
         .flat_map(|value| value.split(','))
         .filter_map(|protocol| protocol.trim().strip_prefix(prefix))
         .any(|token| token_matches(token, &secret))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_secret_never_matches() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, "Bearer ".parse().unwrap());
+        headers.insert(header::SEC_WEBSOCKET_PROTOCOL, "a, deskloft.token.".parse().unwrap());
+
+        assert!(!has_bearer(&headers, ""));
+        assert!(!offers_token(&headers, "deskloft.token.", ""));
+    }
 }
