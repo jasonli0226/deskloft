@@ -104,7 +104,7 @@ Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the rem
 | `--lan` | `false` | Bind `0.0.0.0` instead of `127.0.0.1` (requires `--token` / `DESKLOFT_TOKEN`) |
 | `--token <SECRET>` | none | Bearer token required for `/api/v1/state`, `/api/v1/events`, and `/ws` (or set `DESKLOFT_TOKEN`) |
 | `--demo` | `false` | Spawn 4 simulated agents and disable local transcript watchers |
-| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity, `jas`, and Pi) |
+| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity, Codex, `jas`, and Pi) |
 | `--static-dir <DIR>` | `./web/dist` if present | Directory of built frontend files to serve |
 
 ---
@@ -120,7 +120,7 @@ Open **`http://<hub-ip-or-tailscale-host>:4517/?token=<your-token>`** in the rem
 | **`jas` (`jas-agent`)** | Supported | Automatic (zero setup) |
 | **Custom / Any Agent (Webhook)** | Supported | `POST /api/v1/events` |
 | **Pi Agent (`pi`)** | Supported | Automatic (zero setup) |
-| **Codex CLI** | Planned ([#5](https://github.com/jasonli0226/deskloft/issues/5)) | Upcoming rollout JSONL tailer + notify hook |
+| **Codex CLI** | Supported | Automatic (zero setup) |
 
 ---
 
@@ -166,6 +166,15 @@ and reads `conversation_summaries.db` read-only to correlate parent/sub-agent co
 - **Known limitation:** Antigravity does not log command-execution permission prompts, so a command waiting for permission appears as a running terminal tool. Explicit questions asked by the agent (`ask_question`) do appear as `waiting_approval`.
 
 ---
+
+### Codex CLI
+
+No setup is required. `deskloft hub` automatically watches `~/.codex/sessions` (or `$CODEX_HOME/sessions` when set) read-only.
+
+- Sessions active within the last **10 minutes** appear when `deskloft hub` starts. Sub-agents appear at side pods linked to their parent desk and leave when their task ends.
+- Codex does not log when it exits, so its desk goes offline 10 minutes after the last activity.
+- **Approvals are inferred:** Codex does not log permission prompts. A command that requests extra sandbox permissions and has no result after 3 seconds appears as `waiting_approval`. After you approve it, it keeps that state until it finishes. Prompts for other reasons, such as the `untrusted` approval policy or MCP tools, appear as a running tool. Questions (`request_user_input`) appear as `waiting_approval` at once.
+- **Privacy:** Only tool names, file paths, and summarized command names (e.g. `cargo test`) are read into events. Prompts, answers, reasoning, patches, command arguments, and output are never copied.
 
 ### `jas` (`jas-agent`)
 

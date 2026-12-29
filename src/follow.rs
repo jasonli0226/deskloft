@@ -43,6 +43,7 @@ pub struct Identity {
     pub host_id: String,
     pub agent_kind: AgentKind,
     pub display_name: Option<String>,
+    pub parent_session_id: Option<String>,
     pub root: Option<PathBuf>,
 }
 
@@ -108,7 +109,8 @@ impl<T: Translate> Follower<T> {
     }
 
     fn finish(&self, (timestamp, kind, payload): TimedEvent) -> AgentEvent {
-        let Identity { session_id, host_id, agent_kind, display_name, root } = &self.identity;
+        let Identity { session_id, host_id, agent_kind, display_name, parent_session_id, root } =
+            &self.identity;
         let target = payload.target.map(|target| {
             let relative = root.as_ref().and_then(|root| Path::new(&target).strip_prefix(root).ok());
             relative.map(|path| path.display().to_string()).unwrap_or(target)
@@ -123,6 +125,7 @@ impl<T: Translate> Follower<T> {
             payload: EventPayload {
                 target,
                 display_name: display_name.clone(),
+                parent_session_id: parent_session_id.clone(),
                 workspace_path: root.as_ref().map(|root| root.display().to_string()),
                 git_branch: root.as_deref().and_then(git::branch),
                 ..payload
