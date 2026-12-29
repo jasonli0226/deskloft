@@ -392,6 +392,31 @@ body,
   color: #fef3c7;
 }
 
+.toolbar-btn-danger {
+  border-color: rgba(239, 68, 68, 0.42);
+  color: #fca5a5;
+}
+
+.toolbar-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #fee2e2;
+}
+
+.toolbar-btn-danger:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.dismiss-error {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-size: 11px;
+}
+
 .inspector-title-row {
   display: flex;
   align-items: baseline;
