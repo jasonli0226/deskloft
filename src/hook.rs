@@ -20,6 +20,8 @@ use crate::redact::redact_event;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
+/// Tool results can embed base64 images, so leave room for those.
+const MAX_PAYLOAD_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Reads one hook payload from stdin and forwards it. Errors are reported only if `verbose`.
 pub fn run(port: u16, token: Option<&str>, verbose: bool) {
@@ -31,10 +33,7 @@ pub fn run(port: u16, token: Option<&str>, verbose: bool) {
 }
 
 fn forward_stdin(port: u16, token: Option<&str>) -> Result<(), String> {
-    let mut raw = String::new();
-    io::stdin()
-        .read_to_string(&mut raw)
-        .map_err(|e| format!("cannot read stdin: {e}"))?;
+    let raw = read_payload(io::stdin().lock())?;
     let mut events = build_events(&raw);
 
     // Process lookup spawns `ps`, so do it once per session or prompt, not per tool call.
@@ -45,6 +44,22 @@ fn forward_stdin(port: u16, token: Option<&str>) -> Result<(), String> {
         }
     }
     events.iter().try_for_each(|event| post_event(port, token, event))
+}
+
+fn read_payload(mut input: impl Read) -> Result<String, String> {
+    let describe = |e: io::Error| format!("cannot read stdin: {e}");
+    let mut raw = Vec::new();
+    input
+        .by_ref()
+        .take(MAX_PAYLOAD_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(describe)?;
+    if raw.len() as u64 > MAX_PAYLOAD_BYTES {
+        // Read the rest without keeping it, so Claude Code does not hit a closed pipe.
+        io::copy(&mut input, &mut io::sink()).map_err(describe)?;
+        return Err(format!("payload is larger than {MAX_PAYLOAD_BYTES} bytes"));
+    }
+    String::from_utf8(raw).map_err(|e| format!("payload is not UTF-8: {e}"))
 }
 
 pub fn build_events(raw: &str) -> Vec<AgentEvent> {
@@ -158,5 +173,15 @@ mod tests {
         assert_eq!(ok, Ok(()));
         assert!(denied.unwrap_err().contains("401"));
         assert_eq!(store.snapshot().await.len(), 1);
+    }
+
+    #[test]
+    fn oversized_payload_is_drained_and_rejected() {
+        let mut at_limit = io::repeat(b' ').take(MAX_PAYLOAD_BYTES);
+        assert_eq!(read_payload(&mut at_limit).unwrap().len() as u64, MAX_PAYLOAD_BYTES);
+
+        let mut oversized = io::repeat(b' ').take(MAX_PAYLOAD_BYTES + 1000);
+        assert!(read_payload(&mut oversized).unwrap_err().contains("larger than"));
+        assert_eq!(oversized.limit(), 0);
     }
 }

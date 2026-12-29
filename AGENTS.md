@@ -10,7 +10,8 @@
 - `src/model.rs` — Canonical `AgentKind`, `ControlMode`, `ActivityState`, `AgentSession`, `AgentEvent`, and WebSocket frame types.
 - `src/redact.rs` — Secret and path redaction pipeline applied before state ingestion.
 - `src/origin.rs` — Host/Origin guard applied to every HTTP and WebSocket request.
-- `src/state.rs` — State store, tool-to-activity classification, debounce/TTL rules, and broadcast channel.
+- `src/classify.rs` — Tool name to activity state classification by whole words.
+- `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
 - `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
 - `src/codex/` — Codex adapter: read-only rollout log watcher; infers approval prompts from escalated calls without a result.

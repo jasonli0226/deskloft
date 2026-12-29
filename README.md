@@ -33,7 +33,7 @@ Open `http://localhost:5173` to watch simulated Claude Code, Codex, Antigravity,
 cargo install --path .
 deskloft hub                      # in one terminal
 deskloft install-hooks            # preview the settings change
-deskloft install-hooks --write    # apply it (a backup is saved next to the file)
+deskloft install-hooks --write    # apply it (existing hooks are kept)
 ```
 
 Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks do nothing. If the hub uses a token, export `DESKLOFT_TOKEN` in the shell that starts Claude Code.

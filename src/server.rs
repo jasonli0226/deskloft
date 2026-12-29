@@ -1,5 +1,5 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
@@ -7,12 +7,16 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
+use subtle::ConstantTimeEq;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tower_http::services::ServeDir;
 
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
 use crate::origin::guard_origin;
 use crate::state::LabStore;
+
+/// Events carry short summaries only, so real ones stay far below this.
+const MAX_EVENT_BYTES: usize = 256 * 1024;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -24,7 +28,9 @@ pub struct AppState {
 struct HealthResponse {
     status: &'static str,
     demo_mode: bool,
-    active_sessions: usize,
+    /// Left out for callers without the token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_sessions: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -37,7 +43,7 @@ pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/state", get(state_handler))
-        .route("/api/v1/events", post(ingest_handler))
+        .route("/api/v1/events", post(ingest_handler).layer(DefaultBodyLimit::max(MAX_EVENT_BYTES)))
         .route("/ws", get(ws_handler))
         .with_state(state);
 
@@ -50,13 +56,18 @@ pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
     router.layer(middleware::from_fn_with_state(token_required, guard_origin))
 }
 
+/// Takes the same time wherever the first difference is. Only the length can leak.
+fn token_matches(token: &str, secret: &str) -> bool {
+    token.as_bytes().ct_eq(secret.as_bytes()).into()
+}
+
 fn is_authorized(expected: Option<&str>, headers: &HeaderMap, query_token: Option<&str>) -> bool {
     let Some(secret) = expected else {
         return true;
     };
 
     if let Some(token) = query_token {
-        if token == secret {
+        if token_matches(token, secret) {
             return true;
         }
     }
@@ -65,16 +76,22 @@ fn is_authorized(expected: Option<&str>, headers: &HeaderMap, query_token: Optio
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .map(|token| token == secret)
-        .unwrap_or(false)
+        .is_some_and(|token| token_matches(token, secret))
 }
 
-async fn health_handler(State(state): State<AppState>) -> Json<HealthResponse> {
-    let sessions = state.store.snapshot().await;
+async fn health_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Json<HealthResponse> {
+    let active_sessions = if is_authorized(state.auth_token.as_deref(), &headers, None) {
+        Some(state.store.snapshot().await.len())
+    } else {
+        None
+    };
     Json(HealthResponse {
         status: "ok",
         demo_mode: state.store.demo_mode(),
-        active_sessions: sessions.len(),
+        active_sessions,
     })
 }
 
@@ -302,5 +319,77 @@ mod tests {
         );
         // Stale buffered upserts must not roll the client back after the snapshot.
         assert!(rx.is_empty());
+    }
+
+    async fn health_body(token: Option<&str>, auth: Option<&str>) -> serde_json::Value {
+        let state = AppState {
+            store: LabStore::new(false),
+            auth_token: token.map(str::to_string),
+        };
+        let mut request = Request::builder()
+            .uri("/api/v1/health")
+            .header("host", "127.0.0.1:4517");
+        if let Some(auth) = auth {
+            request = request.header(header::AUTHORIZATION, auth);
+        }
+        let response = build_router(state, None)
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn health_hides_session_count_from_unauthenticated_callers() {
+        let anonymous = health_body(Some("secret-token"), None).await;
+        assert_eq!(anonymous["status"], "ok");
+        assert!(anonymous.get("active_sessions").is_none());
+
+        let authorized = health_body(Some("secret-token"), Some("Bearer secret-token")).await;
+        assert_eq!(authorized["active_sessions"], 0);
+        assert_eq!(health_body(None, None).await["active_sessions"], 0);
+    }
+
+    #[tokio::test]
+    async fn rejects_tokens_that_only_partly_match() {
+        for token in ["", "secret", "secret-tokem", "secret-token-longer"] {
+            let auth = format!("Bearer {token}");
+            let headers = [("host", "127.0.0.1:4517"), ("authorization", auth.as_str())];
+            let status = status_for(Some("secret-token"), "/api/v1/state", &headers).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{token}");
+        }
+    }
+
+    #[tokio::test]
+    async fn origin_scheme_must_match_the_served_scheme() {
+        let host = ("host", "127.0.0.1:4517");
+        let https = ("origin", "https://127.0.0.1:4517");
+        let http = ("origin", "http://127.0.0.1:4517");
+        let tls_proxy = ("x-forwarded-proto", "https");
+
+        let status = status_for(None, "/api/v1/state", &[host, https]).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let status = status_for(None, "/api/v1/state", &[host, https, tls_proxy]).await;
+        assert_eq!(status, StatusCode::OK);
+        let status = status_for(None, "/api/v1/state", &[host, http, tls_proxy]).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_event_bodies() {
+        const OVER_LIMIT: usize = 256 * 1024 + 1;
+        let app = build_router(
+            AppState { store: LabStore::new(false), auth_token: None },
+            None,
+        );
+        let request = Request::post("/api/v1/events")
+            .header("host", "127.0.0.1:4517")
+            .header("content-type", "application/json")
+            .body(Body::from(" ".repeat(OVER_LIMIT)))
+            .unwrap();
+        let status = app.oneshot(request).await.unwrap().status();
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     }
 }

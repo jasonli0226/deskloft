@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 use tokio::sync::{broadcast, RwLock};
 
+use crate::classify::classify_tool;
 use crate::model::{
     ActivityLogItem, ActivityState, AgentEvent, AgentKind, AgentSession, ControlMode, EventKind,
     ServerMessage, SessionMetrics,
@@ -19,49 +20,9 @@ const REMOVE_AFTER_SECS: i64 = 900;
 /// Sub-agents are short-lived, so their desks are cleared soon after they finish.
 const REMOVE_CHILD_AFTER_SECS: i64 = 30;
 const MAX_RECENT_ACTIVITY: usize = 30;
-
-/// Maps raw agent tool names into canonical DeskLoft activity states.
-pub fn classify_tool(tool_name: &str) -> ActivityState {
-    let lower = tool_name.to_ascii_lowercase();
-
-    // "Task" tools contain "ask" but do not ask anything.
-    let without_task = lower.replace("task", "");
-    if ["ask", "permission", "confirm", "approve"]
-        .iter()
-        .any(|k| without_task.contains(k))
-    {
-        return ActivityState::WaitingApproval;
-    }
-    if ["edit", "write", "patch", "replace", "create_file", "diff"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        return ActivityState::Coding;
-    }
-    if ["bash", "shell", "command", "exec", "terminal", "test", "cargo", "npm"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        return ActivityState::Terminal;
-    }
-    if ["web", "browser", "fetch", "http", "playwright", "search_web"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        return ActivityState::Browsing;
-    }
-    if lower == "ls" {
-        return ActivityState::Reading;
-    }
-    if ["read", "view", "grep", "glob", "find", "list", "search"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        return ActivityState::Reading;
-    }
-
-    ActivityState::Thinking
-}
+/// Far above real use; keeps a misbehaving client from growing the hub without bound.
+const MAX_SESSIONS: usize = 500;
+const MAX_SEEN_EVENT_IDS: usize = 64;
 
 fn default_display_name(kind: AgentKind) -> &'static str {
     match kind {
@@ -104,33 +65,56 @@ impl LabStore {
         guard.values().cloned().collect()
     }
 
+    /// Applies an event and broadcasts the result. A redelivered event changes nothing.
     pub async fn ingest(&self, raw_event: AgentEvent) -> AgentSession {
         let event = redact_event(&raw_event);
-        let updated = {
+        let (updated, evicted, opened_window) = {
             let mut guard = self.sessions.write().await;
-            let next = reduce_session(guard.get(&event.session_id), &event);
+            let existing = guard.get(&event.session_id);
+            if let Some(session) = existing.filter(|s| s.seen_event_ids.contains(&event.event_id)) {
+                return session.clone();
+            }
+            let evicted = match existing {
+                None if guard.len() >= MAX_SESSIONS => eviction_candidate(&guard),
+                _ => None,
+            };
+            let previous_window = existing.map_or(0, |s| s.dwell_window);
+            let next = reduce_session(existing, &event);
+            if let Some(session_id) = &evicted {
+                guard.remove(session_id);
+            }
             guard.insert(next.session_id.clone(), next.clone());
-            next
+            let opened_window = next.dwell_window != previous_window;
+            (next, evicted, opened_window)
         };
 
+        if let Some(session_id) = evicted {
+            tracing::warn!(limit = MAX_SESSIONS, "session limit reached; removed the oldest");
+            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+        }
         let _ = self.tx.send(ServerMessage::SessionUpsert {
             session: updated.clone(),
         });
-        if updated.pending_state.is_some() {
+        if opened_window {
             let store = self.clone();
             let session_id = updated.session_id.clone();
+            let window = updated.dwell_window;
             tokio::spawn(async move {
                 tokio::time::sleep(MIN_STATE_DWELL).await;
-                store.apply_pending_state(&session_id).await;
+                store.apply_pending_state(&session_id, window).await;
             });
         }
         updated
     }
 
-    async fn apply_pending_state(&self, session_id: &str) {
+    /// Ends a dwell window, unless it was already closed and another one opened since.
+    async fn apply_pending_state(&self, session_id: &str, window: u64) {
         let updated = {
             let mut guard = self.sessions.write().await;
             let Some(session) = guard.get_mut(session_id) else { return };
+            if session.dwell_window != window {
+                return;
+            }
             let Some(state) = session.pending_state.take() else { return };
             session.state = state;
             session.clone()
@@ -204,6 +188,14 @@ impl LabStore {
     }
 }
 
+/// Picks the session to drop when the store is full: offline ones first, then the oldest.
+fn eviction_candidate(sessions: &BTreeMap<String, AgentSession>) -> Option<String> {
+    sessions
+        .values()
+        .min_by_key(|s| (s.state != ActivityState::Offline, s.last_event_at))
+        .map(|s| s.session_id.clone())
+}
+
 /// Live processes on the hub's own host, used to check sessions that reported a PID.
 pub struct LocalProcesses {
     pub host_id: String,
@@ -252,6 +244,17 @@ fn decayed_state(
     }
 }
 
+/// Events without an ID cannot be told apart, so they are never remembered.
+fn remember_event(seen: &mut VecDeque<String>, event_id: &str) {
+    if event_id.is_empty() {
+        return;
+    }
+    if seen.len() >= MAX_SEEN_EVENT_IDS {
+        seen.pop_front();
+    }
+    seen.push_back(event_id.to_string());
+}
+
 fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentSession {
     let mut session = match existing {
         Some(prev) => prev.clone(),
@@ -281,9 +284,12 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             metrics: SessionMetrics::default(),
             recent_activity: Vec::new(),
             pending_state: None,
+            dwell_window: 0,
+            seen_event_ids: VecDeque::new(),
         },
     };
 
+    remember_event(&mut session.seen_event_ids, &event.event_id);
     if let Some(name) = &event.payload.display_name {
         session.display_name = name.clone();
     }
@@ -344,6 +350,11 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         session.state = desired_state;
         session.pending_state = None;
     } else {
+        // A later event inside the window replaces the state but keeps the running timer;
+        // restarting it would let a steady stream of events postpone the change forever.
+        if session.pending_state.is_none() {
+            session.dwell_window += 1;
+        }
         session.pending_state = Some(desired_state);
     }
 
@@ -392,7 +403,7 @@ mod tests {
         ts: DateTime<Utc>,
     ) -> AgentEvent {
         AgentEvent {
-            event_id: "evt-1".into(),
+            event_id: uuid::Uuid::new_v4().to_string(),
             session_id: session_id.into(),
             host_id: "ubuntu-dev".into(),
             agent_kind: AgentKind::ClaudeCode,
@@ -405,15 +416,6 @@ mod tests {
                 ..Default::default()
             },
         }
-    }
-
-    #[test]
-    fn classifies_common_tools() {
-        assert_eq!(classify_tool("edit_file"), ActivityState::Coding);
-        assert_eq!(classify_tool("read_file"), ActivityState::Reading);
-        assert_eq!(classify_tool("run_command"), ActivityState::Terminal);
-        assert_eq!(classify_tool("search_web"), ActivityState::Browsing);
-        assert_eq!(classify_tool("ask_question"), ActivityState::WaitingApproval);
     }
 
     #[tokio::test]
@@ -545,13 +547,6 @@ mod tests {
         assert_eq!(session.active_tool, None);
     }
 
-    #[test]
-    fn task_tools_are_not_approvals() {
-        assert_eq!(classify_tool("TaskCreate"), ActivityState::Thinking);
-        assert_eq!(classify_tool("ls"), ActivityState::Reading);
-        assert_eq!(classify_tool("AskUserQuestion"), ActivityState::WaitingApproval);
-    }
-
     #[tokio::test]
     async fn debounced_state_is_applied_after_dwell() {
         let store = LabStore::new(false);
@@ -629,5 +624,89 @@ mod tests {
         let session = &store.snapshot().await[0];
         assert_eq!(session.state, ActivityState::Thinking);
         assert_eq!(session.recent_activity.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn redelivered_event_is_counted_once() {
+        let store = LabStore::new(false);
+        let event = sample_event("s1", EventKind::ToolStart, Some("Bash"), Utc::now());
+        store.ingest(event.clone()).await;
+        assert_eq!(store.ingest(event.clone()).await.metrics.tool_calls, 1);
+
+        let mut other = event;
+        other.event_id = "another".into();
+        assert_eq!(store.ingest(other).await.metrics.tool_calls, 2);
+    }
+
+    #[tokio::test]
+    async fn events_without_an_id_are_never_treated_as_duplicates() {
+        let store = LabStore::new(false);
+        let mut event = sample_event("s1", EventKind::ToolStart, Some("Bash"), Utc::now());
+        event.event_id = String::new();
+        store.ingest(event.clone()).await;
+        assert_eq!(store.ingest(event).await.metrics.tool_calls, 2);
+    }
+
+    #[tokio::test]
+    async fn live_sessions_are_capped_by_evicting_offline_then_oldest() {
+        const LIMIT: usize = 500;
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        for i in 0..LIMIT {
+            // s1 is newer than s0 but offline, so it goes first.
+            let kind = if i == 1 { EventKind::SessionEnd } else { EventKind::ToolStart };
+            let ts = t0 + Duration::seconds(i as i64);
+            store.ingest(sample_event(&format!("s{i}"), kind, None, ts)).await;
+        }
+        let mut rx = store.subscribe();
+
+        for (new, evicted) in [("n1", "s1"), ("n2", "s0")] {
+            let ts = t0 + Duration::seconds(LIMIT as i64);
+            store.ingest(sample_event(new, EventKind::ToolStart, None, ts)).await;
+            let ids: Vec<String> =
+                store.snapshot().await.into_iter().map(|s| s.session_id).collect();
+            assert_eq!(ids.len(), LIMIT);
+            assert!(ids.iter().any(|id| id == new));
+            assert!(!ids.iter().any(|id| id == evicted), "{evicted}");
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(ServerMessage::SessionRemoved { session_id }) if session_id == evicted
+            ));
+            assert!(matches!(rx.try_recv(), Ok(ServerMessage::SessionUpsert { .. })));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timer_from_an_earlier_dwell_window_does_not_apply_a_newer_state() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        let at = |ms: i64| t0 + Duration::milliseconds(ms);
+        let sleep = |ms: u64| tokio::time::sleep(std::time::Duration::from_millis(ms));
+
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Read"), t0)).await;
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Bash"), at(10))).await;
+        sleep(300).await;
+        // The approval closes the first window; Edit then starts its own dwell.
+        store.ingest(sample_event("s1", EventKind::ApprovalRequested, None, at(310))).await;
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Edit"), at(320))).await;
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Bash"), at(330))).await;
+
+        sleep(600).await;
+        assert_eq!(store.snapshot().await[0].state, ActivityState::Coding);
+        sleep(300).await;
+        assert_eq!(store.snapshot().await[0].state, ActivityState::Terminal);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn steady_events_do_not_postpone_the_pending_state() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Read"), t0)).await;
+        for i in 1..=4 {
+            let ts = t0 + Duration::milliseconds(i * 300);
+            store.ingest(sample_event("s1", EventKind::ToolStart, Some("Bash"), ts)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
+        assert_eq!(store.snapshot().await[0].state, ActivityState::Terminal);
     }
 }

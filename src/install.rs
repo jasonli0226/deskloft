@@ -42,6 +42,9 @@ pub fn run(settings: Option<PathBuf>, port: u16, remove: bool, write: bool) -> R
     } else {
         println!("Dry run: nothing changed. Re-run with --write to apply.");
     }
+    if write {
+        remove_old_backup(&path)?;
+    }
     Ok(())
 }
 
@@ -61,7 +64,8 @@ fn read_settings(path: &Path) -> Result<Value, String> {
     serde_json::from_str(&raw).map_err(|e| format!("settings are not valid JSON: {e}"))
 }
 
-/// Backs up the file, then replaces it atomically. Symlinks and permissions are preserved.
+/// Replaces the file atomically, so a failed write leaves the original untouched and needs no
+/// backup. Symlinks and permissions are preserved.
 fn write_settings(path: &Path, settings: &Value) -> Result<(), String> {
     let describe = |e: std::io::Error| format!("cannot write settings: {e}");
     let mut body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
@@ -74,14 +78,29 @@ fn write_settings(path: &Path, settings: &Value) -> Result<(), String> {
         return fs::write(path, body).map_err(describe);
     }
     let target = path.canonicalize().map_err(describe)?;
-    let backup = target.with_extension("json.deskloft-backup");
     let staged = target.with_extension("json.deskloft-new");
-    fs::copy(&target, &backup).map_err(describe)?;
     // Copying first gives the staged file the original permissions.
-    fs::copy(&target, &staged).map_err(describe)?;
-    fs::write(&staged, body).map_err(describe)?;
-    fs::rename(&staged, &target).map_err(describe)?;
-    println!("Backup:   {}", backup.display());
+    let replaced = fs::copy(&target, &staged)
+        .and_then(|_| fs::write(&staged, body))
+        .and_then(|()| fs::rename(&staged, &target));
+    if replaced.is_err() {
+        // Settings may hold secrets, so do not leave the copy behind. The write error matters more.
+        let _ = fs::remove_file(&staged);
+    }
+    replaced.map_err(describe)
+}
+
+/// Earlier versions kept a permanent copy of the settings, which may contain secrets.
+fn remove_old_backup(path: &Path) -> Result<(), String> {
+    let Ok(target) = path.canonicalize() else {
+        return Ok(());
+    };
+    let backup = target.with_extension("json.deskloft-backup");
+    match fs::remove_file(&backup) {
+        Ok(()) => println!("Removed old backup: {}", backup.display()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot remove old backup {}: {e}", backup.display())),
+    }
     Ok(())
 }
 
@@ -182,5 +201,27 @@ mod tests {
     fn command_is_quoted_and_can_never_block_claude() {
         let command = hook_command("/a b/it's/deskloft", 4517);
         assert_eq!(command, r"'/a b/it'\''s/deskloft' hook --port 4517 || true");
+    }
+
+    #[test]
+    fn writing_leaves_no_copies_of_the_settings_behind() {
+        let dir = std::env::temp_dir().join(format!("deskloft-install-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"env":{"API_KEY":"x"}}"#).unwrap();
+        // Left by an older DeskLoft version.
+        fs::write(dir.join("settings.json.deskloft-backup"), "{}").unwrap();
+
+        run(Some(path.clone()), 4517, false, true).unwrap();
+
+        let files: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        let written = read_settings(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(files, ["settings.json"]);
+        assert_eq!(written["env"]["API_KEY"], "x");
+        assert!(written["hooks"]["Stop"].is_array());
     }
 }

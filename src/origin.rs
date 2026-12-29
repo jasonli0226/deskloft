@@ -6,9 +6,14 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 
+/// The hub itself only speaks plain HTTP.
+const LISTENER_SCHEME: &str = "http";
+/// Set by TLS-terminating proxies such as `tailscale serve`. Web pages cannot add it to a
+/// WebSocket handshake, and adding it to a fetch needs a CORS preflight the hub never grants.
+const FORWARDED_PROTO: &str = "x-forwarded-proto";
 const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
-/// Rejects requests whose `Origin` differs from `Host`. Without a token, `Host` must
+/// Rejects requests whose `Origin` differs from the served scheme and `Host`. Without a token, `Host` must
 /// also be loopback, so a hostname rebound to 127.0.0.1 cannot reach the hub.
 pub async fn guard_origin(
     State(token_required): State<bool>,
@@ -38,8 +43,19 @@ fn is_trusted(headers: &HeaderMap, token_required: bool) -> bool {
             .ok()
             .and_then(|origin| origin.split_once("://"))
             .zip(host)
-            .is_some_and(|((_, authority), host)| authority.eq_ignore_ascii_case(host)),
+            .is_some_and(|((scheme, authority), host)| {
+                scheme.eq_ignore_ascii_case(served_scheme(headers))
+                    && authority.eq_ignore_ascii_case(host)
+            }),
     }
+}
+
+/// The scheme the browser used to reach the hub.
+fn served_scheme(headers: &HeaderMap) -> &str {
+    headers
+        .get(FORWARDED_PROTO)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(LISTENER_SCHEME)
 }
 
 fn is_loopback(host: &str) -> bool {

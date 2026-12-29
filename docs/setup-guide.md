@@ -134,7 +134,7 @@ DeskLoft observes Claude Code via native lifecycle and tool hooks.
    deskloft install-hooks
    ```
 
-2. Apply the hooks to `~/.claude/settings.json` (respects `CLAUDE_CONFIG_DIR` if set, keeps your existing hooks, and saves a `.json.deskloft-backup` copy alongside the file):
+2. Apply the hooks to `~/.claude/settings.json` (respects `CLAUDE_CONFIG_DIR` if set and keeps your existing hooks). The file is replaced atomically and no copy is kept, because settings may contain secrets; a `.json.deskloft-backup` left by an older version is removed:
 
    ```bash
    deskloft install-hooks --write
@@ -219,6 +219,8 @@ curl -X POST http://127.0.0.1:4517/api/v1/events \
 ```
 
 If the hub was started with `--token` / `DESKLOFT_TOKEN`, include `-H "Authorization: Bearer $DESKLOFT_TOKEN"`.
+
+Use a new `eventId` for every event: the hub ignores an ID it has already seen for that session, so retries are safe. Event bodies are limited to 256 KiB, and the hub keeps at most 500 sessions (offline ones, then the oldest, are removed first).
 
 **Canonical values:**
 - `agentKind`: `claude-code`, `codex`, `antigravity`, `pi-agent`, `jas`, `custom`

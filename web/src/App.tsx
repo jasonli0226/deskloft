@@ -296,6 +296,7 @@ export function App() {
       >
         <LoftScene
           sessions={sessions}
+          layout={layout}
           selectedSessionId={selectedSessionId}
           onSelectSession={selectSession}
           theme={resolvedTheme}
