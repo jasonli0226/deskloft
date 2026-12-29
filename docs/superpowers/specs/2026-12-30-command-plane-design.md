@@ -49,14 +49,16 @@ Launching selects the new desk and opens its Control tab. If control is off or t
 **Control tab.** Shown only for agents launched by DeskLoft. It holds the terminal plus:
 
 - **Expand:** widens the terminal to most of the window.
-- **Stop agent:** asks for confirmation, then ends the tmux session.
+- **Stop agent:** asks for confirmation, then ends the tmux session and removes the desk. For an agent that has already exited, the button reads **Remove** and needs no confirmation.
 - **Copy attach command:** for use in an ordinary terminal.
 
 There is no Interrupt button, a change from the earlier sketch. Interrupt keys differ between agents, and the terminal already passes `Esc` and `Ctrl+C` through.
 
-**Keyboard.** While the terminal has focus it receives every key. The loft shortcuts in `web/src/App.tsx` (`Esc`, `0`, `H`, `[`, `]`, `1`-`9`) must not fire. A click outside the terminal returns focus to the loft.
+**Keyboard.** While the terminal has focus it receives every key. The loft shortcuts in `web/src/App.tsx` (`Space`, `Esc`, `0`, `H`, `[`, `]`, `1`-`9`) must not fire. The existing check for `INPUT` and `TEXTAREA` targets should already cover the xterm.js input element; a test must confirm it. A click outside the terminal returns focus to the loft.
 
-**Agent exit.** The desk and its last screen stay visible, marked as exited, until the user removes them. A startup error is therefore readable.
+**Agent exit.** When an agent ends by itself, the desk and its last screen stay visible, marked as exited, until the user removes them. A startup error is therefore readable.
+
+**Several viewers.** Two browser tabs, or a tab and an attached terminal, can use one agent at the same time. All of them show the same live screen and all can type. This is accepted for v1, which has a single user.
 
 ## Architecture
 
@@ -68,10 +70,17 @@ Browser (loft)     <-- /ws ----------------- Hub <-- hooks and log watchers (unc
 ### tmux backend
 
 - The hub uses its own tmux server: `tmux -L deskloft-<port>`. This keeps it apart from the user's tmux sessions and from test hubs on other ports.
-- It ignores the user's tmux config and sets its own options: status bar off, mouse on for scrollback, a large history limit, and `remain-on-exit` on.
+- It starts with `-f /dev/null`, so the user's tmux config is not read, and sets its own options: status bar off, mouse on for scrollback, a large history limit, and `remain-on-exit` on.
 - Each launch gets a UUID **terminal ID** and one tmux session. The agent is executed directly from an argument list, never through a shell string.
 - Agent kind, workspace and terminal ID are stored as tmux user options. On startup the hub lists sessions and rebuilds its registry from them, so no database is needed.
 - One `tmux attach` client runs in a PTY (`portable-pty`) per open browser terminal. Closing the browser terminal ends that client only.
+- If the tmux server dies while the hub runs, its desks are marked as lost and can only be removed. The next launch starts a new server. After a hub restart, lost desks are gone.
+
+### Desk lifetime
+
+`sweep_stale` in `src/state.rs` marks quiet sessions offline and removes them 15 minutes after their last event. That would delete the desk of a running agent that sends no telemetry, and of an exited agent the user has not removed.
+
+A desk with a `terminalId` therefore follows its terminal instead: it is never removed by the sweeper or by the session limit, only by the user. It can still turn idle when quiet, but goes offline only when its terminal has exited or is lost.
 
 ### Matching a terminal to its desk
 
@@ -79,11 +88,11 @@ A launch creates a desk at once. When telemetry for that agent arrives, both mus
 
 1. **Claude Code:** match on process ID. Hooks already report the Claude PID, and the hub knows the tmux pane PID. This also survives `/clear` and `/resume`, which can change the session ID.
 2. **Pi:** launch with `--session-id <uuid>` and match on that ID.
-3. **Codex, jas, Antigravity:** their watchers report no PID. Match the first new top-level session of the same kind and workspace that starts after the launch. If two launches could match, link neither.
+3. **Codex, jas, Antigravity:** their watchers report no PID. Match a new top-level session of the same kind and workspace. The session's own start time, taken from its log header or log creation, must be after the launch. Event timestamps and arrival time are not enough, because watchers pick up logs that are up to 10 minutes old. If more than one session or launch could match, link neither.
 
 An unmatched agent keeps its launch desk and stays fully controllable, but without live activity. Only the Claude Code match follows a session ID change.
 
-`AgentSession` gains an optional `terminalId`. The hub alone sets `terminalId` and `controlMode`: values for `controlMode` in `POST /api/v1/events` are ignored, because today any event can set them. The demo simulator keeps its own internal path.
+`AgentSession` gains an optional `terminalId`. The hub alone sets `terminalId` and `controlMode`: values for `controlMode` in `POST /api/v1/events` are ignored, because today any event can set them. The demo simulator keeps its own internal path. Remote nodes (#8) will need a trusted way to report control modes if they ever support control.
 
 ### API
 
@@ -93,7 +102,7 @@ All routes below require the control token.
 | :--- | :--- |
 | `GET /api/v1/control` | Available agents, recent folders, and whether tmux was found |
 | `POST /api/v1/terminals` | Launch: `{ agentKind, workspacePath }` |
-| `DELETE /api/v1/terminals/:id` | Stop the agent and remove its terminal |
+| `DELETE /api/v1/terminals/:id` | End the agent if it is running, and remove its terminal and desk |
 | `/ws/terminals/:id` | Binary frames carry terminal bytes; JSON text frames carry resize |
 
 The hub accepts an agent kind, never a command line. It expands `~`, resolves the folder and requires an existing directory. Terminals, frame sizes and output buffers are bounded; a slow browser is disconnected and can reattach without affecting the agent.
@@ -106,7 +115,7 @@ Control means running code as the user, so it has a stricter boundary than telem
 - **Separate control token.** The hub generates one at startup and prints it once to the terminal, or reads `DESKLOFT_CONTROL_TOKEN`. It is not the hub token, so hooks and telemetry clients never hold it. Without `--control`, the routes do not exist.
 - **Browser handling follows #32:** entered in a prompt, kept in session storage, sent as a header or WebSocket subprotocol, and never in a URL.
 - **Loopback only.** Control routes require a loopback `Host` even when a hub token is set, and reject forwarded requests, so `tailscale serve` cannot expose them. The existing `Origin` guard still applies.
-- **Clean environment.** The control token is removed from the environment of tmux and every launched agent.
+- **Clean environment.** The control token is removed from the environment of tmux and every launched agent. `DESKLOFT_TOKEN` is kept when set, because Claude Code hooks need it to report to a token-protected hub. It grants telemetry access only, never control.
 - **Audit log.** Launch, attach, detach and stop are logged with terminal ID, agent kind and time. Input and output are never logged.
 - **Exception to the redaction rule.** Terminal bytes are unredacted and can contain secrets, file contents and prompts. They travel only over `/ws/terminals/:id`. `AGENTS.md` must record this exception.
 
@@ -120,9 +129,9 @@ Control means running code as the user, so it has a stricter boundary than telem
 
 ## Testing
 
-- **Unit:** launch arguments per agent, folder validation, registry rebuild, desk matching (including ambiguous launches and `/clear`), and ignored `controlMode` in events.
+- **Unit:** launch arguments per agent, folder validation, registry rebuild, desk matching (including ambiguous launches, `/clear` and an older log found after the launch), desk lifetime under the sweeper and session limit, and ignored `controlMode` in events.
 - **Security:** missing or wrong token, the hub token used as a control token, non-loopback `Host`, forwarded requests, foreign `Origin`, `--control --lan`, and a launched process that cannot see the control token.
-- **Integration with real tmux and a stub agent:** launch, type, resize, detach, hub restart, reattach, stop. Skipped with a clear message when tmux is missing; CI must have it.
+- **Integration with real tmux and a stub agent:** launch, type, resize, detach, hub restart, reattach, agent exit, stop, and a killed tmux server. Skipped with a clear message when tmux is missing; CI must have it.
 - **Browser:** terminal focus blocks loft shortcuts; launch and reconnect work.
 - **Manual:** one real session with each installed agent.
 
