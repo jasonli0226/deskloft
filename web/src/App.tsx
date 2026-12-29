@@ -2,26 +2,45 @@ import { useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { connectLabSocket, useLabStore } from "./store";
 import { LoftScene } from "./scene/LoftScene";
+import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
 import { AGENT_ACCENT, STATE_COLOR } from "./types";
+
+const TIME_MODES: { id: TimeOfDayMode; label: string }[] = [
+  { id: "auto", label: "Auto" },
+  { id: "day", label: "Day" },
+  { id: "evening", label: "Evening" },
+];
 
 export function App() {
   const sessionsMap = useLabStore((s) => s.sessions);
   const selectedSessionId = useLabStore((s) => s.selectedSessionId);
   const connected = useLabStore((s) => s.connected);
   const demoMode = useLabStore((s) => s.demoMode);
+  const timeMode = useLabStore((s) => s.timeMode);
   const selectSession = useLabStore((s) => s.selectSession);
+  const setTimeMode = useLabStore((s) => s.setTimeMode);
 
   const [hidden, setHidden] = useState(false);
+  const [clockMinute, setClockMinute] = useState(() => Math.floor(Date.now() / 60000));
 
   useEffect(() => {
     const disconnect = connectLabSocket();
     const onVisibility = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
+    const tick = window.setInterval(() => {
+      setClockMinute(Math.floor(Date.now() / 60000));
+    }, 60_000);
     return () => {
       disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(tick);
     };
   }, []);
+
+  const resolvedTheme = useMemo(
+    () => resolveTheme(timeMode, new Date(clockMinute * 60_000)),
+    [timeMode, clockMinute]
+  );
 
   const sessions = useMemo(
     () =>
@@ -77,6 +96,18 @@ export function App() {
               DEMO
             </span>
           )}
+          <div className="theme-switch" role="group" aria-label="Scene lighting">
+            {TIME_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`theme-btn ${timeMode === m.id ? "active" : ""}`}
+                onClick={() => setTimeMode(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {urgentSessions.length > 0 && (
@@ -102,6 +133,7 @@ export function App() {
           sessions={sessions}
           selectedSessionId={selectedSessionId}
           onSelectSession={selectSession}
+          theme={resolvedTheme}
         />
       </Canvas>
 

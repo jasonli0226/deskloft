@@ -10,6 +10,7 @@ interface DeskStationProps {
   session: AgentSession;
   position: [number, number, number];
   selected: boolean;
+  screenBoost: number;
   onSelect: () => void;
 }
 
@@ -17,6 +18,7 @@ export function DeskStation({
   session,
   position,
   selected,
+  screenBoost,
   onSelect,
 }: DeskStationProps) {
   const stateColor = STATE_COLOR[session.state];
@@ -107,6 +109,7 @@ export function DeskStation({
           state={session.state}
           stateColor={stateColor}
           accentColor={accent}
+          screenBoost={screenBoost}
         />
       </group>
 

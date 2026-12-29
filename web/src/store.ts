@@ -1,14 +1,31 @@
 import { create } from "zustand";
+import type { TimeOfDayMode } from "./scene/lightingTheme";
 import type { AgentSession, ServerMessage } from "./types";
+
+const TIME_MODE_KEY = "deskloft.timeMode";
+
+function loadInitialTimeMode(): TimeOfDayMode {
+  try {
+    const saved = window.localStorage.getItem(TIME_MODE_KEY);
+    if (saved === "auto" || saved === "day" || saved === "evening") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return "auto";
+}
 
 interface LabStoreState {
   sessions: Record<string, AgentSession>;
   selectedSessionId: string | null;
   connected: boolean;
   demoMode: boolean;
+  timeMode: TimeOfDayMode;
   selectSession: (sessionId: string | null) => void;
   applyMessage: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;
+  setTimeMode: (mode: TimeOfDayMode) => void;
 }
 
 export const useLabStore = create<LabStoreState>((set) => ({
@@ -16,9 +33,18 @@ export const useLabStore = create<LabStoreState>((set) => ({
   selectedSessionId: null,
   connected: false,
   demoMode: false,
+  timeMode: loadInitialTimeMode(),
 
   selectSession: (sessionId) => set({ selectedSessionId: sessionId }),
   setConnected: (connected) => set({ connected }),
+  setTimeMode: (timeMode) => {
+    try {
+      window.localStorage.setItem(TIME_MODE_KEY, timeMode);
+    } catch {
+      // Ignore storage access restrictions
+    }
+    set({ timeMode });
+  },
 
   applyMessage: (msg) =>
     set((state) => {

@@ -1,6 +1,7 @@
 import { ContactShadows, Grid, OrbitControls, RoundedBox } from "@react-three/drei";
 import { AgentAvatar } from "./AgentAvatar";
 import { DeskStation } from "./DeskStation";
+import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 import {
   LOUNGE_ORIGIN,
   LOUNGE_SPOTS,
@@ -13,6 +14,7 @@ interface LoftSceneProps {
   sessions: AgentSession[];
   selectedSessionId: string | null;
   onSelectSession: (sessionId: string | null) => void;
+  theme: ResolvedTheme;
 }
 
 function deskPositionForIndex(index: number): [number, number, number] {
@@ -29,8 +31,10 @@ export function LoftScene({
   sessions,
   selectedSessionId,
   onSelectSession,
+  theme,
 }: LoftSceneProps) {
-  // Assign idle sessions in order so the first two idle agents always sit on the sofa cushions
+  const palette = LIGHTING_PALETTES[theme];
+
   const idleOrder = new Map<string, number>();
   let idleCounter = 0;
   for (const s of sessions) {
@@ -41,15 +45,17 @@ export function LoftScene({
 
   return (
     <>
-      <color attach="background" args={["#d8e6f3"]} />
-      <fog attach="fog" args={["#d8e6f3", 24, 48]} />
+      <color attach="background" args={[palette.bgColor]} />
+      <fog attach="fog" args={[palette.bgColor, 24, 48]} />
 
-      <ambientLight intensity={0.82} />
-      <hemisphereLight args={["#ffffff", "#d6c5b3", 0.88]} />
+      <ambientLight color={palette.ambientColor} intensity={palette.ambientIntensity} />
+      <hemisphereLight
+        args={[palette.hemiSky, palette.hemiGround, palette.hemiIntensity]}
+      />
       <directionalLight
-        position={[-6, 11, 7]}
-        intensity={1.35}
-        color="#fff8eb"
+        position={palette.sunPosition}
+        intensity={palette.sunIntensity}
+        color={palette.sunColor}
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -60,9 +66,24 @@ export function LoftScene({
         shadow-camera-top={11}
         shadow-camera-bottom={-11}
       />
-      <directionalLight position={[8, 7, 5]} intensity={0.45} color="#dbeafe" />
+      <directionalLight
+        position={[8, 7, 5]}
+        intensity={palette.fillIntensity}
+        color={palette.fillColor}
+      />
 
-      {/* Warm Light-Oak Architectural Loft Floor */}
+      {/* Warm overhead work-zone pendant glow in Evening mode */}
+      {theme === "evening" && (
+        <pointLight
+          position={[-1.4, 3.6, 0.3]}
+          color="#ffdca8"
+          intensity={6.5}
+          distance={13}
+          decay={1.5}
+        />
+      )}
+
+      {/* Architectural Loft Floor */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
@@ -70,7 +91,7 @@ export function LoftScene({
         onClick={() => onSelectSession(null)}
       >
         <planeGeometry args={[16.2, 11.4]} />
-        <meshStandardMaterial color="#f1ebe3" roughness={0.78} />
+        <meshStandardMaterial color={palette.floorColor} roughness={0.78} />
       </mesh>
 
       <Grid
@@ -78,10 +99,10 @@ export function LoftScene({
         args={[16.2, 11.4]}
         cellSize={0.9}
         cellThickness={0.5}
-        cellColor="#ded4c8"
+        cellColor={palette.gridCell}
         sectionSize={3.6}
         sectionThickness={0.9}
-        sectionColor="#cfc2b3"
+        sectionColor={palette.gridSection}
         fadeDistance={26}
       />
 
@@ -93,22 +114,22 @@ export function LoftScene({
         position={[-1.5, 0.008, 0.1]}
         receiveShadow
       >
-        <meshStandardMaterial color="#e2e8f0" roughness={0.95} />
+        <meshStandardMaterial color={palette.rugColor} roughness={0.95} />
       </RoundedBox>
 
       <ContactShadows
         position={[0, 0.01, 0]}
-        opacity={0.3}
+        opacity={palette.contactShadowOpacity}
         scale={18}
         blur={2.0}
         far={4.5}
       />
 
-      {/* L-Shaped Office Architecture, Sky Windows, Live Telemetry Wall, Whiteboard, Server Rack, Bookshelf */}
-      <LoftArchitecture sessions={sessions} />
+      {/* L-Shaped Office Architecture */}
+      <LoftArchitecture sessions={sessions} theme={theme} />
 
-      {/* Right-Side Pantry & Forward-Facing Lounge Zone */}
-      <LoungeArea position={LOUNGE_ORIGIN} />
+      {/* Right-Side Pantry & Lounge Zone with Evening Floor Lamp */}
+      <LoungeArea position={LOUNGE_ORIGIN} theme={theme} />
 
       {/* Agent Desks + Independent Walking Chibi Buddies */}
       {sessions.map((session, idx) => {
@@ -121,6 +142,7 @@ export function LoftScene({
               session={session}
               position={deskPos}
               selected={session.sessionId === selectedSessionId}
+              screenBoost={palette.screenBoost}
               onSelect={() => onSelectSession(session.sessionId)}
             />
             <AgentAvatar

@@ -3,48 +3,112 @@ import { useFrame } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { AGENT_ACCENT, type AgentSession } from "../types";
+import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 
-function createSkyWindowTexture(): THREE.CanvasTexture {
+function createSkyWindowTexture(theme: ResolvedTheme): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, "#38bdf8");
-    grad.addColorStop(0.65, "#bae6fd");
-    grad.addColorStop(1, "#e0f2fe");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 256);
+    if (theme === "day") {
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, "#38bdf8");
+      grad.addColorStop(0.65, "#bae6fd");
+      grad.addColorStop(1, "#e0f2fe");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
 
-    // Soft stylized clouds echoing the cheerful toy-studio reference
-    const drawCloud = (cx: number, cy: number, scale: number) => {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      const drawCloud = (cx: number, cy: number, scale: number) => {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 24 * scale, 0, Math.PI * 2);
+        ctx.arc(cx + 22 * scale, cy - 8 * scale, 28 * scale, 0, Math.PI * 2);
+        ctx.arc(cx + 48 * scale, cy, 22 * scale, 0, Math.PI * 2);
+        ctx.arc(cx + 24 * scale, cy + 8 * scale, 22 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      drawCloud(76, 78, 1.0);
+      drawCloud(245, 58, 1.15);
+      drawCloud(395, 102, 0.95);
+
+      ctx.fillStyle = "rgba(148, 163, 184, 0.35)";
+      [
+        [20, 48, 44],
+        [74, 34, 62],
+        [118, 52, 38],
+        [210, 40, 58],
+        [262, 56, 42],
+        [350, 38, 66],
+        [404, 48, 48],
+      ].forEach(([x, w, h]) => {
+        ctx.fillRect(x, 256 - h, w, h);
+      });
+    } else {
+      // Deep twilight / cozy late-night sky
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, "#090f24");
+      grad.addColorStop(0.6, "#172554");
+      grad.addColorStop(1, "#312e81");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+
+      // Stars
+      ctx.fillStyle = "#e0f2fe";
+      [
+        [42, 34, 2.2],
+        [98, 62, 1.6],
+        [148, 28, 2.0],
+        [212, 48, 1.5],
+        [278, 32, 2.4],
+        [330, 74, 1.7],
+        [412, 42, 2.1],
+        [468, 68, 1.6],
+        [184, 96, 1.4],
+        [366, 36, 1.5],
+      ].forEach(([x, y, r]) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Soft glowing crescent moon
+      ctx.fillStyle = "#fef08a";
+      ctx.shadowColor = "rgba(254, 240, 138, 0.75)";
+      ctx.shadowBlur = 16;
       ctx.beginPath();
-      ctx.arc(cx, cy, 24 * scale, 0, Math.PI * 2);
-      ctx.arc(cx + 22 * scale, cy - 8 * scale, 28 * scale, 0, Math.PI * 2);
-      ctx.arc(cx + 48 * scale, cy, 22 * scale, 0, Math.PI * 2);
-      ctx.arc(cx + 24 * scale, cy + 8 * scale, 22 * scale, 0, Math.PI * 2);
+      ctx.arc(388, 72, 22, 0, Math.PI * 2);
       ctx.fill();
-    };
-    drawCloud(76, 78, 1.0);
-    drawCloud(245, 58, 1.15);
-    drawCloud(395, 102, 0.95);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#172554";
+      ctx.beginPath();
+      ctx.arc(397, 66, 19, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Soft distant city skyline silhouette at bottom edge
-    ctx.fillStyle = "rgba(148, 163, 184, 0.35)";
-    [
-      [20, 48, 44],
-      [74, 34, 62],
-      [118, 52, 38],
-      [210, 40, 58],
-      [262, 56, 42],
-      [350, 38, 66],
-      [404, 48, 48],
-    ].forEach(([x, w, h]) => {
-      ctx.fillRect(x, 256 - h, w, h);
-    });
+      // Night city skyline silhouette with warm lit office windows
+      const buildings = [
+        [16, 52, 54],
+        [74, 38, 74],
+        [118, 54, 48],
+        [206, 44, 68],
+        [258, 60, 52],
+        [346, 42, 76],
+        [398, 54, 58],
+      ];
+      buildings.forEach(([x, w, h], bIdx) => {
+        ctx.fillStyle = "#0b1120";
+        ctx.fillRect(x, 256 - h, w, h);
+        for (let wy = 256 - h + 10; wy < 246; wy += 12) {
+          for (let wx = x + 8; wx < x + w - 10; wx += 12) {
+            if ((wx + wy + bIdx * 7) % 3 !== 0) {
+              ctx.fillStyle = (wx + bIdx) % 2 === 0 ? "#fde047" : "#fbbf24";
+              ctx.fillRect(wx, wy, 5, 6);
+            }
+          }
+        }
+      });
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -400,10 +464,17 @@ export function Bookshelf({ position }: { position: [number, number, number] }) 
   );
 }
 
-export function LoftArchitecture({ sessions }: { sessions: AgentSession[] }) {
+export function LoftArchitecture({
+  sessions,
+  theme,
+}: {
+  sessions: AgentSession[];
+  theme: ResolvedTheme;
+}) {
+  const palette = LIGHTING_PALETTES[theme];
   const boardTex = useMemo(() => createWallBoardTexture(sessions), [sessions]);
   const whiteboardTex = useMemo(() => createWhiteboardTexture(), []);
-  const skyTex = useMemo(() => createSkyWindowTexture(), []);
+  const skyTex = useMemo(() => createSkyWindowTexture(theme), [theme]);
 
   useEffect(() => {
     return () => {
@@ -413,10 +484,15 @@ export function LoftArchitecture({ sessions }: { sessions: AgentSession[] }) {
 
   useEffect(() => {
     return () => {
-      whiteboardTex.dispose();
       skyTex.dispose();
     };
-  }, [whiteboardTex, skyTex]);
+  }, [skyTex]);
+
+  useEffect(() => {
+    return () => {
+      whiteboardTex.dispose();
+    };
+  }, [whiteboardTex]);
 
   return (
     <group>
@@ -428,7 +504,7 @@ export function LoftArchitecture({ sessions }: { sessions: AgentSession[] }) {
         position={[0, 2.1, -5.6]}
         receiveShadow
       >
-        <meshStandardMaterial color="#edf2f7" roughness={0.85} />
+        <meshStandardMaterial color={palette.wallColor} roughness={0.85} />
       </RoundedBox>
 
       {/* Warm Oak Baseboard Trim */}
@@ -458,7 +534,7 @@ export function LoftArchitecture({ sessions }: { sessions: AgentSession[] }) {
             map={boardTex}
             emissiveMap={boardTex}
             emissive="#ffffff"
-            emissiveIntensity={0.45}
+            emissiveIntensity={theme === "evening" ? 0.8 : 0.45}
             roughness={0.3}
           />
         </mesh>
@@ -479,23 +555,23 @@ export function LoftArchitecture({ sessions }: { sessions: AgentSession[] }) {
         </mesh>
       </group>
 
-      {/* Left Architectural Wall with Recessed Daylight Sky-and-Clouds Loft Windows */}
+      {/* Left Architectural Wall with Recessed Loft Windows */}
       <group position={[-7.95, 0, 0]}>
         <mesh position={[0, 0.65, 0]} receiveShadow>
           <boxGeometry args={[0.28, 1.3, 11.4]} />
-          <meshStandardMaterial color="#e8eef5" roughness={0.85} />
+          <meshStandardMaterial color={palette.leftWallColor} roughness={0.85} />
         </mesh>
         <mesh position={[0, 3.85, 0]} receiveShadow>
           <boxGeometry args={[0.28, 0.7, 11.4]} />
-          <meshStandardMaterial color="#e8eef5" roughness={0.85} />
+          <meshStandardMaterial color={palette.leftWallColor} roughness={0.85} />
         </mesh>
         <mesh position={[0, 2.1, -4.7]} receiveShadow>
           <boxGeometry args={[0.28, 4.2, 2.0]} />
-          <meshStandardMaterial color="#e8eef5" roughness={0.85} />
+          <meshStandardMaterial color={palette.leftWallColor} roughness={0.85} />
         </mesh>
         <mesh position={[0, 2.1, 4.7]} receiveShadow>
           <boxGeometry args={[0.28, 4.2, 2.0]} />
-          <meshStandardMaterial color="#e8eef5" roughness={0.85} />
+          <meshStandardMaterial color={palette.leftWallColor} roughness={0.85} />
         </mesh>
 
         {/* Recessed Sky + Fluffy Clouds Window Backdrop */}
@@ -588,7 +664,16 @@ export const LOUNGE_SPOTS: LoungeSpot[] = [
   },
 ];
 
-export function LoungeArea({ position }: { position: [number, number, number] }) {
+export function LoungeArea({
+  position,
+  theme,
+}: {
+  position: [number, number, number];
+  theme: ResolvedTheme;
+}) {
+  const palette = LIGHTING_PALETTES[theme];
+  const isEvening = theme === "evening";
+
   return (
     <group position={position}>
       {/* Cozy Woven Lounge Rug */}
@@ -599,7 +684,7 @@ export function LoungeArea({ position }: { position: [number, number, number] })
         position={[0.1, 0.01, 0.2]}
         receiveShadow
       >
-        <meshStandardMaterial color="#cbd5e1" roughness={0.95} />
+        <meshStandardMaterial color={palette.loungeRugColor} roughness={0.95} />
       </RoundedBox>
 
       {/* Pantry / Coffee Bar Counter at back of lounge */}
@@ -799,6 +884,36 @@ export function LoungeArea({ position }: { position: [number, number, number] })
 
       {/* Corner Potted Plant beside Coffee Bar */}
       <PottedPlant position={[1.55, 0, -2.0]} scale={1.08} />
+
+      {/* Warm Standing Floor Lamp beside Sofa (switches on in Evening mode!) */}
+      <group position={[1.48, 0, -0.02]}>
+        <mesh position={[0, 0.025, 0]} castShadow>
+          <cylinderGeometry args={[0.2, 0.22, 0.05, 18]} />
+          <meshStandardMaterial color="#334155" metalness={0.5} roughness={0.4} />
+        </mesh>
+        <mesh position={[0, 0.9, 0]} castShadow>
+          <cylinderGeometry args={[0.024, 0.028, 1.75, 12]} />
+          <meshStandardMaterial color="#475569" metalness={0.55} roughness={0.35} />
+        </mesh>
+        <mesh position={[0, 1.82, 0]} castShadow>
+          <cylinderGeometry args={[0.18, 0.28, 0.36, 20, 1, false]} />
+          <meshStandardMaterial
+            color="#fef3c7"
+            emissive="#f59e0b"
+            emissiveIntensity={isEvening ? 1.55 : 0.08}
+            roughness={0.65}
+          />
+        </mesh>
+        {isEvening && (
+          <pointLight
+            position={[0, 1.65, 0.1]}
+            color="#ffcf7d"
+            intensity={palette.warmLampIntensity}
+            distance={10}
+            decay={1.6}
+          />
+        )}
+      </group>
     </group>
   );
 }

@@ -8,6 +8,7 @@ interface WorkstationComputerProps {
   state: ActivityState;
   stateColor: string;
   accentColor: string;
+  screenBoost: number;
 }
 
 const screenTextureCache = new Map<string, THREE.CanvasTexture>();
@@ -88,6 +89,7 @@ export function WorkstationComputer({
   state,
   stateColor,
   accentColor,
+  screenBoost,
 }: WorkstationComputerProps) {
   const monitorMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const laptopMatRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -107,17 +109,17 @@ export function WorkstationComputer({
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    const glow = isActive ? 0.85 + Math.sin(t * 3.8) * 0.15 : 0.16;
+    const glow = (isActive ? 0.85 + Math.sin(t * 3.8) * 0.15 : 0.16) * screenBoost;
     if (monitorMatRef.current) {
       monitorMatRef.current.emissiveIntensity = glow;
     }
     if (laptopMatRef.current) {
-      laptopMatRef.current.emissiveIntensity = glow * 0.9;
+      laptopMatRef.current.emissiveIntensity = glow * 0.95;
     }
     if (beaconMatRef.current) {
       beaconMatRef.current.emissiveIntensity = isUrgent
-        ? 1.7 + Math.sin(t * 9.5) * 1.1
-        : 0.35;
+        ? (1.7 + Math.sin(t * 9.5) * 1.1) * screenBoost
+        : 0.45 * screenBoost;
     }
   });
 
