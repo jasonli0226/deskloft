@@ -19,6 +19,7 @@ interface CameraRigProps {
   room: Room;
   /** True when the selected agent has no place in the scene, so the whole room is shown. */
   selectionHasNoPlace: boolean;
+  selectedSessionId: string | null;
   focusTarget: Vec3 | null;
   focusNonce: number;
   resetNonce: number;
@@ -27,6 +28,7 @@ interface CameraRigProps {
 export function CameraRig({
   room,
   selectionHasNoPlace,
+  selectedSessionId,
   focusTarget,
   focusNonce,
   resetNonce,
@@ -50,7 +52,7 @@ export function CameraRig({
   /** Whether the user is looking at the overview and has not moved the camera. */
   const inOverview = useRef(true);
 
-  // Every event creates a new layout, but only a new position may move the camera.
+  // Every event creates a new layout, but only a new selection or position may move the camera.
   const focusKey = focusTarget?.join();
   useEffect(() => {
     if (focusTarget) {
@@ -60,7 +62,7 @@ export function CameraRig({
       animating.current = true;
       inOverview.current = false;
     }
-  }, [focusKey, focusNonce]);
+  }, [selectedSessionId, focusKey, focusNonce]);
 
   const showOverview = () => {
     desiredPos.current.set(...overview.position);

@@ -240,6 +240,7 @@ export function LoftScene({
         selectionHasNoPlace={layout.withoutDesk.some((a) =>
           [a.session, ...a.subagents].some((s) => s.sessionId === selectedSessionId)
         )}
+        selectedSessionId={selectedSessionId}
         focusTarget={focusTarget}
         focusNonce={cameraFocusNonce}
         resetNonce={cameraResetNonce}
