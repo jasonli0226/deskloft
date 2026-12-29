@@ -1,7 +1,12 @@
 import { ContactShadows, Grid, OrbitControls, RoundedBox } from "@react-three/drei";
-import { AgentAvatar, type LoungeSpot } from "./AgentAvatar";
+import { AgentAvatar } from "./AgentAvatar";
 import { DeskStation } from "./DeskStation";
-import { LoftArchitecture, LoungeArea } from "./OfficeProps";
+import {
+  LOUNGE_ORIGIN,
+  LOUNGE_SPOTS,
+  LoftArchitecture,
+  LoungeArea,
+} from "./OfficeProps";
 import type { AgentSession } from "../types";
 
 interface LoftSceneProps {
@@ -14,30 +19,26 @@ function deskPositionForIndex(index: number): [number, number, number] {
   const cols = 2;
   const col = index % cols;
   const row = Math.floor(index / cols);
-  // Subtle horizontal stagger prevents front pills from overlapping back desks
   const staggerX = row % 2 === 1 ? 0.35 : 0;
   const x = (col - 0.5) * 3.55 - 1.65 + staggerX;
   const z = (row - 0.5) * 3.45 - 0.1;
   return [x, 0, z];
 }
 
-// Lounge coordinates anchored to LoungeArea at [3.85, 0, -0.1]
-const LOUNGE_SPOTS: LoungeSpot[] = [
-  // Left sofa cushion (facing desks & camera at -1.02 rad)
-  { position: [4.26, 0.06, 1.38], rotationY: -1.02, seated: true },
-  // Right sofa cushion
-  { position: [4.62, 0.06, 0.78], rotationY: -1.02, seated: true },
-  // Standing by espresso machine on the coffee bar
-  { position: [3.62, 0, -0.98], rotationY: -0.35, seated: false },
-  // Chilling beside the round coffee table
-  { position: [3.15, 0, 0.35], rotationY: 0.75, seated: false },
-];
-
 export function LoftScene({
   sessions,
   selectedSessionId,
   onSelectSession,
 }: LoftSceneProps) {
+  // Assign idle sessions in order so the first two idle agents always sit on the sofa cushions
+  const idleOrder = new Map<string, number>();
+  let idleCounter = 0;
+  for (const s of sessions) {
+    if (s.state === "idle") {
+      idleOrder.set(s.sessionId, idleCounter++);
+    }
+  }
+
   return (
     <>
       <color attach="background" args={["#d8e6f3"]} />
@@ -106,13 +107,14 @@ export function LoftScene({
       {/* L-Shaped Office Architecture, Sky Windows, Live Telemetry Wall, Whiteboard, Server Rack, Bookshelf */}
       <LoftArchitecture sessions={sessions} />
 
-      {/* Right-Side Pantry & Cozy Lounge Zone (framed inside default view) */}
-      <LoungeArea position={[3.85, 0, -0.1]} />
+      {/* Right-Side Pantry & Forward-Facing Lounge Zone */}
+      <LoungeArea position={LOUNGE_ORIGIN} />
 
       {/* Agent Desks + Independent Walking Chibi Buddies */}
       {sessions.map((session, idx) => {
         const deskPos = deskPositionForIndex(idx);
-        const loungeSpot = LOUNGE_SPOTS[idx % LOUNGE_SPOTS.length];
+        const spotIndex = idleOrder.get(session.sessionId) ?? idx;
+        const loungeSpot = LOUNGE_SPOTS[spotIndex % LOUNGE_SPOTS.length];
         return (
           <group key={session.sessionId}>
             <DeskStation

@@ -7,13 +7,8 @@ import {
   type AgentSession,
 } from "../types";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
+import type { LoungeSpot } from "./OfficeProps";
 import { StatusBadge3D } from "./StatusBadge3D";
-
-export interface LoungeSpot {
-  position: [number, number, number];
-  rotationY: number;
-  seated: boolean;
-}
 
 interface AgentAvatarProps {
   session: AgentSession;
