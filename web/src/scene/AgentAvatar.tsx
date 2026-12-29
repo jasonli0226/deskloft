@@ -9,6 +9,91 @@ interface AgentAvatarProps {
   state: ActivityState;
 }
 
+interface ChibiArmProps {
+  side: "left" | "right";
+  color: string;
+  armRef: React.RefObject<Group | null>;
+}
+
+/**
+ * Smooth vinyl chibi arm + oversized sculpted mitten hand with thumb,
+ * hanging along -Y in local space so negative X rotation swings forward (+Z) onto the desk.
+ */
+function ChibiArm({ side, color, armRef }: ChibiArmProps) {
+  const sign = side === "left" ? -1 : 1;
+
+  return (
+    <group ref={armRef} position={[sign * 0.23, 0.77, 0.04]}>
+      {/* Smooth shoulder blend */}
+      <mesh castShadow>
+        <sphereGeometry args={[0.072, 16, 14]} />
+        <meshPhysicalMaterial
+          color={color}
+          roughness={0.28}
+          metalness={0.02}
+          clearcoat={0.32}
+          clearcoatRoughness={0.28}
+        />
+      </mesh>
+
+      {/* Plump tapered vinyl arm */}
+      <mesh position={[sign * 0.02, -0.11, 0]} rotation={[0, 0, sign * 0.14]} castShadow>
+        <cylinderGeometry args={[0.058, 0.072, 0.22, 16]} />
+        <meshPhysicalMaterial
+          color={color}
+          roughness={0.28}
+          metalness={0.02}
+          clearcoat={0.32}
+          clearcoatRoughness={0.28}
+        />
+      </mesh>
+
+      {/* Expressive Oversized Mitten Hand (palm + rounded finger pad + distinct thumb) */}
+      <group position={[sign * 0.045, -0.25, 0.015]} rotation={[0.18, 0, sign * 0.08]}>
+        {/* Main rounded palm */}
+        <mesh scale={[1.05, 1.15, 0.74]} castShadow>
+          <sphereGeometry args={[0.086, 18, 16]} />
+          <meshPhysicalMaterial
+            color={color}
+            roughness={0.26}
+            metalness={0.02}
+            clearcoat={0.34}
+            clearcoatRoughness={0.26}
+          />
+        </mesh>
+
+        {/* Soft finger-pad extension for expressive mitten silhouette */}
+        <mesh position={[sign * 0.01, -0.068, 0.008]} scale={[0.92, 0.85, 0.65]} castShadow>
+          <sphereGeometry args={[0.064, 16, 14]} />
+          <meshPhysicalMaterial
+            color={color}
+            roughness={0.26}
+            metalness={0.02}
+            clearcoat={0.34}
+            clearcoatRoughness={0.26}
+          />
+        </mesh>
+
+        {/* Distinct cute tapered thumb on the inner side */}
+        <mesh
+          position={[-sign * 0.072, -0.015, 0.022]}
+          rotation={[0.25, 0, -sign * 0.85]}
+          castShadow
+        >
+          <capsuleGeometry args={[0.028, 0.052, 8, 12]} />
+          <meshPhysicalMaterial
+            color={color}
+            roughness={0.26}
+            metalness={0.02}
+            clearcoat={0.34}
+            clearcoatRoughness={0.26}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 export function AgentAvatar({ agentKind, state }: AgentAvatarProps) {
   const rootRef = useRef<Group>(null);
   const headRef = useRef<Group>(null);
@@ -41,64 +126,76 @@ export function AgentAvatar({ agentKind, state }: AgentAvatarProps) {
     }
 
     // Gentle idle breathing squash-and-stretch
-    const breathe = Math.sin(t * 2.4) * 0.025;
+    const breathe = Math.sin(t * 2.4) * 0.022;
     rootRef.current.scale.set(1 - breathe * 0.5, 1 + breathe, 1 - breathe * 0.5);
     rootRef.current.position.y = 0;
 
+    // Baseline relaxed forward posture (negative X rotates -Y arm forward toward +Z)
     headRef.current.rotation.set(0, 0, 0);
-    leftArmRef.current.rotation.set(0.55, 0, 0.25);
-    rightArmRef.current.rotation.set(0.55, 0, -0.25);
+    leftArmRef.current.rotation.set(-0.55, 0, -0.18);
+    rightArmRef.current.rotation.set(-0.55, 0, 0.18);
 
     switch (state) {
       case "coding":
       case "terminal": {
-        const speed = state === "coding" ? 15 : 10;
-        leftArmRef.current.rotation.x = 0.85 + Math.sin(t * speed) * 0.26;
-        rightArmRef.current.rotation.x = 0.85 + Math.cos(t * speed) * 0.26;
-        headRef.current.rotation.x = 0.1 + Math.sin(t * 5) * 0.04;
-        headRef.current.rotation.z = Math.sin(t * 3.2) * 0.06;
+        const speed = state === "coding" ? 14 : 9.5;
+        // Both mitten hands reach forward over keyboard and tap rhythmically
+        leftArmRef.current.rotation.x = -1.08 + Math.sin(t * speed) * 0.18;
+        leftArmRef.current.rotation.z = 0.24;
+        rightArmRef.current.rotation.x = -1.08 + Math.cos(t * speed) * 0.18;
+        rightArmRef.current.rotation.z = -0.24;
+        headRef.current.rotation.x = 0.09 + Math.sin(t * 4.5) * 0.035;
+        headRef.current.rotation.z = Math.sin(t * 2.8) * 0.055;
         break;
       }
       case "reading":
       case "browsing": {
-        headRef.current.rotation.y = Math.sin(t * 2.0) * 0.34;
-        headRef.current.rotation.x = 0.06;
-        leftArmRef.current.rotation.x = 0.65;
-        rightArmRef.current.rotation.x = 0.65;
+        // Right hand gently moves mouse on desk, left hand rests forward
+        headRef.current.rotation.y = Math.sin(t * 1.9) * 0.3;
+        headRef.current.rotation.x = 0.05;
+        leftArmRef.current.rotation.x = -0.82;
+        leftArmRef.current.rotation.z = 0.16;
+        rightArmRef.current.rotation.x = -1.02;
+        rightArmRef.current.rotation.z = -0.14 + Math.sin(t * 2.6) * 0.12;
         break;
       }
       case "thinking": {
-        headRef.current.rotation.z = Math.sin(t * 2.1) * 0.12;
-        headRef.current.rotation.x = -0.08;
-        rightArmRef.current.rotation.x = 1.35;
-        rightArmRef.current.rotation.z = 0.35;
+        // Cute hand-on-chin pose with right mitten, left rests on desk
+        headRef.current.rotation.z = Math.sin(t * 2.0) * 0.1;
+        headRef.current.rotation.x = -0.06;
+        leftArmRef.current.rotation.x = -0.85;
+        leftArmRef.current.rotation.z = 0.18;
+        rightArmRef.current.rotation.x = -1.92 + Math.sin(t * 2.0) * 0.05;
+        rightArmRef.current.rotation.z = -0.52;
         break;
       }
       case "waiting_approval": {
-        // Excited hop + waving both stubby arms toward the user!
-        rootRef.current.position.y = Math.abs(Math.sin(t * 6.5)) * 0.16;
-        leftArmRef.current.rotation.x = -2.35;
-        leftArmRef.current.rotation.z = 0.45 + Math.sin(t * 9) * 0.3;
-        rightArmRef.current.rotation.x = -2.35;
-        rightArmRef.current.rotation.z = -0.45 - Math.sin(t * 9) * 0.3;
-        headRef.current.rotation.z = Math.sin(t * 5) * 0.14;
+        // Excited hop + both oversized mitten hands raised high waving!
+        rootRef.current.position.y = Math.abs(Math.sin(t * 6.2)) * 0.15;
+        leftArmRef.current.rotation.x = -2.65;
+        leftArmRef.current.rotation.z = -0.45 + Math.sin(t * 9) * 0.28;
+        rightArmRef.current.rotation.x = -2.65;
+        rightArmRef.current.rotation.z = 0.45 - Math.sin(t * 9) * 0.28;
+        headRef.current.rotation.z = Math.sin(t * 5) * 0.12;
         break;
       }
       case "error": {
-        // Dizzy head tilt + cute hands near cheeks
-        headRef.current.rotation.x = 0.16;
-        headRef.current.rotation.z = Math.sin(t * 10) * 0.12;
-        leftArmRef.current.rotation.x = -1.35;
-        leftArmRef.current.rotation.z = 0.35;
-        rightArmRef.current.rotation.x = -1.35;
-        rightArmRef.current.rotation.z = -0.35;
+        // Cute "oh no!" hands raised near cheeks + dizzy head shake
+        headRef.current.rotation.x = 0.14;
+        headRef.current.rotation.z = Math.sin(t * 9) * 0.11;
+        leftArmRef.current.rotation.x = -2.1;
+        leftArmRef.current.rotation.z = 0.42;
+        rightArmRef.current.rotation.x = -2.1;
+        rightArmRef.current.rotation.z = -0.42;
         break;
       }
       case "idle": {
-        headRef.current.rotation.z = Math.sin(t * 1.1) * 0.08;
+        headRef.current.rotation.z = Math.sin(t * 1.1) * 0.07;
         headRef.current.rotation.y = Math.sin(t * 0.8) * 0.12;
-        leftArmRef.current.rotation.x = 0.25;
-        rightArmRef.current.rotation.x = 0.25;
+        leftArmRef.current.rotation.x = -0.42;
+        leftArmRef.current.rotation.z = -0.22;
+        rightArmRef.current.rotation.x = -0.42;
+        rightArmRef.current.rotation.z = 0.22;
         break;
       }
       default:
@@ -117,14 +214,14 @@ export function AgentAvatar({ agentKind, state }: AgentAvatarProps) {
         <sphereGeometry args={[0.22, 24, 20]} />
         <meshPhysicalMaterial
           color={color}
-          roughness={0.32}
+          roughness={0.3}
           metalness={0.02}
           clearcoat={0.28}
-          clearcoatRoughness={0.32}
+          clearcoatRoughness={0.3}
         />
       </mesh>
 
-      {/* Subtle Glowing Chest Emblem (nod to reference buddy) */}
+      {/* Subtle Glowing Chest Emblem */}
       <mesh position={[0, 0.68, 0.195]}>
         <torusGeometry args={[0.055, 0.012, 10, 20]} />
         <meshBasicMaterial color="#ffffff" transparent opacity={0.5} />
@@ -165,64 +262,18 @@ export function AgentAvatar({ agentKind, state }: AgentAvatarProps) {
         </mesh>
       </group>
 
-      {/* Chubby Left Arm + Oversized Mitten Hand */}
-      <group ref={leftArmRef} position={[-0.24, 0.78, 0.04]}>
-        <mesh position={[-0.04, -0.11, 0.04]} rotation={[0.3, 0, 0.25]} castShadow>
-          <capsuleGeometry args={[0.065, 0.16, 10, 14]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.32}
-            clearcoat={0.25}
-          />
-        </mesh>
-        {/* Mitten Hand + Tiny Thumb */}
-        <mesh position={[-0.08, -0.24, 0.11]} scale={[1.1, 0.95, 1.15]} castShadow>
-          <sphereGeometry args={[0.09, 16, 14]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.3}
-            clearcoat={0.28}
-          />
-        </mesh>
-        <mesh position={[-0.01, -0.22, 0.17]} castShadow>
-          <sphereGeometry args={[0.042, 12, 10]} />
-          <meshPhysicalMaterial color={color} roughness={0.3} clearcoat={0.28} />
-        </mesh>
-      </group>
-
-      {/* Chubby Right Arm + Oversized Mitten Hand */}
-      <group ref={rightArmRef} position={[0.24, 0.78, 0.04]}>
-        <mesh position={[0.04, -0.11, 0.04]} rotation={[0.3, 0, -0.25]} castShadow>
-          <capsuleGeometry args={[0.065, 0.16, 10, 14]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.32}
-            clearcoat={0.25}
-          />
-        </mesh>
-        {/* Mitten Hand + Tiny Thumb */}
-        <mesh position={[0.08, -0.24, 0.11]} scale={[1.1, 0.95, 1.15]} castShadow>
-          <sphereGeometry args={[0.09, 16, 14]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.3}
-            clearcoat={0.28}
-          />
-        </mesh>
-        <mesh position={[0.01, -0.22, 0.17]} castShadow>
-          <sphereGeometry args={[0.042, 12, 10]} />
-          <meshPhysicalMaterial color={color} roughness={0.3} clearcoat={0.28} />
-        </mesh>
-      </group>
+      {/* Expressive Vinyl Arms & Sculpted Mitten Hands */}
+      <ChibiArm side="left" color={color} armRef={leftArmRef} />
+      <ChibiArm side="right" color={color} armRef={rightArmRef} />
 
       {/* Stubby Cute Seated Legs */}
       <mesh position={[-0.1, 0.42, 0.14]} rotation={[1.25, 0, 0.12]} castShadow>
         <capsuleGeometry args={[0.058, 0.18, 10, 14]} />
-        <meshPhysicalMaterial color={color} roughness={0.34} clearcoat={0.22} />
+        <meshPhysicalMaterial color={color} roughness={0.32} clearcoat={0.24} />
       </mesh>
       <mesh position={[0.1, 0.42, 0.14]} rotation={[1.25, 0, -0.12]} castShadow>
         <capsuleGeometry args={[0.058, 0.18, 10, 14]} />
-        <meshPhysicalMaterial color={color} roughness={0.34} clearcoat={0.22} />
+        <meshPhysicalMaterial color={color} roughness={0.32} clearcoat={0.24} />
       </mesh>
     </group>
   );
