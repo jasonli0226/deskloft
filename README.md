@@ -74,5 +74,5 @@ cd web && pnpm test && pnpm build
 ## Security Defaults
 
 - `deskloft hub` binds strictly to `127.0.0.1:4517` by default.
-- Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections.
+- Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page asks for it; it does not belong in the URL.
 - The redactor scrubs home paths, API keys, bearer tokens, and `.env` assignments before events enter state or leave the host.

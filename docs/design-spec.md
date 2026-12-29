@@ -141,6 +141,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
 
 - **Safe-by-default networking:** `deskloft hub` binds strictly to `127.0.0.1:4517` by default. Multi-PC LAN access requires explicit `--lan` and a required bearer token (`--token` / `DESKLOFT_TOKEN`).
 - **Browser origin guard:** Requests whose `Origin` does not match the served scheme and `Host` are rejected. The scheme is `http`, or `X-Forwarded-Proto` behind a TLS proxy. Without a token, `Host` must be loopback, which blocks DNS rebinding.
+- **Token handling in the browser:** The web client keeps the token in session storage and sends it as a WebSocket subprotocol (`deskloft.token.<hex>`), next to `deskloft.v1`, which the hub selects. The hub does not accept tokens in URLs.
 - **Bounded ingestion:** Event bodies are limited to 256 KiB, live sessions to 500, and redelivered event IDs are ignored. `/api/v1/health` reports the session count only to authorized callers.
 - **Strict Redaction Pipeline:** Runs inside each Node before events leave the host. Strips home directories, API keys, bearer tokens, private key headers, and `.env` assignments. Never emits raw file contents or full prompt bodies by default.
 - **Resource Budgets:** Rust daemon `< 1%` CPU and `< 15 MB` RSS; 3D client targets 60 FPS active and pauses when hidden.

@@ -30,6 +30,7 @@
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
+- `web/src/auth.ts` — Hub token in the browser: session storage and the WebSocket subprotocol, never a URL.
 - `docs/design-spec.md` — System design spec and roadmap.
 - `docs/setup-guide.md` — User setup manual, per-agent configuration, UI controls, and troubleshooting.
 
