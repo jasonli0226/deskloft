@@ -161,14 +161,14 @@ export function WorkstationComputer({
         <meshStandardMaterial color="#f8fafc" roughness={0.35} />
       </RoundedBox>
 
-      {/* PRIMARY STUDIO MONITOR (left wing, angled inward so screen is visible to buddy AND camera!) */}
-      <group position={[-0.56, 0, 0.06]} rotation={[0, 0.72, 0]}>
+      {/* PRIMARY STUDIO MONITOR (left wing, angled inward toward buddy at (0, -Z)) */}
+      <group position={[-0.56, 0, 0.08]} rotation={[0, -0.58, 0]}>
         {/* Aluminum Base Plate */}
-        <RoundedBox args={[0.24, 0.016, 0.16]} radius={0.006} smoothness={2} position={[0, 0.008, 0]} castShadow>
+        <RoundedBox args={[0.24, 0.016, 0.16]} radius={0.006} smoothness={2} position={[0, 0.008, 0.02]} castShadow>
           <meshStandardMaterial color="#cbd5e1" metalness={0.6} roughness={0.3} />
         </RoundedBox>
-        {/* Neck / Stand Column */}
-        <mesh position={[0, 0.13, 0.035]} rotation={[0.14, 0, 0]} castShadow>
+        {/* Neck / Stand Column leaning cleanly into rear VESA mount */}
+        <mesh position={[0, 0.13, 0.045]} rotation={[-0.12, 0, 0]} castShadow>
           <boxGeometry args={[0.055, 0.24, 0.025]} />
           <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.28} />
         </mesh>
@@ -206,8 +206,8 @@ export function WorkstationComputer({
         </group>
       </group>
 
-      {/* SECONDARY OPEN ALUMINUM LAPTOP (right wing, angled so glowing screen & keyboard read clearly) */}
-      <group position={[0.56, 0, 0.04]} rotation={[0, -0.52, 0]}>
+      {/* SECONDARY OPEN ALUMINUM LAPTOP (right wing, angled inward toward buddy at (0, -Z)) */}
+      <group position={[0.56, 0, 0.06]} rotation={[0, 0.52, 0]}>
         {/* Aluminum Base Deck */}
         <RoundedBox args={[0.44, 0.018, 0.3]} radius={0.007} smoothness={2} position={[0, 0.009, 0]} castShadow>
           <meshStandardMaterial color="#e2e8f0" metalness={0.55} roughness={0.28} />
