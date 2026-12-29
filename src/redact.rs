@@ -19,9 +19,19 @@ fn cli_secret_flag_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
         Regex::new(
-            r#"(?i)(--?(?:token|password|passwd|secret|api[-_]?key|auth[-_]?token|access[-_]?token)\s+)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|[^\s'"]+)"#,
+            r#"(?i)((?:--?(?:token|password|passwd|secret|api[-_]?key|auth[-_]?token|access[-_]?token|user)\s+|-u\s+))(?:"(?:\\.|[^"\\])*"?|'[^']*'?|[^\s'"]+)"#,
         )
         .expect("valid static cli flag secret regex")
+    })
+}
+
+fn header_secret_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(
+            r#"(?i)((?:authorization|proxy-authorization|cookie|x-api-key|api-key|x-auth-token)\s*:\s*)(?:[^'"\r\n]+)"#,
+        )
+        .expect("valid static header secret regex")
     })
 }
 
@@ -72,6 +82,9 @@ pub fn redact_text_with_limit(input: &str, max_len: usize) -> String {
     }
 
     sanitized = cli_secret_flag_pattern()
+        .replace_all(&sanitized, "$1[REDACTED]")
+        .into_owned();
+    sanitized = header_secret_pattern()
         .replace_all(&sanitized, "$1[REDACTED]")
         .into_owned();
 
@@ -182,6 +195,14 @@ mod tests {
         assert_eq!(
             redact_text("deskloft hub --token hunter2 --lan"),
             "deskloft hub --token [REDACTED] --lan"
+        );
+        assert_eq!(
+            redact_text("curl -u admin:hunter2 https://internal.example/api"),
+            "curl -u [REDACTED] https://internal.example/api"
+        );
+        assert_eq!(
+            redact_text("curl -H 'X-Api-Key: hunter2' https://internal.example/api"),
+            "curl -H 'X-Api-Key: [REDACTED]' https://internal.example/api"
         );
         let cli_flags = redact_text(r#"cli --api-key="sk-secret-123" --password='p w'"#);
         assert!(!cli_flags.contains("sk-secret-123"), "{cli_flags}");

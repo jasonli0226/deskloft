@@ -136,25 +136,27 @@ fn patched_file(patch: &str) -> Option<String> {
     paths.next().map(|path| path.trim().to_string())
 }
 
-/// Extracts the numeric exit code from the Codex output header, when present.
-pub fn exit_code(output: &Value) -> Option<i64> {
+fn exit_code_header(output: &Value) -> Option<&str> {
     let text = output.as_str().or_else(|| output.pointer("/0/text")?.as_str());
     let lines: Vec<&str> = text.unwrap_or_default().lines().collect();
     // Without the marker there is no header, only text from the tool.
     let end = lines.iter().position(|line| *line == OUTPUT_MARKER)?;
-    lines[..end]
-        .iter()
-        .filter_map(|line| {
-            EXIT_CODE_HEADERS
-                .iter()
-                .find_map(|prefix| line.strip_prefix(prefix))
-        })
-        .find_map(|code| code.trim().parse::<i64>().ok())
+    lines[..end].iter().find_map(|line| {
+        EXIT_CODE_HEADERS
+            .iter()
+            .find_map(|prefix| line.strip_prefix(prefix))
+            .map(str::trim)
+    })
+}
+
+/// Extracts the numeric exit code from the Codex output header, when present.
+pub fn exit_code(output: &Value) -> Option<i64> {
+    exit_code_header(output)?.parse::<i64>().ok()
 }
 
 /// Whether the header Codex puts above command output reports a non-zero exit code.
 pub fn has_failed(output: &Value) -> bool {
-    exit_code(output).is_some_and(|code| code != 0)
+    exit_code_header(output).is_some_and(|code| code != "0")
 }
 
 #[cfg(test)]
@@ -234,6 +236,7 @@ mod tests {
             (json!("Chunk ID: a\nWall time: 1.0 seconds\nProcess exited with code 1\nOutput:\nx"), true),
             (json!("Wall time: 1.0 seconds\nProcess exited with code 0\nOutput:\nx"), false),
             (json!("Exit code: 101\nWall time: 1 seconds\nOutput:\nx"), true),
+            (json!("Exit code: SIGKILL\nWall time: 1 seconds\nOutput:\nx"), true),
             (json!("Exit code: 0\nOutput:\nExit code: 1"), false),
             (json!("Process running with session ID 5\nOutput:\n"), false),
             (json!([{"type": "input_text", "text": "Exit code: 2\nOutput:\n"}]), true),
@@ -250,6 +253,10 @@ mod tests {
         assert_eq!(
             exit_code(&json!("Process exited with code 0\nOutput:\nx")),
             Some(0)
+        );
+        assert_eq!(
+            exit_code(&json!("Exit code: SIGKILL\nOutput:\nx")),
+            None
         );
     }
 

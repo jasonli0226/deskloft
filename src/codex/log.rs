@@ -5,7 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::call::{exit_code, Call};
+use super::call::{exit_code, has_failed, Call};
 use crate::follow::{TimedEvent, Translate};
 use crate::model::{ActivityState, EventKind, EventPayload};
 
@@ -75,7 +75,7 @@ impl Translator {
         let finished = self.pending.remove(index);
         let code = exit_code(&item["output"]);
         let mut events = Vec::new();
-        if code.is_some_and(|c| c != 0) {
+        if has_failed(&item["output"]) {
             let mut payload = finished.payload();
             payload.exit_code = code;
             events.push((EventKind::Error, payload));
