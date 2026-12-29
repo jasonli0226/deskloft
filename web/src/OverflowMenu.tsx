@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { WaitingAgent } from "./scene/layout.ts";
 import { STATE_COLOR } from "./types";
 
@@ -13,10 +13,22 @@ export function OverflowMenu({
   onSelect: (sessionId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // Capture, because the 3D controls may stop the event.
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOutside, true);
+  }, [open]);
+
   if (agents.length === 0) return null;
 
   return (
-    <div className="overflow-menu">
+    <div className="overflow-menu" ref={menuRef}>
       <button
         type="button"
         className="icon-pill-btn"
@@ -33,7 +45,10 @@ export function OverflowMenu({
               <button
                 type="button"
                 className={session.sessionId === selectedSessionId ? "active" : ""}
-                onClick={() => onSelect(session.sessionId)}
+                onClick={() => {
+                  onSelect(session.sessionId);
+                  setOpen(false);
+                }}
               >
                 <span className="dot" style={{ background: STATE_COLOR[shown.state] }} />
                 <span className="overflow-name">{session.displayName}</span>
