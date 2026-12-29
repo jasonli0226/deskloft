@@ -11,15 +11,22 @@ export interface Selection {
   selectedTerminalId: string | null;
   /** Terminal to select once its desk arrives. */
   awaitedTerminalId: string | null;
+  /**
+   * Changes when the camera has to look for the selection again: on a new choice, but not when
+   * the link of the selected terminal moves, or when the selected session first gets one.
+   */
+  selectionKey: string | null;
 }
 
 type Sessions = Record<string, AgentSession>;
 
 export function selectDesk(sessions: Sessions, sessionId: string | null): Selection {
+  const terminalId = (sessionId && sessions[sessionId]?.terminalId) || null;
   return {
     selectedSessionId: sessionId,
-    selectedTerminalId: (sessionId && sessions[sessionId]?.terminalId) || null,
+    selectedTerminalId: terminalId,
     awaitedTerminalId: null,
+    selectionKey: terminalId ?? sessionId,
   };
 }
 
@@ -54,8 +61,9 @@ function holderOf(
 }
 
 /** Only the selection fields, as callers may pass a larger state object. */
-function pick({ selectedSessionId, selectedTerminalId, awaitedTerminalId }: Selection): Selection {
-  return { selectedSessionId, selectedTerminalId, awaitedTerminalId };
+function pick(selection: Selection): Selection {
+  const { selectedSessionId, selectedTerminalId, awaitedTerminalId, selectionKey } = selection;
+  return { selectedSessionId, selectedTerminalId, awaitedTerminalId, selectionKey };
 }
 
 /** The selection after `msg` has turned the sessions into `sessions`. */
@@ -79,17 +87,8 @@ export function followSelection(
     return { ...pick(selection), selectedSessionId: holder, selectedTerminalId: terminalId };
   }
   if (msg.kind === "session_removed" && msg.session_id === currentId) {
-    return { ...pick(selection), selectedSessionId: null, selectedTerminalId: null };
+    const none = { selectedSessionId: null, selectedTerminalId: null, selectionKey: null };
+    return { ...pick(selection), ...none };
   }
   return { ...pick(selection), selectedTerminalId: terminalId };
-}
-
-/**
- * Changes when the camera has to look for the selection again. A link that moves to another
- * session ID is not such a change.
- */
-export function cameraSelectionKey(
-  selection: Pick<Selection, "selectedSessionId" | "selectedTerminalId">
-): string | null {
-  return selection.selectedTerminalId ?? selection.selectedSessionId;
 }

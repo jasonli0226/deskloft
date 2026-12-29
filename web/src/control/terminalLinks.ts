@@ -27,14 +27,31 @@ export function claimTerminal(sessions: Sessions, upserted: AgentSession): Sessi
   for (const other of Object.values(sessions)) {
     const { sessionId, terminalId } = other;
     if (sessionId === upserted.sessionId || terminalId !== upserted.terminalId) continue;
-    if (isLaunchDesk(sessionId)) {
-      delete next[sessionId];
-    } else {
-      const { terminalId: _id, terminalStatus: _status, ...unlinked } = other;
-      next[sessionId] = unlinked;
-    }
+    if (isLaunchDesk(sessionId)) delete next[sessionId];
+    else next[sessionId] = endedByLink(other);
   }
   return next;
+}
+
+/**
+ * A session that its agent has left for another one, as the hub reports it next: see `unlink`
+ * in `src/desk.rs`. Without this it would count as one more live agent until then.
+ */
+function endedByLink(session: AgentSession): AgentSession {
+  const { terminalId, terminalStatus, activeTool, pid, ...rest } = session;
+  return { ...rest, controlMode: "readonly", state: "offline" };
+}
+
+/**
+ * Sessions that lost their terminal without another session taking it over. The hub has found
+ * that they are not the launched agent, so nothing of that agent may stay with them.
+ */
+export function unlinkedSessions(before: Sessions, after: Sessions, moves: LinkMove[]): string[] {
+  const moved = new Set(moves.map((move) => move.from));
+  return Object.values(before)
+    .filter(({ sessionId: id, terminalId }) => terminalId && !moved.has(id))
+    .map((session) => session.sessionId)
+    .filter((id) => id in after && !after[id].terminalId);
 }
 
 /** The only session of each terminal; a terminal with several is left out. */

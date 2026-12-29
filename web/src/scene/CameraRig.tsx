@@ -19,7 +19,7 @@ interface CameraRigProps {
   room: Room;
   /** True when the selected agent has no place in the scene, so the whole room is shown. */
   selectionHasNoPlace: boolean;
-  /** See `cameraSelectionKey`. */
+  /** See `Selection.selectionKey`. */
   selectionKey: string | null;
   focusTarget: Vec3 | null;
   focusNonce: number;

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { moveSessionMutes } from "./alerts/mutedSessions.ts";
+import { moveSessionMutes, setSessionMuted } from "./alerts/mutedSessions.ts";
 import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth.ts";
 import {
   followSelection,
@@ -7,7 +7,13 @@ import {
   selectTerminalDesk,
   type Selection,
 } from "./control/selection.ts";
-import { claimTerminal, linkMoves, moveKeys, type LinkMove } from "./control/terminalLinks.ts";
+import {
+  claimTerminal,
+  linkMoves,
+  moveKeys,
+  unlinkedSessions,
+  type LinkMove,
+} from "./control/terminalLinks.ts";
 import { reconnectDelayMs } from "./reconnect.ts";
 import type { IdleActivity } from "./scene/idleActivity";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
@@ -85,21 +91,23 @@ function reduceSessions(
   return remaining;
 }
 
-/** Overrides of the sessions that are still there, moved along with their terminals. */
+/** Overrides that stay: moved along with their terminals, and none for `unlinked` sessions. */
 function keptOverrides(
   overrides: Record<string, IdleActivity>,
   moves: LinkMove[],
+  unlinked: string[],
   sessions: Record<string, AgentSession>
 ): Record<string, IdleActivity> {
   const moved = Object.entries(moveKeys(overrides, moves));
-  return Object.fromEntries(moved.filter(([id]) => id in sessions));
+  return Object.fromEntries(moved.filter(([id]) => id in sessions && !unlinked.includes(id)));
 }
 
-export const useLabStore = create<LabStoreState>((set) => ({
+export const useLabStore = create<LabStoreState>((set, get) => ({
   sessions: {},
   selectedSessionId: null,
   selectedTerminalId: null,
   awaitedTerminalId: null,
+  selectionKey: null,
   connected: false,
   tokenStatus: "ok",
   demoMode: false,
@@ -139,19 +147,22 @@ export const useLabStore = create<LabStoreState>((set) => ({
       return { idleOverrides: next };
     }),
 
-  applyMessage: (msg) =>
-    set((state) => {
-      const sessions = reduceSessions(state.sessions, msg);
-      const moves = linkMoves(state.sessions, sessions);
-      // Before subscribers see the new sessions, so that an approval finds the mute.
-      moveSessionMutes(moves);
-      return {
-        sessions,
-        idleOverrides: keptOverrides(state.idleOverrides, moves, sessions),
-        ...(msg.kind === "snapshot" ? { demoMode: msg.demo_mode } : {}),
-        ...followSelection(state, sessions, msg),
-      };
-    }),
+  applyMessage: (msg) => {
+    const state = get();
+    const sessions = reduceSessions(state.sessions, msg);
+    const moves = linkMoves(state.sessions, sessions);
+    const unlinked = unlinkedSessions(state.sessions, sessions, moves);
+    const next = {
+      sessions,
+      idleOverrides: keptOverrides(state.idleOverrides, moves, unlinked, sessions),
+      ...(msg.kind === "snapshot" ? { demoMode: msg.demo_mode } : {}),
+      ...followSelection(state, sessions, msg),
+    };
+    // Before subscribers see the new sessions, so that an approval finds the right mutes.
+    moveSessionMutes(moves);
+    for (const sessionId of unlinked) setSessionMuted(sessionId, false);
+    set(next);
+  },
 }));
 
 /** Reconnects until the hub refuses the token, which `tokenStatus` then reports. */

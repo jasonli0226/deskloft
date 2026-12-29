@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { ContactShadows, Grid, RoundedBox } from "@react-three/drei";
-import { cameraSelectionKey } from "../control/selection.ts";
 import { useLabStore } from "../store";
 import { AgentAvatar } from "./AgentAvatar";
 import { CameraRig } from "./CameraRig";
@@ -43,7 +42,7 @@ export function LoftScene({
   cameraResetNonce,
 }: LoftSceneProps) {
   const palette = LIGHTING_PALETTES[theme];
-  const selectionKey = useLabStore(cameraSelectionKey);
+  const selectionKey = useLabStore((s) => s.selectionKey);
 
   // The room grows to the left and to the front, so its center moves by half of that.
   const { room } = layout;

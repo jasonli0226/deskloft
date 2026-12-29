@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { beforeEach, mock, test } from "node:test";
 import { ALERT_GRACE_MS, createAttentionTracker } from "../src/alerts/attention.ts";
 import { isSessionMuted, setSessionMuted } from "../src/alerts/mutedSessions.ts";
-import { cameraSelectionKey } from "../src/control/selection.ts";
 import { computeLoftLayout, type DeskSlots, type LoftLayout } from "../src/scene/layout.ts";
 import { MAX_DESKS } from "../src/scene/room.ts";
 import { useLabStore } from "../src/store.ts";
@@ -28,6 +27,17 @@ function session(
     ...(terminalId ? { terminalId, terminalStatus: "running" as const } : {}),
   };
 }
+
+const stored = new Map<string, string>();
+Object.assign(globalThis, {
+  window: {
+    localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    },
+  },
+});
+const storedMutes = () => JSON.parse(stored.get("deskloft.mutedSessions") ?? "[]") as string[];
 
 const store = () => useLabStore.getState();
 const upsert = (s: AgentSession) => store().applyMessage({ kind: "session_upsert", session: s });
@@ -122,12 +132,12 @@ test("after /clear the new session keeps the desk and the ended one takes a free
 test("the camera key stays with the terminal and changes with a selection by hand", () => {
   snapshot(session("launch:t1", "idle", "t1"), session("other", "idle"));
   store().selectSession("launch:t1");
-  const key = cameraSelectionKey(store());
+  const key = store().selectionKey;
   upsert(session("s1", "coding", "t1"));
   remove("launch:t1");
-  assert.equal(cameraSelectionKey(store()), key);
+  assert.equal(store().selectionKey, key);
   store().selectSession("other");
-  assert.equal(cameraSelectionKey(store()), "other");
+  assert.equal(store().selectionKey, "other");
 });
 
 test("mute and idle override follow the terminal, and only that agent", () => {
@@ -164,13 +174,112 @@ test("an unmuted terminal does not inherit an old mute of the session it moves t
   assert.equal(isSessionMuted("s2"), false);
 });
 
-test("a released terminal does not mute its new launch desk", () => {
-  snapshot(session("s1", "idle", "t1"));
-  setSessionMuted("s1", true);
-  upsert(session("s1", "idle"));
-  upsert(session("launch:t1", "idle", "t1"));
-  assert.equal(isSessionMuted("launch:t1"), false);
-  assert.equal(isSessionMuted("s1"), true);
+for (const [name, release] of [
+  [
+    "messages",
+    () => {
+      upsert(session("s1", "idle"));
+      upsert(session("launch:t1", "idle", "t1"));
+    },
+  ],
+  ["a snapshot", () => snapshot(session("s1", "idle"), session("launch:t1", "idle", "t1"))],
+] as const) {
+  test(`a released session loses its mute and override, through ${name}`, () => {
+    snapshot(session("launch:t1", "idle", "t1"), session("other", "idle"));
+    setSessionMuted("launch:t1", true);
+    setSessionMuted("other", true);
+    store().setIdleOverride("launch:t1", "coffee");
+    upsert(session("s1", "idle", "t1"));
+    remove("launch:t1");
+    assert.deepEqual(storedMutes().sort(), ["other", "s1"]);
+
+    release();
+
+    assert.equal(isSessionMuted("s1"), false);
+    assert.equal(isSessionMuted("launch:t1"), false);
+    assert.deepEqual(storedMutes(), ["other"]);
+    assert.deepEqual(store().idleOverrides, {});
+  });
+}
+
+/** What the hub makes of a session that its agent has left: see `unlink` in `src/desk.rs`. */
+const ended = (id: string): AgentSession => ({ ...session(id, "offline"), controlMode: "readonly" });
+
+test("claiming a terminal ends the old session as the hub does, without an alert", () => {
+  mock.timers.reset();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  snapshot({ ...session("s1", "waiting_approval", "t1"), activeTool: "Bash", pid: 7 });
+  const alerted: string[] = [];
+  const tracker = createAttentionTracker({
+    onAlert: (s) => alerted.push(s.sessionId),
+    onResolved: () => {},
+  });
+  tracker.update(store().sessions);
+  const unsubscribe = useLabStore.subscribe((s) => tracker.update(s.sessions));
+  upsert(session("s2", "idle", "t1"));
+  const claimed = store().sessions.s1;
+  upsert(ended("s1"));
+  mock.timers.tick(ALERT_GRACE_MS);
+  unsubscribe();
+  mock.timers.reset();
+
+  assert.deepEqual(JSON.parse(JSON.stringify(claimed)), ended("s1"));
+  assert.deepEqual(alerted, []);
+});
+
+/** The messages of `/clear` on t1, checking `check` after each. */
+function clear(layOut: () => LoftLayout, check: (layout: LoftLayout) => void) {
+  for (const message of [session("s2", "idle", "t1"), ended("s1")]) {
+    upsert(message);
+    check(layOut());
+  }
+}
+
+for (const showOffline of [false, true]) {
+  for (const [s1State, bystander] of [
+    ["idle", "offline"],
+    ["coding", "idle"],
+  ] as const) {
+    test(`/clear in a full room costs no desk (offline ${showOffline}, ${bystander} bystander)`, () => {
+      const layOut = loft(showOffline);
+      // One desk stays free for the bystander that is hidden while offline.
+      const workers = Array.from({ length: MAX_DESKS - 2 }, (_, i) =>
+        session(`w${String(i).padStart(2, "0")}`, "coding")
+      );
+      snapshot(session("s1", s1State, "t1"), ...workers, session("zz", bystander));
+      const before = layOut();
+      const desk = deskOf(before, "zz");
+      assert.equal(desk !== undefined, showOffline || bystander !== "offline");
+
+      clear(layOut, (after) => {
+        assert.deepEqual(deskOf(after, "zz")?.position, desk?.position);
+        assert.deepEqual(after.room, before.room);
+      });
+    });
+  }
+}
+
+test("/clear does not make the room grow while offline desks are hidden", () => {
+  const layOut = loft(false);
+  const workers = ["a", "b", "c"].map((id) => session(id, "coding"));
+  snapshot(session("s1", "coding", "t1"), ...workers);
+  const before = layOut();
+  clear(layOut, (after) => {
+    assert.equal(after.primaryDesks.length, before.primaryDesks.length);
+    assert.deepEqual(after.room, before.room);
+  });
+});
+
+test("a session that gets its first terminal does not move the camera", () => {
+  snapshot(session("s1", "idle"), session("other", "idle"));
+  store().selectSession("s1");
+  const key = store().selectionKey;
+  upsert(session("s1", "idle", "t1"));
+  upsert(session("s2", "idle", "t1"));
+  assert.equal(store().selectedSessionId, "s2");
+  assert.equal(store().selectionKey, key);
+  store().selectSession("other");
+  assert.equal(store().selectionKey, "other");
 });
 
 test("an approval as first linked event alerts once, or not at all when muted", () => {
