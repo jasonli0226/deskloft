@@ -168,7 +168,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - **Overview:** Live focus banner, session metadata, activity breakdown, recent files/commands, and parent/child links.
   - **Timeline:** Full-width, filterable activity log with wrapped targets, step duration deltas, and relative + exact timestamps.
   - **Sub-Agents:** Shown with a live count badge whenever a session has children or siblings; displays each sub-agent's state, active tool/target, elapsed time, and one-click jump.
-  - **Control (Phase 3):** Enabled when `controlMode !== "readonly"` for live output streaming, prompt dispatch, approval responses, and interrupts.
+  - **Control (Phase 3):** Enabled when `controlMode !== "readonly"` for a full interactive terminal: live output, prompts, approvals, and interrupts.
 
 ### Information Architecture
 - **Header:** Agent kind badge (`Claude Code`, `Codex CLI`, `Antigravity`, `Pi Agent`, `Custom`), display name, live status pill, session uptime (`startedAt`), live-ticking last activity (`lastEventAt`), prev/next arrows, expand, and close.
@@ -190,8 +190,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - Manual desk dismissal via `DELETE /api/v1/sessions/:id` so stuck or finished desks can be cleared immediately.
   - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `approvalDetail`.
 - **Bi-Directional Control (Phase 3, managed sessions only):**
-  - Inline **Approve / Deny** actions inside the `waiting_approval` banner.
-  - Prompt input bar and **Interrupt (`Ctrl+C`)** for `pty`, `tmux`, and `rpc` sessions (read-only desks omit the disabled input box).
+  - **New agent** button that launches an agent in a project folder, inside a tmux session owned by the hub.
+  - Full interactive terminal in the Control tab for prompts, approvals and interrupts. Read-only desks have no Control tab. See the [command plane design](superpowers/specs/2026-12-30-command-plane-design.md).
   - Optional loopback-only local launcher action (open workspace in editor or focus terminal window).
 
 ---
@@ -218,5 +218,5 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
    - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, per-session alert mute, and idle **Lounge Activity** pin/Auto picker); expressive 3D idle lounge animations (napping with snoring bubble & `Zzz`s, phone, coffee, headphones/music notes, stretching); hardened hub API/origin/token handling and secure per-port hook token storage; one-command source setup (`scripts/start.sh`).
    - **Remaining:** Hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost); configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
 3. **Phase 3 — Bi-Directional Command Plane & Packaging:**
-   - `deskloft run <agent>` PTY wrapper + `tmux` bridge + Inspector Control tab (Approve/Deny, prompt input, interrupt).
+   - Launch agents in `tmux` from the loft + browser terminal in the Inspector Control tab ([design](superpowers/specs/2026-12-30-command-plane-design.md)). `deskloft run <agent>` and a PTY backend without tmux come later.
    - Repo-grouped office islands, single-binary embedded `web/dist` (`rust-embed`), and GitHub Actions release binaries for Ubuntu and macOS.
