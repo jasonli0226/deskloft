@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -90,6 +92,12 @@ pub struct AgentSession {
     /// State held back by the dwell window, applied once the window has passed.
     #[serde(skip)]
     pub pending_state: Option<ActivityState>,
+    /// Counts dwell windows, so a timer can tell whether its own window is still open.
+    #[serde(skip)]
+    pub dwell_window: u64,
+    /// Latest event IDs, used to drop redelivered events.
+    #[serde(skip)]
+    pub seen_event_ids: VecDeque<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
