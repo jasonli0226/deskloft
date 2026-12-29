@@ -51,12 +51,15 @@ impl Translator {
                 self.start_next().into_iter().collect()
             }
             "ERROR_MESSAGE" => vec![(EventKind::Error, EventPayload::default())],
-            "GENERIC" => self.finish_tool(step.status == "ERROR" || step.exit_code.unwrap_or(0) != 0),
+            "GENERIC" => self.finish_tool(
+                step.status == "ERROR" || step.exit_code.unwrap_or(0) != 0,
+                step.exit_code,
+            ),
             _ => Vec::new(),
         }
     }
 
-    fn finish_tool(&mut self, failed: bool) -> Vec<(EventKind, EventPayload)> {
+    fn finish_tool(&mut self, failed: bool, exit_code: Option<i64>) -> Vec<(EventKind, EventPayload)> {
         let Some(finished) = self.queue.pop_front() else {
             return Vec::new();
         };
@@ -64,13 +67,22 @@ impl Translator {
         if failed {
             let payload = EventPayload {
                 target: finished.safe_target(),
+                description: finished.safe_description(),
+                detail: finished.command_detail(),
+                exit_code,
                 tool_name: Some(finished.name),
                 ..Default::default()
             };
             return std::iter::once((EventKind::Error, payload)).chain(next).collect();
         }
         if next.is_none() && !is_bookkeeping(&finished.name) {
-            return vec![(EventKind::ToolEnd, EventPayload::default())];
+            return vec![(
+                EventKind::ToolEnd,
+                EventPayload {
+                    exit_code,
+                    ..Default::default()
+                },
+            )];
         }
         next.into_iter().collect()
     }
@@ -81,6 +93,8 @@ impl Translator {
         let payload = EventPayload {
             tool_name: Some(call.name.clone()),
             target: call.safe_target(),
+            description: call.safe_description(),
+            detail: call.command_detail(),
             ..Default::default()
         };
         Some((EventKind::ToolStart, payload))
@@ -114,10 +128,40 @@ impl ToolCall {
         }
     }
 
+    /// Allowlist of concise human descriptions (redacted before entering state).
+    fn safe_description(&self) -> Option<String> {
+        match self.name.as_str() {
+            "run_command" => self.arg("toolSummary").filter(|s| !s.trim().is_empty()),
+            "invoke_subagent" => self.arg("Role").filter(|s| !s.trim().is_empty()),
+            "read_file" => match (self.int_arg("StartLine"), self.int_arg("EndLine")) {
+                (Some(start), Some(end)) => Some(format!("lines {start}-{end}")),
+                (Some(start), None) => Some(format!("from line {start}")),
+                (None, Some(end)) => Some(format!("up to line {end}")),
+                (None, None) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Loopback-only command preview (redacted by `redact_event` and stripped by hub on `--lan`).
+    fn command_detail(&self) -> Option<String> {
+        if self.name != "run_command" {
+            return None;
+        }
+        self.arg("CommandLine").filter(|s| !s.trim().is_empty())
+    }
+
     /// Values are JSON-encoded strings, except in some older transcripts.
     fn arg(&self, name: &str) -> Option<String> {
         let raw = self.args.get(name)?.as_str()?;
         Some(serde_json::from_str(raw).unwrap_or_else(|_| raw.to_string()))
+    }
+
+    fn int_arg(&self, name: &str) -> Option<u64> {
+        let value = self.args.get(name)?;
+        value
+            .as_u64()
+            .or_else(|| value.as_str()?.trim().parse::<u64>().ok())
     }
 }
 
@@ -211,5 +255,35 @@ mod tests {
             let rows = run(&mut t, calls(json!([{"name": name, "args": args}])));
             assert_eq!(rows, [tool(name, target)]);
         }
+    }
+
+    #[test]
+    fn populates_description_detail_and_exit_code() {
+        let mut t = Translator::default();
+        let start = t.translate(calls(json!([{
+            "name": "run_command",
+            "args": {
+                "CommandLine": "\"cargo test --offline\"",
+                "toolSummary": "\"Run Rust unit tests\"",
+            }
+        }])));
+        assert_eq!(start.len(), 1);
+        assert_eq!(start[0].1.target.as_deref(), Some("cargo test"));
+        assert_eq!(start[0].1.description.as_deref(), Some("Run Rust unit tests"));
+        assert_eq!(start[0].1.detail.as_deref(), Some("cargo test --offline"));
+
+        let end = t.translate(step("GENERIC", json!({"exit_code": 0})));
+        assert_eq!(end.len(), 1);
+        assert_eq!(end[0].0, EventKind::ToolEnd);
+        assert_eq!(end[0].1.exit_code, Some(0));
+
+        let sub = t.translate(calls(json!([{
+            "name": "invoke_subagent",
+            "args": {"TypeName": "\"browser\"", "Role": "\"UI Verifier\""}
+        }])));
+        assert_eq!(sub[0].1.description.as_deref(), Some("UI Verifier"));
+        let failed = t.translate(step("GENERIC", json!({"exit_code": 2})));
+        assert_eq!(failed[0].0, EventKind::Error);
+        assert_eq!(failed[0].1.exit_code, Some(2));
     }
 }

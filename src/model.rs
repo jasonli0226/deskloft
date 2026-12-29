@@ -68,6 +68,14 @@ pub struct ActivityLogItem {
     pub state: ActivityState,
     pub tool_name: Option<String>,
     pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +106,9 @@ pub struct AgentSession {
     /// Latest event IDs, used to drop redelivered events.
     #[serde(skip)]
     pub seen_event_ids: VecDeque<String>,
+    /// Start timestamp of the currently running tool, used to compute duration on completion.
+    #[serde(skip)]
+    pub active_tool_started_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +133,14 @@ pub struct EventPayload {
     pub state: Option<ActivityState>,
     pub tool_name: Option<String>,
     pub target: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+    #[serde(default)]
+    pub exit_code: Option<i64>,
     pub parent_session_id: Option<String>,
     pub workspace_path: Option<String>,
     pub git_branch: Option<String>,

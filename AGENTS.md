@@ -21,13 +21,13 @@
 - `src/watch.rs` — Polling loop shared by transcript adapters.
 - `src/tail.rs` — Incremental JSONL reader shared by transcript adapters.
 - `src/git.rs` — Repository root and branch lookup without spawning `git`.
-- `src/command_summary.rs` — Reduces shell commands to program + subcommand; arguments never leave the hook.
+- `src/command_summary.rs` — Reduces shell commands to program + subcommand summaries across chained segments (skipping leading flags like `git -C <dir>`); arguments never enter `target`.
 - `src/hook.rs` — `deskloft hook`: forwards one payload to the local hub; must stay fast, silent and non-blocking.
 - `src/hook_token.rs` — Hub token stored per port for `deskloft hook`, in a file only the user can read.
 - `src/install.rs` — `deskloft install-hooks`: edits Claude Code settings (dry run by default).
 - `src/process.rs` — `ps`-based liveness and Claude ancestor PID lookup.
 - `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).
-- `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`) and `/ws` broadcaster with localhost/token/Origin checks.
+- `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`, `DELETE /api/v1/sessions/{id}`) and `/ws` broadcaster with localhost/token/Origin checks.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.

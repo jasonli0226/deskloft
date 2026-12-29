@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toggleSessionMuted, useSessionMuted } from "../alerts/mutedSessions";
+import { dismissSession } from "../sessionsApi";
+import { useLabStore } from "../store";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
 import { InspectorOverviewTab } from "./InspectorOverviewTab";
 import { InspectorSubagentsTab } from "./InspectorSubagentsTab";
@@ -71,8 +73,12 @@ export function InspectorPanel({
   const [dragging, setDragging] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("overview");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [dismissing, setDismissing] = useState(false);
+  const [dismissError, setDismissError] = useState<string | null>(null);
   const widthRef = useRef(width);
   widthRef.current = width;
+  const activeSessionRef = useRef(session.sessionId);
+  activeSessionRef.current = session.sessionId;
 
   const isMuted = useSessionMuted(session.sessionId);
 
@@ -84,6 +90,8 @@ export function InspectorPanel({
   // Tick every second while open so uptime and last-active stay live.
   useEffect(() => {
     setNowMs(Date.now());
+    setDismissing(false);
+    setDismissError(null);
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [session.sessionId]);
@@ -127,6 +135,23 @@ export function InspectorPanel({
       : clampInspectorWidth(INSPECTOR_WIDE_WIDTH, viewport);
     setWidth(target);
     saveWidth(target);
+  };
+
+  const handleDismiss = async () => {
+    const targetId = session.sessionId;
+    setDismissing(true);
+    setDismissError(null);
+    const result = await dismissSession(targetId);
+    if (result.ok) {
+      useLabStore
+        .getState()
+        .applyMessage({ kind: "session_removed", session_id: targetId });
+      return;
+    }
+    if (activeSessionRef.current === targetId) {
+      setDismissing(false);
+      setDismissError(result.error ?? "Failed to dismiss desk");
+    }
   };
 
   const banner = useMemo(() => describeFocusBanner(session), [session]);
@@ -238,6 +263,15 @@ export function InspectorPanel({
             </button>
             <button
               type="button"
+              className="toolbar-btn toolbar-btn-danger"
+              disabled={dismissing}
+              onClick={() => void handleDismiss()}
+              title="Remove this desk from the loft immediately (DELETE /api/v1/sessions/:id)"
+            >
+              {dismissing ? "Dismissing…" : "Dismiss"}
+            </button>
+            <button
+              type="button"
               className="toolbar-btn"
               onClick={toggleWidthMode}
               title={isWide ? "Switch to compact width" : "Expand to wide view"}
@@ -273,6 +307,12 @@ export function InspectorPanel({
           >
             ↑ Parent: {parent.displayName}
           </button>
+        )}
+
+        {dismissError && (
+          <div className="dismiss-error" role="alert">
+            {dismissError}
+          </div>
         )}
       </header>
 

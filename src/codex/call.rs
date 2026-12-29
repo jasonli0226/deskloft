@@ -16,6 +16,8 @@ pub struct Call {
     pub id: String,
     pub tool: String,
     pub target: Option<String>,
+    pub description: Option<String>,
+    pub detail: Option<String>,
     /// The call itself is a question to the user.
     pub is_question: bool,
     /// The model asked to run this with more permissions than the sandbox gives.
@@ -26,7 +28,7 @@ impl Call {
     /// Returns `None` for response items that are not tool calls with a later output.
     pub fn parse(item: &Value) -> Option<Self> {
         let field = |name: &str| item.get(name).and_then(Value::as_str);
-        let (tool, target, escalated) = match field("type")? {
+        let (tool, target, description, detail, escalated) = match field("type")? {
             "function_call" => {
                 let tool = field("name")?;
                 // Arguments are a string that holds JSON.
@@ -34,16 +36,24 @@ impl Call {
                 let arguments: Value = arguments.unwrap_or_default();
                 let permissions = arguments.get("sandbox_permissions").and_then(Value::as_str);
                 let escalated = permissions.is_some_and(|value| ESCALATIONS.contains(&value));
-                (tool, safe_target(tool, &arguments), escalated)
+                let description = safe_description(tool, &arguments);
+                let detail = command_detail(tool, &arguments);
+                (tool, safe_target(tool, &arguments), description, detail, escalated)
             }
             "custom_tool_call" => {
                 let tool = field("name")?;
                 let input = field("input").filter(|_| tool == "apply_patch");
-                (tool, input.and_then(patched_file), false)
+                (tool, input.and_then(patched_file), None, None, false)
             }
             "local_shell_call" => {
                 let command = item.pointer("/action/command");
-                ("local_shell", command.and_then(summarize_argv), false)
+                (
+                    "local_shell",
+                    command.and_then(summarize_argv),
+                    None,
+                    command.and_then(argv_preview),
+                    false,
+                )
             }
             _ => return None,
         };
@@ -51,6 +61,8 @@ impl Call {
             id: field("call_id")?.to_string(),
             tool: tool.to_string(),
             target,
+            description,
+            detail,
             is_question: QUESTION_TOOLS.contains(&tool),
             escalated,
         })
@@ -69,6 +81,45 @@ fn safe_target(tool: &str, arguments: &Value) -> Option<String> {
     }
 }
 
+fn safe_description(tool: &str, arguments: &Value) -> Option<String> {
+    let arg = |name: &str| {
+        arguments
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    match tool {
+        "exec_command" | "shell_command" | "shell" => arg("justification").map(str::to_string),
+        _ => None,
+    }
+}
+
+fn command_detail(tool: &str, arguments: &Value) -> Option<String> {
+    let arg = |name: &str| {
+        arguments
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    match tool {
+        "exec_command" => arg("cmd").map(str::to_string),
+        "shell_command" => arg("command").map(str::to_string),
+        "shell" => argv_preview(arguments.get("command")?),
+        _ => None,
+    }
+}
+
+fn argv_preview(argv: &Value) -> Option<String> {
+    let words: Vec<&str> = argv.as_array()?.iter().filter_map(Value::as_str).collect();
+    let preview = match words.as_slice() {
+        [_, "-c" | "-lc", script, ..] => script.trim().to_string(),
+        words => words.join(" ").trim().to_string(),
+    };
+    (!preview.is_empty()).then_some(preview)
+}
+
 /// Summarizes `["bash", "-lc", "<script>"]` by its script, and other commands directly.
 fn summarize_argv(argv: &Value) -> Option<String> {
     let words: Vec<&str> = argv.as_array()?.iter().filter_map(Value::as_str).collect();
@@ -85,18 +136,27 @@ fn patched_file(patch: &str) -> Option<String> {
     paths.next().map(|path| path.trim().to_string())
 }
 
-/// Whether the header Codex puts above command output reports a non-zero exit code.
-pub fn has_failed(output: &Value) -> bool {
+fn exit_code_header(output: &Value) -> Option<&str> {
     let text = output.as_str().or_else(|| output.pointer("/0/text")?.as_str());
     let lines: Vec<&str> = text.unwrap_or_default().lines().collect();
     // Without the marker there is no header, only text from the tool.
-    let Some(end) = lines.iter().position(|line| *line == OUTPUT_MARKER) else {
-        return false;
-    };
-    let mut codes = lines[..end].iter().filter_map(|line| {
-        EXIT_CODE_HEADERS.iter().find_map(|prefix| line.strip_prefix(prefix))
-    });
-    codes.next().is_some_and(|code| code.trim() != "0")
+    let end = lines.iter().position(|line| *line == OUTPUT_MARKER)?;
+    lines[..end].iter().find_map(|line| {
+        EXIT_CODE_HEADERS
+            .iter()
+            .find_map(|prefix| line.strip_prefix(prefix))
+            .map(str::trim)
+    })
+}
+
+/// Extracts the numeric exit code from the Codex output header, when present.
+pub fn exit_code(output: &Value) -> Option<i64> {
+    exit_code_header(output)?.parse::<i64>().ok()
+}
+
+/// Whether the header Codex puts above command output reports a non-zero exit code.
+pub fn has_failed(output: &Value) -> bool {
+    exit_code_header(output).is_some_and(|code| code != "0")
 }
 
 #[cfg(test)]
@@ -176,6 +236,7 @@ mod tests {
             (json!("Chunk ID: a\nWall time: 1.0 seconds\nProcess exited with code 1\nOutput:\nx"), true),
             (json!("Wall time: 1.0 seconds\nProcess exited with code 0\nOutput:\nx"), false),
             (json!("Exit code: 101\nWall time: 1 seconds\nOutput:\nx"), true),
+            (json!("Exit code: SIGKILL\nWall time: 1 seconds\nOutput:\nx"), true),
             (json!("Exit code: 0\nOutput:\nExit code: 1"), false),
             (json!("Process running with session ID 5\nOutput:\n"), false),
             (json!([{"type": "input_text", "text": "Exit code: 2\nOutput:\n"}]), true),
@@ -185,5 +246,27 @@ mod tests {
         ] {
             assert_eq!(has_failed(&output), failed, "{output}");
         }
+        assert_eq!(
+            exit_code(&json!("Exit code: 101\nWall time: 1 seconds\nOutput:\nx")),
+            Some(101)
+        );
+        assert_eq!(
+            exit_code(&json!("Process exited with code 0\nOutput:\nx")),
+            Some(0)
+        );
+        assert_eq!(
+            exit_code(&json!("Exit code: SIGKILL\nOutput:\nx")),
+            None
+        );
+    }
+
+    #[test]
+    fn extracts_justification_and_command_detail() {
+        let call = function(
+            "exec_command",
+            json!({"cmd": "cargo test --offline", "justification": "Run offline test suite"}),
+        );
+        assert_eq!(call.description.as_deref(), Some("Run offline test suite"));
+        assert_eq!(call.detail.as_deref(), Some("cargo test --offline"));
     }
 }

@@ -139,13 +139,18 @@ mod tests {
     use crate::state::LabStore;
 
     const RAW: &str = r#"{"session_id":"s1","hook_event_name":"PreToolUse","cwd":"/work",
-        "tool_name":"Bash","tool_input":{"command":"cargo test hunter2"}}"#;
+        "tool_name":"Bash","tool_input":{"command":"TOKEN=hunter2 cargo test --offline","description":"Run offline tests"}}"#;
 
     #[test]
-    fn builds_event_without_arguments() {
+    fn builds_event_with_summarized_target_and_redacted_detail() {
         let event = build_events(RAW).remove(0);
         assert_eq!(event.session_id, "s1");
         assert_eq!(event.payload.target.as_deref(), Some("cargo test"));
+        assert_eq!(event.payload.description.as_deref(), Some("Run offline tests"));
+        assert_eq!(
+            event.payload.detail.as_deref(),
+            Some("[REDACTED] cargo test --offline")
+        );
         assert!(!serde_json::to_string(&event).unwrap().contains("hunter2"));
     }
 

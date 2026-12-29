@@ -19,7 +19,7 @@ const OFFLINE_AFTER_SECS: i64 = 600;
 const REMOVE_AFTER_SECS: i64 = 900;
 /// Sub-agents are short-lived, so their desks are cleared soon after they finish.
 const REMOVE_CHILD_AFTER_SECS: i64 = 30;
-const MAX_RECENT_ACTIVITY: usize = 30;
+const MAX_RECENT_ACTIVITY: usize = 150;
 /// Far above real use; keeps a misbehaving client from growing the hub without bound.
 const MAX_SESSIONS: usize = 500;
 const MAX_SEEN_EVENT_IDS: usize = 64;
@@ -40,15 +40,21 @@ pub struct LabStore {
     sessions: Arc<RwLock<BTreeMap<String, AgentSession>>>,
     tx: broadcast::Sender<ServerMessage>,
     demo_mode: bool,
+    lan_mode: bool,
 }
 
 impl LabStore {
     pub fn new(demo_mode: bool) -> Self {
+        Self::with_lan(demo_mode, false)
+    }
+
+    pub fn with_lan(demo_mode: bool, lan_mode: bool) -> Self {
         let (tx, _) = broadcast::channel(256);
         Self {
             sessions: Arc::new(RwLock::new(BTreeMap::new())),
             tx,
             demo_mode,
+            lan_mode,
         }
     }
 
@@ -67,7 +73,11 @@ impl LabStore {
 
     /// Applies an event and broadcasts the result. A redelivered event changes nothing.
     pub async fn ingest(&self, raw_event: AgentEvent) -> AgentSession {
-        let event = redact_event(&raw_event);
+        let mut event = redact_event(&raw_event);
+        if self.lan_mode {
+            // Command previews stay on loopback only so raw arguments never cross the LAN.
+            event.payload.detail = None;
+        }
         let (updated, evicted, opened_window) = {
             let mut guard = self.sessions.write().await;
             let existing = guard.get(&event.session_id);
@@ -120,6 +130,20 @@ impl LabStore {
             session.clone()
         };
         let _ = self.tx.send(ServerMessage::SessionUpsert { session: updated });
+    }
+
+    /// Removes a session immediately (manual dismiss) and broadcasts `session_removed`.
+    pub async fn remove_session(&self, session_id: &str) -> bool {
+        let removed = {
+            let mut guard = self.sessions.write().await;
+            guard.remove(session_id).is_some()
+        };
+        if removed {
+            let _ = self.tx.send(ServerMessage::SessionRemoved {
+                session_id: session_id.to_string(),
+            });
+        }
+        removed
     }
 
     /// PIDs reported by sessions on `host_id` that are not offline yet.
@@ -286,6 +310,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             pending_state: None,
             dwell_window: 0,
             seen_event_ids: VecDeque::new(),
+            active_tool_started_at: None,
         },
     };
 
@@ -358,18 +383,65 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         session.pending_state = Some(desired_state);
     }
 
+    let mut computed_duration_ms = event.payload.duration_ms;
+    let mut completed_tool_started_at = None;
+
     match event.kind {
-        EventKind::ToolStart | EventKind::ApprovalRequested | EventKind::Error => {
+        EventKind::ToolStart => {
+            session.active_tool = event.payload.tool_name.clone();
+            session.active_target = event.payload.target.clone();
+            session.active_tool_started_at = Some(event.timestamp);
+        }
+        EventKind::ApprovalRequested => {
             session.active_tool = event.payload.tool_name.clone();
             session.active_target = event.payload.target.clone();
         }
-        EventKind::ToolEnd | EventKind::SessionEnd => {
+        EventKind::Error => {
+            session.active_tool = event.payload.tool_name.clone();
+            session.active_target = event.payload.target.clone();
+            completed_tool_started_at = session.active_tool_started_at.take();
+            if computed_duration_ms.is_none() {
+                computed_duration_ms = completed_tool_started_at.and_then(|start| {
+                    u64::try_from(event.timestamp.signed_duration_since(start).num_milliseconds())
+                        .ok()
+                });
+            }
+        }
+        EventKind::ToolEnd => {
             session.active_tool = None;
+            completed_tool_started_at = session.active_tool_started_at.take();
+            if computed_duration_ms.is_none() {
+                computed_duration_ms = completed_tool_started_at.and_then(|start| {
+                    u64::try_from(event.timestamp.signed_duration_since(start).num_milliseconds())
+                        .ok()
+                });
+            }
+        }
+        EventKind::SessionEnd => {
+            session.active_tool = None;
+            session.active_tool_started_at = None;
         }
         EventKind::StateChange if session.state == ActivityState::Idle => {
             session.active_tool = None;
+            session.active_tool_started_at = None;
         }
         _ => {}
+    }
+
+    if let Some(started_at) = completed_tool_started_at {
+        if computed_duration_ms.is_some() || event.payload.exit_code.is_some() {
+            if let Some(entry) = session
+                .recent_activity
+                .iter_mut()
+                .rev()
+                .find(|item| item.timestamp == started_at && item.duration_ms.is_none())
+            {
+                entry.duration_ms = computed_duration_ms;
+                if entry.exit_code.is_none() {
+                    entry.exit_code = event.payload.exit_code;
+                }
+            }
+        }
     }
 
     session.last_event_at = event.timestamp;
@@ -382,6 +454,10 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         state: desired_state,
         tool_name: event.payload.tool_name.clone(),
         target: event.payload.target.clone(),
+        description: event.payload.description.clone(),
+        detail: event.payload.detail.clone(),
+        duration_ms: computed_duration_ms,
+        exit_code: event.payload.exit_code,
     });
     if session.recent_activity.len() > MAX_RECENT_ACTIVITY {
         let excess = session.recent_activity.len() - MAX_RECENT_ACTIVITY;
@@ -708,5 +784,69 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
         assert_eq!(store.snapshot().await[0].state, ActivityState::Terminal);
+    }
+
+    #[tokio::test]
+    async fn retains_150_activity_entries_and_computes_tool_duration() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+
+        let mut start = sample_event("s1", EventKind::ToolStart, Some("Bash"), t0);
+        start.payload.description = Some("Run tests".into());
+        start.payload.detail = Some("cargo test --offline".into());
+        store.ingest(start).await;
+
+        let mut end = sample_event(
+            "s1",
+            EventKind::ToolEnd,
+            Some("Bash"),
+            t0 + Duration::milliseconds(1450),
+        );
+        end.payload.exit_code = Some(0);
+        let updated = store.ingest(end).await;
+        assert_eq!(updated.recent_activity[0].description.as_deref(), Some("Run tests"));
+        assert_eq!(updated.recent_activity[0].detail.as_deref(), Some("cargo test --offline"));
+        assert_eq!(updated.recent_activity[0].duration_ms, Some(1450));
+        assert_eq!(updated.recent_activity[0].exit_code, Some(0));
+        assert_eq!(updated.recent_activity[1].duration_ms, Some(1450));
+        assert_eq!(updated.recent_activity[1].exit_code, Some(0));
+
+        for i in 0..160 {
+            let ts = t0 + Duration::seconds(10 + i);
+            store
+                .ingest(sample_event("s1", EventKind::ToolStart, Some("Read"), ts))
+                .await;
+        }
+        let session = &store.snapshot().await[0];
+        assert_eq!(session.recent_activity.len(), 150);
+    }
+
+    #[tokio::test]
+    async fn lan_mode_strips_detail_but_keeps_redacted_description() {
+        let store = LabStore::with_lan(false, true);
+        let mut event = sample_event("s1", EventKind::ToolStart, Some("Bash"), Utc::now());
+        event.payload.description = Some("Build project".into());
+        event.payload.detail = Some("cargo build --release".into());
+
+        let session = store.ingest(event).await;
+        assert_eq!(session.recent_activity[0].description.as_deref(), Some("Build project"));
+        assert_eq!(session.recent_activity[0].detail, None);
+    }
+
+    #[tokio::test]
+    async fn remove_session_deletes_and_broadcasts() {
+        let store = LabStore::new(false);
+        store
+            .ingest(sample_event("s1", EventKind::SessionStart, None, Utc::now()))
+            .await;
+        let mut rx = store.subscribe();
+
+        assert!(store.remove_session("s1").await);
+        assert!(!store.remove_session("s1").await);
+        assert!(store.snapshot().await.is_empty());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ServerMessage::SessionRemoved { session_id }) if session_id == "s1"
+        ));
     }
 }

@@ -203,7 +203,7 @@ No setup is required. `deskloft hub` automatically watches `~/.codex/sessions` (
 - Sessions active within the last **10 minutes** appear when `deskloft hub` starts. Sub-agents appear at side pods linked to their parent desk and leave when their task ends.
 - Codex does not log when it exits, so its desk goes offline 10 minutes after the last activity.
 - **Approvals are inferred:** Codex does not log permission prompts. A command that requests extra sandbox permissions and has no result after 3 seconds appears as `waiting_approval`. After you approve it, it keeps that state until it finishes. Prompts for other reasons, such as the `untrusted` approval policy or MCP tools, appear as a running tool. Questions (`request_user_input`) appear as `waiting_approval` at once.
-- **Privacy:** Only tool names, file paths, and summarized command names (e.g. `cargo test`) are read into events. Prompts, answers, reasoning, patches, command arguments, and output are never copied.
+- **Privacy:** Tool names, file paths, summarized commands (e.g. `cargo test`), optional redacted human descriptions, and exit codes are emitted. Redacted command previews (`detail`) are loopback-only and stripped automatically whenever `--lan` is enabled. Prompts, answers, reasoning, patches, and command output are never copied.
 
 ### `jas` (`jas-agent`)
 
@@ -256,7 +256,7 @@ Use a new `eventId` for every event: the hub ignores an ID it has already seen f
 - `type`: `session_start`, `state_change`, `tool_start`, `tool_end`, `subagent_spawn`, `subagent_end`, `approval_requested`, `error`, `session_end`
 - `payload.state` (optional): `offline`, `idle`, `thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`
 
-All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`) pass through the hub's redaction pipeline before entering state.
+All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`, `description`, `detail`) pass through the hub's redaction pipeline before entering state; `detail` is stripped automatically whenever `--lan` is enabled. To dismiss a desk manually, call `DELETE /api/v1/sessions/<sessionId>` (same origin/token rules; returns `204` or `404`).
 
 ---
 
@@ -296,10 +296,10 @@ The screen on the back wall shows who needs you right now, most urgent first:
 - A sub-agent that needs approval or failed moves its parent's row up. Offline agents are not shown.
 
 ### Agent Inspector Panel
-- **Layout & Navigation:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a **Wide / Compact** toggle). Use `‹` / `›` (`[` / `]`) to step between visible agents, **Focus** to re-center the 3D camera on the selected desk, and **Mute** to silence approval chimes and desktop notifications for that single session.
+- **Layout & Navigation:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a **Wide / Compact** toggle). Use `‹` / `›` (`[` / `]`) to step between visible agents, **Focus** to re-center the 3D camera on the selected desk, **Mute** to silence approval chimes and desktop notifications for that single session, and **Dismiss** to remove a stuck or finished desk immediately (`DELETE /api/v1/sessions/<id>`).
 - **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`.
 - **Overview & Quick Actions:** Shows live KPIs, one-click copy buttons (`cd <workspace>`, `claude --resume` / `codex resume` for top-level sessions, session ID, PID), Markdown/JSON activity export, full environment metadata, proportional activity breakdown, and **Recent Files & Commands** (click any row to expand every matching call and copy the target).
-- **Filterable Timeline & Sub-Agents:** Filter the timeline by `All`, `Coding`, `Terminal`, `Reading`, `Errors`, or `Approvals`; consecutive identical states collapse with a `×N` badge, and clicking any row expands full details (wrapped target with Copy, tool, state, exact timestamp, step duration, and collapsed occurrences, plus optional hub-provided description, command detail, and exit code when emitted). Sessions with parent, child, or sibling sub-agents expose a **Sub-Agents** tab with live elapsed times and one-click jump.
+- **Filterable Timeline & Sub-Agents:** Filter the timeline by `All`, `Coding`, `Terminal`, `Reading`, `Errors`, or `Approvals`; consecutive identical states collapse with a `×N` badge, and clicking any row expands full details (redacted description, wrapped target and loopback-only redacted command detail with Copy, tool, state, exact timestamp, tool/step duration, exit code, and collapsed occurrences). The hub retains up to 150 recent entries per session. Sessions with parent, child, or sibling sub-agents expose a **Sub-Agents** tab with live elapsed times and one-click jump.
 
 ### Agent Lifecycle in the Loft
 - **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.

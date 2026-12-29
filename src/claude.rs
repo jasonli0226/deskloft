@@ -128,6 +128,8 @@ fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
         state,
         tool_name: input.tool_name.clone(),
         target: safe_target(input),
+        description: safe_description(input),
+        detail: command_detail(input),
         workspace_path: input.cwd.clone(),
         ..Default::default()
     };
@@ -147,6 +149,46 @@ fn safe_target(input: &HookInput) -> Option<String> {
         "Agent" => field("subagent_type").map(str::to_string),
         _ => None,
     }
+}
+
+/// Allowlist of concise human descriptions (redacted before entering state).
+fn safe_description(input: &HookInput) -> Option<String> {
+    let field = |name: &str| {
+        input
+            .tool_input
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    let int_field = |name: &str| input.tool_input.get(name).and_then(Value::as_u64);
+
+    match input.tool_name.as_deref()? {
+        "Bash" | "Agent" => field("description").map(str::to_string),
+        "Read" => match (int_field("offset"), int_field("limit")) {
+            (Some(offset), Some(limit)) if limit > 0 => {
+                Some(format!("lines {offset}-{}", offset.saturating_add(limit - 1)))
+            }
+            (Some(offset), _) => Some(format!("from line {offset}")),
+            (None, Some(limit)) if limit > 0 => Some(format!("first {limit} lines")),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Loopback-only command preview (redacted by `redact_event` and stripped by hub on `--lan`).
+fn command_detail(input: &HookInput) -> Option<String> {
+    if input.tool_name.as_deref()? != "Bash" {
+        return None;
+    }
+    input
+        .tool_input
+        .get("command")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 fn relative_path(path: &str, input: &HookInput) -> String {
@@ -342,5 +384,53 @@ mod tests {
         assert_eq!(target("Grep", json!({"pattern": "hunter2"})), None);
         assert_eq!(target("WebSearch", json!({"query": "hunter2"})), None);
         assert_eq!(target("mcp__x__y", json!({"a": "hunter2"})), None);
+    }
+
+    #[test]
+    fn populates_safe_descriptions_and_bash_detail() {
+        let bash = map(json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+                "command": "git -C /repo status && cargo test --offline",
+                "description": "Check repo status and run unit tests",
+            },
+        }))
+        .unwrap()
+        .1;
+        assert_eq!(bash.target.as_deref(), Some("git status && cargo test"));
+        assert_eq!(bash.description.as_deref(), Some("Check repo status and run unit tests"));
+        assert_eq!(bash.detail.as_deref(), Some("git -C /repo status && cargo test --offline"));
+
+        let read = map(json!({
+            "hook_event_name": "PreToolUse",
+            "cwd": "/work/app",
+            "tool_name": "Read",
+            "tool_input": {
+                "file_path": "/work/app/src/server.rs",
+                "offset": 10,
+                "limit": 50,
+            },
+        }))
+        .unwrap()
+        .1;
+        assert_eq!(read.target.as_deref(), Some("src/server.rs"));
+        assert_eq!(read.description.as_deref(), Some("lines 10-59"));
+        assert_eq!(read.detail, None);
+
+        let agent = map(json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Agent",
+            "tool_input": {
+                "subagent_type": "Explore",
+                "description": "Search auth middleware",
+                "prompt": "secret prompt",
+            },
+        }))
+        .unwrap()
+        .1;
+        assert_eq!(agent.target.as_deref(), Some("Explore"));
+        assert_eq!(agent.description.as_deref(), Some("Search auth middleware"));
+        assert_eq!(agent.detail, None);
     }
 }
