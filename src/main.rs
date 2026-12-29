@@ -1,12 +1,17 @@
+mod claude;
+mod command_summary;
 mod demo;
+mod hook;
+mod install;
 mod model;
 mod origin;
+mod process;
 mod redact;
 mod server;
 mod state;
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -15,7 +20,10 @@ use tracing::{info, warn};
 
 use crate::demo::spawn_demo_simulator;
 use crate::server::{build_router, AppState};
-use crate::state::LabStore;
+use crate::state::{LabStore, LocalProcesses};
+
+const DEFAULT_PORT: u16 = 4517;
+const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Parser, Debug)]
 #[command(name = "deskloft", version, about = "3D virtual office loft for AI coding agents")]
@@ -29,7 +37,7 @@ enum Commands {
     /// Run the DeskLoft Hub server (WebSocket state aggregator + 3D web UI)
     Hub {
         /// Port to bind
-        #[arg(long, default_value_t = 4317)]
+        #[arg(long, default_value_t = DEFAULT_PORT)]
         port: u16,
 
         /// Expose on all interfaces (0.0.0.0) for LAN/Tailscale access. Requires --token.
@@ -48,9 +56,41 @@ enum Commands {
         #[arg(long)]
         static_dir: Option<String>,
     },
+    /// Forward one Claude Code hook payload from stdin to the local hub
+    Hook {
+        /// Port of the local hub
+        #[arg(long, default_value_t = DEFAULT_PORT)]
+        port: u16,
+
+        /// Bearer token, when the hub requires one
+        #[arg(long, env = "DESKLOFT_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+
+        /// Report delivery problems on stderr
+        #[arg(long)]
+        verbose: bool,
+    },
+    /// Register `deskloft hook` in Claude Code settings (dry run unless --write)
+    InstallHooks {
+        /// Port of the local hub
+        #[arg(long, default_value_t = DEFAULT_PORT)]
+        port: u16,
+
+        /// Settings file (defaults to ~/.claude/settings.json)
+        #[arg(long)]
+        settings: Option<PathBuf>,
+
+        /// Remove DeskLoft hooks instead of adding them
+        #[arg(long)]
+        remove: bool,
+
+        /// Apply the change after backing up the file
+        #[arg(long)]
+        write: bool,
+    },
     /// Run as a remote telemetry Node pushing local agent events to a Hub (Phase 2)
     Node {
-        /// Target Hub URL, e.g. http://192.168.1.10:4317
+        /// Target Hub URL, e.g. http://192.168.1.10:4517
         #[arg(long)]
         hub: String,
 
@@ -97,13 +137,7 @@ async fn main() {
 
             // Periodic stale session sweeper
             let sweep_store = store.clone();
-            tokio::spawn(async move {
-                let mut interval = tokio::time::interval(Duration::from_secs(5));
-                loop {
-                    interval.tick().await;
-                    sweep_store.sweep_stale(Utc::now()).await;
-                }
-            });
+            tokio::spawn(sweep_periodically(sweep_store));
 
             let resolved_static = static_dir.or_else(|| {
                 if Path::new("web/dist/index.html").exists() {
@@ -113,10 +147,7 @@ async fn main() {
                 }
             });
 
-            let host_name = hostname::get()
-                .ok()
-                .and_then(|s| s.into_string().ok())
-                .unwrap_or_else(|| "localhost".to_string());
+            let host_name = hook::host_name();
 
             let app = build_router(
                 AppState {
@@ -136,12 +167,46 @@ async fn main() {
                 .await
                 .expect("server exited unexpectedly");
         }
+        Commands::Hook {
+            port,
+            token,
+            verbose,
+        } => hook::run(port, token.as_deref(), verbose),
+        Commands::InstallHooks {
+            port,
+            settings,
+            remove,
+            write,
+        } => {
+            if let Err(error) = install::run(settings, port, remove, write) {
+                eprintln!("error: {error}");
+                std::process::exit(1);
+            }
+        }
         Commands::Node { hub, token: _ } => {
             warn!(
                 %hub,
                 "Node mode adapters are scheduled for Phase 2; use `deskloft hub --demo` or POST /api/v1/events for now"
             );
         }
+    }
+}
+
+async fn sweep_periodically(store: LabStore) {
+    let host_id = hook::host_name();
+    let mut interval = tokio::time::interval(SWEEP_INTERVAL);
+    loop {
+        interval.tick().await;
+        let pids = store.pids_on_host(&host_id).await;
+        let live = tokio::task::spawn_blocking(move || process::live_pids(&pids))
+            .await
+            .ok()
+            .flatten();
+        let local = live.map(|live| LocalProcesses {
+            host_id: host_id.clone(),
+            live,
+        });
+        store.sweep_stale(Utc::now(), local.as_ref()).await;
     }
 }
 

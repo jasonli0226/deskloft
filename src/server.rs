@@ -238,7 +238,7 @@ mod tests {
     async fn rejects_cross_origin_requests() {
         for origin in ["https://evil.example", "http://localhost:9999", "null"] {
             for uri in ["/api/v1/state", "/ws"] {
-                let headers = [("host", "127.0.0.1:4317"), ("origin", origin)];
+                let headers = [("host", "127.0.0.1:4517"), ("origin", origin)];
                 let status = status_for(None, uri, &headers).await;
                 assert_eq!(status, StatusCode::FORBIDDEN, "{origin} {uri}");
             }
@@ -247,7 +247,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_non_loopback_host_without_token() {
-        for host in ["evil.example:4317", "127.0.0.1.evil.example", "localhost.evil.example"] {
+        for host in ["evil.example:4517", "127.0.0.1.evil.example", "localhost.evil.example"] {
             let status = status_for(None, "/api/v1/state", &[("host", host)]).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{host}");
         }
@@ -255,7 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn allows_loopback_hosts_and_same_origin() {
-        for host in ["127.0.0.1:4317", "localhost:5173", "[::1]:4317", "localhost"] {
+        for host in ["127.0.0.1:4517", "localhost:5173", "[::1]:4517", "localhost"] {
             let origin = format!("http://{host}");
             let headers = [("host", host), ("origin", origin.as_str())];
             let status = status_for(None, "/api/v1/state", &headers).await;
@@ -266,8 +266,8 @@ mod tests {
     #[tokio::test]
     async fn allows_lan_host_with_token() {
         let headers = [
-            ("host", "192.168.1.10:4317"),
-            ("origin", "http://192.168.1.10:4317"),
+            ("host", "192.168.1.10:4517"),
+            ("origin", "http://192.168.1.10:4517"),
             ("authorization", "Bearer secret-token"),
         ];
         let status = status_for(Some("secret-token"), "/api/v1/state", &headers).await;

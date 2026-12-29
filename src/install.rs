@@ -1,0 +1,186 @@
+//! `deskloft install-hooks`: registers the hook command in Claude Code's settings.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Map, Value};
+
+use crate::claude::HOOK_EVENTS;
+
+/// Seconds before Claude Code gives up on the hook; the hook's own timeouts are shorter.
+const HOOK_TIMEOUT_SECS: u32 = 2;
+const COMMAND_MARKER: &str = "deskloft' hook --port ";
+
+/// Prints the planned change, and applies it when `write` is set.
+pub fn run(settings: Option<PathBuf>, port: u16, remove: bool, write: bool) -> Result<(), String> {
+    let path = match settings {
+        Some(path) => path,
+        None => default_settings_path()?,
+    };
+    let current = read_settings(&path)?;
+    let command = if remove {
+        None
+    } else {
+        let exe = std::env::current_exe().map_err(|e| format!("cannot locate deskloft: {e}"))?;
+        Some(hook_command(&exe.to_string_lossy(), port))
+    };
+    let next = with_hooks(&current, command.as_deref())?;
+
+    println!("Settings: {}", path.display());
+    match &command {
+        Some(command) => {
+            println!("Command:  {command}");
+            println!("Events:   {}", HOOK_EVENTS.join(", "));
+        }
+        None => println!("Action:   remove DeskLoft hooks"),
+    }
+    if next == current {
+        println!("Already up to date.");
+    } else if write {
+        write_settings(&path, &next)?;
+        println!("Written. Existing hooks were kept.");
+    } else {
+        println!("Dry run: nothing changed. Re-run with --write to apply.");
+    }
+    Ok(())
+}
+
+fn default_settings_path() -> Result<PathBuf, String> {
+    let dir = match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?).join(".claude"),
+    };
+    Ok(dir.join("settings.json"))
+}
+
+fn read_settings(path: &Path) -> Result<Value, String> {
+    if !path.exists() {
+        return Ok(json!({}));
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("cannot read settings: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("settings are not valid JSON: {e}"))
+}
+
+/// Backs up the file, then replaces it atomically. Symlinks and permissions are preserved.
+fn write_settings(path: &Path, settings: &Value) -> Result<(), String> {
+    let describe = |e: std::io::Error| format!("cannot write settings: {e}");
+    let mut body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    body.push('\n');
+
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(describe)?;
+        }
+        return fs::write(path, body).map_err(describe);
+    }
+    let target = path.canonicalize().map_err(describe)?;
+    let backup = target.with_extension("json.deskloft-backup");
+    let staged = target.with_extension("json.deskloft-new");
+    fs::copy(&target, &backup).map_err(describe)?;
+    // Copying first gives the staged file the original permissions.
+    fs::copy(&target, &staged).map_err(describe)?;
+    fs::write(&staged, body).map_err(describe)?;
+    fs::rename(&staged, &target).map_err(describe)?;
+    println!("Backup:   {}", backup.display());
+    Ok(())
+}
+
+/// Returns settings with DeskLoft hooks replaced by `command`, or removed when it is `None`.
+pub fn with_hooks(settings: &Value, command: Option<&str>) -> Result<Value, String> {
+    let root = settings.as_object().ok_or("settings must be a JSON object")?;
+    let old_hooks = match root.get("hooks") {
+        Some(hooks) => hooks.as_object().ok_or("`hooks` must be an object")?.clone(),
+        None => Map::new(),
+    };
+
+    let mut hooks = Map::new();
+    for (event, groups) in &old_hooks {
+        let groups = groups
+            .as_array()
+            .ok_or_else(|| format!("`hooks.{event}` must be an array"))?;
+        let kept: Vec<Value> = groups.iter().filter(|g| !is_deskloft_group(g)).cloned().collect();
+        if !kept.is_empty() || groups.is_empty() {
+            hooks.insert(event.clone(), Value::Array(kept));
+        }
+    }
+    if let Some(command) = command {
+        for event in HOOK_EVENTS {
+            let group = json!({
+                "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS}]
+            });
+            if let Some(groups) = hooks.entry(*event).or_insert_with(|| json!([])).as_array_mut() {
+                groups.push(group);
+            }
+        }
+    }
+
+    let mut next = root.clone();
+    if !hooks.is_empty() || root.contains_key("hooks") {
+        next.insert("hooks".into(), Value::Object(hooks));
+    }
+    Ok(Value::Object(next))
+}
+
+fn is_deskloft_group(group: &Value) -> bool {
+    group["hooks"].as_array().is_some_and(|hooks| {
+        !hooks.is_empty()
+            && hooks.iter().all(|hook| {
+                hook["command"].as_str().is_some_and(|c| c.contains(COMMAND_MARKER))
+            })
+    })
+}
+
+/// Builds the shell command. `|| true` matters: exit code 2, which argument parsing errors
+/// produce, would make Claude Code block the tool call.
+pub fn hook_command(exe: &str, port: u16) -> String {
+    let quoted = exe.replace('\'', r"'\''");
+    format!("'{quoted}' hook --port {port} || true")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::claude::HOOK_EVENTS;
+    use serde_json::json;
+
+    fn existing() -> Value {
+        json!({
+            "model": "opus",
+            "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}]}
+        })
+    }
+
+    #[test]
+    fn adds_all_events_and_keeps_existing_hooks() {
+        let next = with_hooks(&existing(), Some(&hook_command("/bin/deskloft", 4517))).unwrap();
+        assert_eq!(next["model"], "opus");
+        assert_eq!(next["hooks"]["PreToolUse"][0], existing()["hooks"]["PreToolUse"][0]);
+        assert_eq!(next["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+        for event in HOOK_EVENTS {
+            assert!(next["hooks"][event].is_array(), "{event}");
+        }
+    }
+
+    #[test]
+    fn reinstall_replaces_and_remove_restores() {
+        let first = with_hooks(&existing(), Some(&hook_command("/old/deskloft", 1))).unwrap();
+        let command = hook_command("/new/deskloft", 2);
+        let second = with_hooks(&first, Some(&command)).unwrap();
+        assert_eq!(second, with_hooks(&existing(), Some(&command)).unwrap());
+        assert_eq!(with_hooks(&second, None).unwrap(), existing());
+        assert_eq!(with_hooks(&json!({}), None).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn rejects_unexpected_shapes() {
+        assert!(with_hooks(&json!([]), Some("x")).is_err());
+        assert!(with_hooks(&json!({"hooks": []}), Some("x")).is_err());
+        assert!(with_hooks(&json!({"hooks": {"Stop": {}}}), Some("x")).is_err());
+    }
+
+    #[test]
+    fn command_is_quoted_and_can_never_block_claude() {
+        let command = hook_command("/a b/it's/deskloft", 4517);
+        assert_eq!(command, r"'/a b/it'\''s/deskloft' hook --port 4517 || true");
+    }
+}

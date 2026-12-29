@@ -11,6 +11,11 @@
 - `src/redact.rs` — Secret and path redaction pipeline applied before state ingestion.
 - `src/origin.rs` — Host/Origin guard applied to every HTTP and WebSocket request.
 - `src/state.rs` — State store, tool-to-activity classification, debounce/TTL rules, and broadcast channel.
+- `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
+- `src/command_summary.rs` — Reduces shell commands to program + subcommand; arguments never leave the hook.
+- `src/hook.rs` — `deskloft hook`: forwards one payload to the local hub; must stay fast, silent and non-blocking.
+- `src/install.rs` — `deskloft install-hooks`: edits Claude Code settings (dry run by default).
+- `src/process.rs` — `ps`-based liveness and Claude ancestor PID lookup.
 - `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).
 - `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`) and `/ws` broadcaster with localhost/token/Origin checks.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.

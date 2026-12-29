@@ -1,0 +1,222 @@
+//! Claude Code adapter: maps hook payloads to canonical events.
+//! Prompts, tool output, file contents and command arguments are never copied.
+
+use std::path::Path;
+
+use axum::http::Uri;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::command_summary::summarize_command;
+use crate::model::{ActivityState, EventKind, EventPayload};
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct HookInput {
+    pub session_id: String,
+    pub hook_event_name: String,
+    pub cwd: Option<String>,
+    pub source: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_input: Value,
+    pub is_interrupt: bool,
+    pub agent_type: Option<String>,
+}
+
+/// Hook events DeskLoft subscribes to; `install-hooks` registers exactly these.
+pub const HOOK_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PermissionRequest",
+    "PermissionDenied",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "Elicitation",
+    "ElicitationResult",
+    "SubagentStart",
+    "SubagentStop",
+    "Stop",
+    "StopFailure",
+    "Interrupt",
+    "SessionEnd",
+];
+
+/// Returns the event kind and payload, or `None` when the hook carries no activity signal.
+pub fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
+    use ActivityState::{Idle, Thinking};
+
+    let (kind, state) = match input.hook_event_name.as_str() {
+        // Compaction restarts the session in the middle of a turn.
+        "SessionStart" if input.source.as_deref() == Some("compact") => {
+            (EventKind::StateChange, Some(Thinking))
+        }
+        "SessionStart" => (EventKind::SessionStart, Some(Idle)),
+        "UserPromptSubmit" | "PermissionDenied" | "ElicitationResult" => {
+            (EventKind::StateChange, Some(Thinking))
+        }
+        "PreToolUse" if input.tool_name.as_deref() == Some("ExitPlanMode") => {
+            (EventKind::ApprovalRequested, None)
+        }
+        "PreToolUse" => (EventKind::ToolStart, None),
+        "PermissionRequest" | "Elicitation" => (EventKind::ApprovalRequested, None),
+        "PostToolUse" => (EventKind::ToolEnd, None),
+        "PostToolUseFailure" if input.is_interrupt => (EventKind::StateChange, Some(Idle)),
+        "PostToolUseFailure" | "StopFailure" => (EventKind::Error, None),
+        "SubagentStart" => (EventKind::SubagentSpawn, None),
+        // Internal agents have no type and stop without a matching start.
+        "SubagentStop" if input.agent_type.as_deref().unwrap_or("").is_empty() => return None,
+        "SubagentStop" => (EventKind::SubagentEnd, None),
+        "Stop" | "Interrupt" => (EventKind::StateChange, Some(Idle)),
+        "SessionEnd" => (EventKind::SessionEnd, None),
+        _ => return None,
+    };
+
+    let payload = EventPayload {
+        state,
+        tool_name: input.tool_name.clone(),
+        target: safe_target(input),
+        workspace_path: input.cwd.clone(),
+        ..Default::default()
+    };
+    Some((kind, payload))
+}
+
+/// Allowlist of displayable tool inputs; anything unknown yields `None`.
+fn safe_target(input: &HookInput) -> Option<String> {
+    let field = |name: &str| input.tool_input.get(name).and_then(Value::as_str);
+
+    match input.tool_name.as_deref()? {
+        "Bash" => summarize_command(field("command")?),
+        "Read" | "Edit" | "Write" => Some(relative_path(field("file_path")?, input)),
+        "NotebookEdit" => Some(relative_path(field("notebook_path")?, input)),
+        "Grep" | "Glob" => Some(relative_path(field("path")?, input)),
+        "WebFetch" => url_host(field("url")?),
+        "Agent" => field("subagent_type").map(str::to_string),
+        _ => None,
+    }
+}
+
+fn relative_path(path: &str, input: &HookInput) -> String {
+    input
+        .cwd
+        .as_deref()
+        .and_then(|cwd| Path::new(path).strip_prefix(cwd).ok())
+        .filter(|relative| !relative.as_os_str().is_empty())
+        .map(|relative| relative.display().to_string())
+        .unwrap_or_else(|| path.to_string())
+}
+
+/// Host and port only: user info, path and query may hold credentials.
+fn url_host(url: &str) -> Option<String> {
+    let uri: Uri = url.parse().ok()?;
+    let host = uri.host()?;
+    Some(match uri.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn map(value: Value) -> Option<(EventKind, EventPayload)> {
+        map_hook(&serde_json::from_value(value).unwrap())
+    }
+
+    fn kind_and_state(value: Value) -> (EventKind, Option<ActivityState>) {
+        let (kind, payload) = map(value).unwrap();
+        (kind, payload.state)
+    }
+
+    fn target(tool: &str, input: Value) -> Option<String> {
+        map(json!({
+            "hook_event_name": "PreToolUse", "cwd": "/work/app",
+            "tool_name": tool, "tool_input": input,
+        }))
+        .unwrap()
+        .1
+        .target
+    }
+
+    #[test]
+    fn maps_lifecycle_events() {
+        use ActivityState::{Idle, Thinking};
+        use EventKind::*;
+        for (event, expected) in [
+            ("SessionStart", (SessionStart, Some(Idle))),
+            ("UserPromptSubmit", (StateChange, Some(Thinking))),
+            ("PreToolUse", (ToolStart, None)),
+            ("PermissionRequest", (ApprovalRequested, None)),
+            ("PermissionDenied", (StateChange, Some(Thinking))),
+            ("PostToolUse", (ToolEnd, None)),
+            ("PostToolUseFailure", (Error, None)),
+            ("Elicitation", (ApprovalRequested, None)),
+            ("ElicitationResult", (StateChange, Some(Thinking))),
+            ("Stop", (StateChange, Some(Idle))),
+            ("StopFailure", (Error, None)),
+            ("Interrupt", (StateChange, Some(Idle))),
+            ("SessionEnd", (SessionEnd, None)),
+        ] {
+            assert_eq!(kind_and_state(json!({"hook_event_name": event})), expected, "{event}");
+        }
+    }
+
+    #[test]
+    fn every_registered_event_is_mapped() {
+        for event in HOOK_EVENTS {
+            let input = json!({"hook_event_name": event, "agent_type": "Explore"});
+            assert!(map(input).is_some(), "{event}");
+        }
+    }
+
+    #[test]
+    fn handles_special_cases() {
+        let compact = json!({"hook_event_name": "SessionStart", "source": "compact"});
+        assert_eq!(
+            kind_and_state(compact),
+            (EventKind::StateChange, Some(ActivityState::Thinking))
+        );
+        let interrupted = json!({"hook_event_name": "PostToolUseFailure", "is_interrupt": true});
+        assert_eq!(
+            kind_and_state(interrupted),
+            (EventKind::StateChange, Some(ActivityState::Idle))
+        );
+        let plan = json!({"hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode"});
+        assert_eq!(kind_and_state(plan).0, EventKind::ApprovalRequested);
+        // Internal agents stop without a matching start.
+        assert!(map(json!({"hook_event_name": "SubagentStop", "agent_type": ""})).is_none());
+        assert!(map(json!({"hook_event_name": "SomethingNew"})).is_none());
+    }
+
+    #[test]
+    fn exposes_only_safe_targets() {
+        assert_eq!(
+            target("Bash", json!({"command": "git push https://u:hunter2@h"})).as_deref(),
+            Some("git push")
+        );
+        assert_eq!(
+            target("Edit", json!({"file_path": "/work/app/src/a.rs", "new_string": "hunter2"}))
+                .as_deref(),
+            Some("src/a.rs")
+        );
+        assert_eq!(
+            target("Read", json!({"file_path": "/etc/hosts"})).as_deref(),
+            Some("/etc/hosts")
+        );
+        assert_eq!(
+            target("WebFetch", json!({"url": "https://u:hunter2@docs.rs:443/x?k=hunter2"}))
+                .as_deref(),
+            Some("docs.rs:443")
+        );
+        assert_eq!(
+            target("Agent", json!({"subagent_type": "Explore", "prompt": "hunter2"})).as_deref(),
+            Some("Explore")
+        );
+        assert_eq!(target("Grep", json!({"pattern": "hunter2"})), None);
+        assert_eq!(target("WebSearch", json!({"query": "hunter2"})), None);
+        assert_eq!(target("mcp__x__y", json!({"a": "hunter2"})), None);
+    }
+}

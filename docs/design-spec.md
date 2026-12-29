@@ -81,7 +81,7 @@ All adapters emit normalized events into one canonical schema so the 3D client r
 - `error` — Tool failure, crash, or unhandled error
 
 ### Debouncing & Decay
-To prevent visual flickering when tools fire rapidly, the reducer applies a minimum dwell window (`800ms`, bypassed immediately for `waiting_approval` and `error`) plus TTL decay timers (`30s` active → `idle`, `10m` idle → `offline`). Offline sessions are removed `15m` after their last event.
+To prevent visual flickering when tools fire rapidly, the reducer applies a minimum dwell window (`800ms`, bypassed immediately for `waiting_approval`, `error`, `idle` and `offline`; other states are delayed, not dropped) plus TTL decay timers (`30s` active → `idle`, or `15m` while a tool is running or the process is known to be alive; `10m` idle → `offline`). Sessions with a local PID go `offline` as soon as the process exits, and not before. Offline sessions are removed `15m` after their last event.
 
 ---
 
@@ -89,7 +89,7 @@ To prevent visual flickering when tools fire rapidly, the reducer applies a mini
 
 | Agent | Observation Signal (Read-Only) | Sub-Agents | Command Control Plane (Bi-Directional) |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | Hooks (`PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SubagentStart`, `SubagentStop`) + incremental `~/.claude/projects/*/*.jsonl` tail | Native (`SubagentStart` + `parentUuid`) | `deskloft run claude` (PTY), `tmux send-keys`, or `claude -p --resume <id>` |
+| **Claude Code** | Hooks via `deskloft hook` (lifecycle, tool, `PermissionRequest`, sub-agent events) + incremental `~/.claude/projects/*/*.jsonl` tail | Native (`SubagentStart` + `parentUuid`) | `deskloft run claude` (PTY), `tmux send-keys`, or `claude -p --resume <id>` |
 | **Codex CLI** | Incremental `~/.codex/sessions/**/rollout-*.jsonl` tail + `notify` hook + process check | Rollout event metadata | `deskloft run codex` (PTY), `tmux send-keys`, or `codex exec` |
 | **Google Antigravity** | Incremental `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` tail + local conversations API | `invoke_subagent` events | Antigravity local conversations HTTP API / `agy` CLI |
 | **Pi Agent (`pi`)** | Pi TypeScript extension hooks (`agent_start`, `tool_execution_start/end`, `agent_end`) + `~/.pi/agent/sessions/*/*.jsonl` tail | Sub-process / extension correlation | `deskloft run pi` (PTY), `tmux`, or Pi RPC/extension socket |
@@ -99,7 +99,7 @@ To prevent visual flickering when tools fire rapidly, the reducer applies a mini
 
 ## 5. Security, Privacy & Performance
 
-- **Safe-by-default networking:** `deskloft hub` binds strictly to `127.0.0.1:4317` by default. Multi-PC LAN access requires explicit `--lan` and a required bearer token (`--token` / `DESKLOFT_TOKEN`).
+- **Safe-by-default networking:** `deskloft hub` binds strictly to `127.0.0.1:4517` by default. Multi-PC LAN access requires explicit `--lan` and a required bearer token (`--token` / `DESKLOFT_TOKEN`).
 - **Browser origin guard:** Requests whose `Origin` does not match `Host` are rejected. Without a token, `Host` must be loopback, which blocks DNS rebinding.
 - **Strict Redaction Pipeline:** Runs inside each Node before events leave the host. Strips home directories, API keys, bearer tokens, private key headers, and `.env` assignments. Never emits raw file contents or full prompt bodies by default.
 - **Resource Budgets:** Rust daemon `< 1%` CPU and `< 15 MB` RSS; 3D client targets 60 FPS active and pauses when hidden.

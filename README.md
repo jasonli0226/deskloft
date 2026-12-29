@@ -27,6 +27,19 @@ pnpm dev
 
 Open `http://localhost:5173` to watch simulated Claude Code, Codex, Antigravity, and Pi Agent workers animate across the 3D loft.
 
+## Watching Real Claude Code Sessions
+
+```bash
+cargo install --path .
+deskloft hub                      # in one terminal
+deskloft install-hooks            # preview the settings change
+deskloft install-hooks --write    # apply it (a backup is saved next to the file)
+```
+
+Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks do nothing. If the hub uses a token, export `DESKLOFT_TOKEN` in the shell that starts Claude Code.
+
+Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent.
+
 ## Running Tests
 
 ```bash
@@ -36,6 +49,6 @@ cd web && pnpm build
 
 ## Security Defaults
 
-- `deskloft hub` binds strictly to `127.0.0.1:4317` by default.
+- `deskloft hub` binds strictly to `127.0.0.1:4517` by default.
 - Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections.
 - The redactor scrubs home paths, API keys, bearer tokens, and `.env` assignments before events enter state or leave the host.

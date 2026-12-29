@@ -41,9 +41,12 @@ pub enum ActivityState {
 }
 
 impl ActivityState {
-    /// States that bypass minimum dwell debouncing so urgent alerts surface immediately.
-    pub fn is_urgent(self) -> bool {
-        matches!(self, Self::WaitingApproval | Self::Error | Self::Offline)
+    /// States that skip minimum dwell debouncing: urgent alerts, and explicit ends of work.
+    pub fn bypasses_dwell(self) -> bool {
+        matches!(
+            self,
+            Self::WaitingApproval | Self::Error | Self::Idle | Self::Offline
+        )
     }
 }
 
@@ -83,6 +86,9 @@ pub struct AgentSession {
     pub last_event_at: DateTime<Utc>,
     pub metrics: SessionMetrics,
     pub recent_activity: Vec<ActivityLogItem>,
+    /// State held back by the dwell window, applied once the window has passed.
+    #[serde(skip)]
+    pub pending_state: Option<ActivityState>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

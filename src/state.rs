@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
@@ -10,8 +10,9 @@ use crate::model::{
 };
 use crate::redact::redact_event;
 
-const MIN_STATE_DWELL_MS: i64 = 800;
+const MIN_STATE_DWELL: std::time::Duration = std::time::Duration::from_millis(800);
 const IDLE_AFTER_SECS: i64 = 30;
+const BUSY_IDLE_AFTER_SECS: i64 = 900;
 const OFFLINE_AFTER_SECS: i64 = 600;
 /// Measured from the last event, so decayed sessions stay visible as offline for 5 minutes.
 const REMOVE_AFTER_SECS: i64 = 900;
@@ -21,9 +22,11 @@ const MAX_RECENT_ACTIVITY: usize = 30;
 pub fn classify_tool(tool_name: &str) -> ActivityState {
     let lower = tool_name.to_ascii_lowercase();
 
+    // "Task" tools contain "ask" but do not ask anything.
+    let without_task = lower.replace("task", "");
     if ["ask", "permission", "confirm", "approve"]
         .iter()
-        .any(|k| lower.contains(k))
+        .any(|k| without_task.contains(k))
     {
         return ActivityState::WaitingApproval;
     }
@@ -107,11 +110,40 @@ impl LabStore {
         let _ = self.tx.send(ServerMessage::SessionUpsert {
             session: updated.clone(),
         });
+        if updated.pending_state.is_some() {
+            let store = self.clone();
+            let session_id = updated.session_id.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(MIN_STATE_DWELL).await;
+                store.apply_pending_state(&session_id).await;
+            });
+        }
         updated
     }
 
+    async fn apply_pending_state(&self, session_id: &str) {
+        let updated = {
+            let mut guard = self.sessions.write().await;
+            let Some(session) = guard.get_mut(session_id) else { return };
+            let Some(state) = session.pending_state.take() else { return };
+            session.state = state;
+            session.clone()
+        };
+        let _ = self.tx.send(ServerMessage::SessionUpsert { session: updated });
+    }
+
+    /// PIDs reported by sessions on `host_id` that are not offline yet.
+    pub async fn pids_on_host(&self, host_id: &str) -> Vec<u32> {
+        let guard = self.sessions.read().await;
+        guard
+            .values()
+            .filter(|s| s.host_id == host_id && s.state != ActivityState::Offline)
+            .filter_map(|s| s.pid)
+            .collect()
+    }
+
     /// Transitions inactive sessions from working -> idle -> offline -> removed on a periodic tick.
-    pub async fn sweep_stale(&self, now: DateTime<Utc>) {
+    pub async fn sweep_stale(&self, now: DateTime<Utc>, local: Option<&LocalProcesses>) {
         let mut changed = Vec::new();
         let mut removed = Vec::new();
         {
@@ -127,16 +159,7 @@ impl LabStore {
             });
             for session in guard.values_mut() {
                 let elapsed = now.signed_duration_since(session.last_event_at);
-                let next_state = match session.state {
-                    ActivityState::Offline => ActivityState::Offline,
-                    ActivityState::Idle if elapsed >= Duration::seconds(OFFLINE_AFTER_SECS) => {
-                        ActivityState::Offline
-                    }
-                    ActivityState::Idle => ActivityState::Idle,
-                    ActivityState::WaitingApproval => ActivityState::WaitingApproval,
-                    _ if elapsed >= Duration::seconds(IDLE_AFTER_SECS) => ActivityState::Idle,
-                    other => other,
-                };
+                let next_state = decayed_state(session, elapsed, local);
 
                 if next_state != session.state {
                     session.state = next_state;
@@ -153,6 +176,52 @@ impl LabStore {
         }
         for session in changed {
             let _ = self.tx.send(ServerMessage::SessionUpsert { session });
+        }
+    }
+}
+
+/// Live processes on the hub's own host, used to check sessions that reported a PID.
+pub struct LocalProcesses {
+    pub host_id: String,
+    pub live: HashSet<u32>,
+}
+
+impl LocalProcesses {
+    /// Returns `None` for sessions without a PID or on another host.
+    fn is_alive(&self, session: &AgentSession) -> Option<bool> {
+        let pid = session.pid.filter(|_| session.host_id == self.host_id)?;
+        Some(self.live.contains(&pid))
+    }
+}
+
+fn decayed_state(
+    session: &AgentSession,
+    elapsed: Duration,
+    local: Option<&LocalProcesses>,
+) -> ActivityState {
+    let alive = local.and_then(|processes| processes.is_alive(session));
+    if alive == Some(false) {
+        return ActivityState::Offline;
+    }
+    match session.state {
+        ActivityState::Idle
+            if alive.is_none() && elapsed >= Duration::seconds(OFFLINE_AFTER_SECS) =>
+        {
+            ActivityState::Offline
+        }
+        ActivityState::Offline | ActivityState::Idle | ActivityState::WaitingApproval => {
+            session.state
+        }
+        working => {
+            // A running tool or a live process explains the silence, so wait longer.
+            let busy = working != ActivityState::Error
+                && (session.active_tool.is_some() || alive == Some(true));
+            let limit = if busy { BUSY_IDLE_AFTER_SECS } else { IDLE_AFTER_SECS };
+            if elapsed >= Duration::seconds(limit) {
+                ActivityState::Idle
+            } else {
+                working
+            }
         }
     }
 }
@@ -185,6 +254,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             last_event_at: event.timestamp,
             metrics: SessionMetrics::default(),
             recent_activity: Vec::new(),
+            pending_state: None,
         },
     };
 
@@ -239,13 +309,16 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         .num_milliseconds();
 
     let should_apply_state = existing.is_none()
-        || desired_state.is_urgent()
-        || session.state.is_urgent()
-        || elapsed_ms >= MIN_STATE_DWELL_MS
+        || desired_state.bypasses_dwell()
+        || session.state.bypasses_dwell()
+        || elapsed_ms >= MIN_STATE_DWELL.as_millis() as i64
         || desired_state == session.state;
 
     if should_apply_state {
         session.state = desired_state;
+        session.pending_state = None;
+    } else {
+        session.pending_state = Some(desired_state);
     }
 
     match event.kind {
@@ -256,13 +329,16 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         EventKind::ToolEnd | EventKind::SessionEnd => {
             session.active_tool = None;
         }
+        EventKind::StateChange if session.state == ActivityState::Idle => {
+            session.active_tool = None;
+        }
         _ => {}
     }
 
     session.last_event_at = event.timestamp;
     session.recent_activity.push(ActivityLogItem {
         timestamp: event.timestamp,
-        state: session.state,
+        state: desired_state,
         tool_name: event.payload.tool_name.clone(),
         target: event.payload.target.clone(),
     });
@@ -348,15 +424,15 @@ mod tests {
         let store = LabStore::new(false);
         let t0 = Utc::now() - Duration::seconds(45);
         store
-            .ingest(sample_event("s1", EventKind::ToolStart, Some("edit_file"), t0))
+            .ingest(sample_event("s1", EventKind::ToolEnd, None, t0))
             .await;
 
-        store.sweep_stale(Utc::now()).await;
+        store.sweep_stale(Utc::now(), None).await;
         let snap = store.snapshot().await;
         assert_eq!(snap[0].state, ActivityState::Idle);
 
         store
-            .sweep_stale(Utc::now() + Duration::seconds(OFFLINE_AFTER_SECS))
+            .sweep_stale(Utc::now() + Duration::seconds(OFFLINE_AFTER_SECS), None)
             .await;
         let snap = store.snapshot().await;
         assert_eq!(snap[0].state, ActivityState::Offline);
@@ -371,14 +447,89 @@ mod tests {
             .await;
         let mut rx = store.subscribe();
 
-        store.sweep_stale(t0 + Duration::seconds(899)).await;
+        store.sweep_stale(t0 + Duration::seconds(899), None).await;
         assert_eq!(store.snapshot().await.len(), 1);
 
-        store.sweep_stale(t0 + Duration::seconds(900)).await;
+        store.sweep_stale(t0 + Duration::seconds(900), None).await;
         assert!(store.snapshot().await.is_empty());
         assert!(matches!(
             rx.try_recv(),
             Ok(ServerMessage::SessionRemoved { session_id }) if session_id == "s1"
         ));
+    }
+
+    async fn state_after_sweep(
+        event: AgentEvent,
+        secs: i64,
+        local: Option<&LocalProcesses>,
+    ) -> ActivityState {
+        let store = LabStore::new(false);
+        let t0 = event.timestamp;
+        store.ingest(event).await;
+        store.sweep_stale(t0 + Duration::seconds(secs), local).await;
+        store.snapshot().await[0].state
+    }
+
+    #[tokio::test]
+    async fn running_tool_does_not_decay_to_idle_early() {
+        let event = sample_event("s1", EventKind::ToolStart, Some("Bash"), Utc::now());
+        assert_eq!(state_after_sweep(event.clone(), 600, None).await, ActivityState::Terminal);
+        assert_eq!(state_after_sweep(event, 900, None).await, ActivityState::Idle);
+    }
+
+    #[tokio::test]
+    async fn dead_process_goes_offline_and_live_process_stays() {
+        let mut event = sample_event("s1", EventKind::ApprovalRequested, Some("Bash"), Utc::now());
+        event.payload.pid = Some(42);
+        let processes = |host: &str, live: &[u32]| LocalProcesses {
+            host_id: host.into(),
+            live: live.iter().copied().collect(),
+        };
+        let dead = processes("ubuntu-dev", &[]);
+        let live = processes("ubuntu-dev", &[42]);
+        let other_host = processes("macbook", &[]);
+        assert_eq!(
+            state_after_sweep(event.clone(), 1, Some(&other_host)).await,
+            ActivityState::WaitingApproval
+        );
+        assert_eq!(state_after_sweep(event.clone(), 1, Some(&dead)).await, ActivityState::Offline);
+
+        event.kind = EventKind::StateChange;
+        event.payload.state = Some(ActivityState::Thinking);
+        assert_eq!(state_after_sweep(event.clone(), 60, Some(&live)).await, ActivityState::Thinking);
+        assert_eq!(state_after_sweep(event.clone(), 60, None).await, ActivityState::Idle);
+        event.payload.state = Some(ActivityState::Idle);
+        assert_eq!(state_after_sweep(event.clone(), 9000, Some(&live)).await, ActivityState::Idle);
+        assert_eq!(state_after_sweep(event, 9000, None).await, ActivityState::Offline);
+    }
+
+    #[tokio::test]
+    async fn explicit_idle_applies_immediately_and_clears_tool() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Bash"), t0)).await;
+        let mut stop = sample_event("s1", EventKind::StateChange, None, t0 + Duration::milliseconds(50));
+        stop.payload.state = Some(ActivityState::Idle);
+        let session = store.ingest(stop).await;
+        assert_eq!(session.state, ActivityState::Idle);
+        assert_eq!(session.active_tool, None);
+    }
+
+    #[test]
+    fn task_tools_are_not_approvals() {
+        assert_eq!(classify_tool("TaskCreate"), ActivityState::Thinking);
+        assert_eq!(classify_tool("AskUserQuestion"), ActivityState::WaitingApproval);
+    }
+
+    #[tokio::test]
+    async fn debounced_state_is_applied_after_dwell() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Read"), t0)).await;
+        let next = sample_event("s1", EventKind::ToolStart, Some("Bash"), t0 + Duration::milliseconds(100));
+        assert_eq!(store.ingest(next).await.state, ActivityState::Reading);
+
+        tokio::time::sleep(MIN_STATE_DWELL + std::time::Duration::from_millis(200)).await;
+        assert_eq!(store.snapshot().await[0].state, ActivityState::Terminal);
     }
 }
