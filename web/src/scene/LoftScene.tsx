@@ -28,11 +28,11 @@ export function LoftScene({
       <fog attach="fog" args={["#0b1120", 18, 36]} />
 
       {/* Studio & Loft Lighting */}
-      <ambientLight intensity={0.62} />
-      <hemisphereLight args={["#bae6fd", "#1e293b", 0.5]} />
+      <ambientLight intensity={0.95} />
+      <hemisphereLight args={["#e0f2fe", "#334155", 0.85]} />
       <directionalLight
         position={[7, 12, 8]}
-        intensity={1.35}
+        intensity={1.65}
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -52,7 +52,7 @@ export function LoftScene({
         onClick={() => onSelectSession(null)}
       >
         <planeGeometry args={[14, 11]} />
-        <meshStandardMaterial color="#172033" roughness={0.85} />
+        <meshStandardMaterial color="#1e293b" roughness={0.82} />
       </mesh>
 
       <Grid

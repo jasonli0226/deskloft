@@ -84,8 +84,9 @@ export function App() {
             className="alert-btn"
             onClick={() => selectSession(urgentSessions[0].sessionId)}
           >
-            {urgentSessions.length} agent
-            {urgentSessions.length > 1 ? "s" : ""} need attention →
+            {urgentSessions.length === 1
+              ? "1 agent needs attention →"
+              : `${urgentSessions.length} agents need attention →`}
           </button>
         )}
       </div>

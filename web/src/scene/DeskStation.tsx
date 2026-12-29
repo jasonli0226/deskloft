@@ -1,6 +1,5 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
 import type { MeshStandardMaterial } from "three";
 import {
   AGENT_ACCENT,
@@ -8,6 +7,7 @@ import {
   type AgentSession,
 } from "../types";
 import { AgentAvatar } from "./AgentAvatar";
+import { StatusBadge3D } from "./StatusBadge3D";
 
 interface DeskStationProps {
   session: AgentSession;
@@ -171,27 +171,13 @@ export function DeskStation({
       {/* Low-Poly Agent Avatar */}
       <AgentAvatar agentKind={session.agentKind} state={session.state} />
 
-      {/* Overhead Diegetic Status Pill */}
-      <Html
-        position={[0, 1.88, 0.2]}
-        center
-        distanceFactor={11}
-        zIndexRange={[10, 0]}
-      >
-        <div
-          className="badge-3d"
-          style={{
-            borderColor: stateColor,
-            boxShadow: isUrgent ? `0 0 14px ${stateColor}` : undefined,
-          }}
-        >
-          <span
-            className="dot"
-            style={{ background: accent, marginRight: 6 }}
-          />
-          {session.displayName} · {STATE_BADGE[session.state]}
-        </div>
-      </Html>
+      {/* Overhead 3D Billboard Status Pill */}
+      <StatusBadge3D
+        label={`${session.displayName} · ${STATE_BADGE[session.state]}`}
+        accentColor={accent}
+        stateColor={stateColor}
+        urgent={isUrgent}
+      />
     </group>
   );
 }
