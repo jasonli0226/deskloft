@@ -9,7 +9,7 @@ This guide explains how to install and run **DeskLoft** on Ubuntu (Linux) and ma
 - **Rust** (stable toolchain with `cargo`) — <https://rustup.rs>
 - **Node.js 20+** and **pnpm** (for building or developing the 3D web frontend)
 - **Git**
-- **tmux 3.2 or newer** — optional, only for [launching agents](#5-launching--controlling-agents)
+- **tmux 3.2 or newer** — optional, only for [launching agents](#launch-your-first-agent)
 
 Verify your tools:
 
@@ -100,6 +100,28 @@ Open **`http://127.0.0.1:4517`** in your browser. When `./web/dist/index.html` e
 ```bash
 deskloft hub --static-dir /path/to/deskloft/web/dist
 ```
+
+### Launch Your First Agent
+
+DeskLoft can also start agents for you, so you do not need a window for each of them:
+
+1. [Install tmux](#tmux-optional) 3.2 or newer.
+2. Stop the hub if it runs. Start it with control, from a shell that finds your agent, for example with `which claude`:
+
+   ```bash
+   deskloft hub --control
+   ```
+
+   Run this from the repository root, as in [Standard Mode](#standard-mode-single-process). From a clone, `scripts/start.sh --control` works too.
+3. The hub prints `Control token: …`. Copy the token.
+4. Open **`http://127.0.0.1:4517`** on the same machine and click **New agent**.
+5. Paste the token and click **Use token**.
+6. Choose the agent and enter a project folder, for example `~/projects/my-repo`. Click **Launch agent**.
+7. The new desk opens with the terminal of the agent. Type your prompt there.
+
+Press `Ctrl+Shift+Enter` to leave the terminal. **Stop agent** ends the agent. For live activity from Claude Code, install the [hooks](#claude-code) once.
+
+[Launching & Controlling Agents](#5-launching--controlling-agents) explains the rest, also how to keep the same token.
 
 ### Demo Mode (Simulated Agents)
 
@@ -305,7 +327,7 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 
 `deskloft hub --control` can start agents, show their terminals and stop them. The agents run in tmux, so they keep running when the hub stops.
 
-Each launched agent has a desk in the 3D loft. Its [Control tab](#use-the-terminal-in-the-loft) holds the terminal. **There is no launch button yet:** until the next version, you start agents with the [API](#launch--stop).
+Each launched agent has a desk in the 3D loft. Its [Control tab](#use-the-terminal-in-the-loft) holds the terminal. For the short way, see [Launch Your First Agent](#launch-your-first-agent).
 
 This needs [tmux](#tmux-optional). Without `--control`, the hub only watches agents, and the addresses in this section do not exist.
 
@@ -343,65 +365,29 @@ A token that you set is not printed. Avoid a plain `export DESKLOFT_CONTROL_TOKE
 - **Do not forward or tunnel the port,** for example with `ssh -L` or `socat`. The hub cannot recognize a proxy that adds no such header. Then only the control token protects your machine.
 - **Logs go to stderr, the generated token goes to stdout.** `2> hub.log` stores only logs. If you capture stdout, also together with stderr (`> hub.log 2>&1`), the file contains the generated token.
 
-### Launch & Stop
+### Launch an Agent
 
-Open another terminal and enter the control token. This works in bash and zsh. Paste the token and press Enter. It is not shown, and it does not get into the shell history:
+Click **New agent** in the top bar. If the loft is empty, the button is also in the middle of the page.
 
-```bash
-read -rs DESKLOFT_CONTROL_TOKEN
-```
+- **Token:** The dialog asks for the control token if this browser tab does not have it yet.
+- **Agent:** The dialog lists the agents that the hub finds: `claude`, `codex`, `agy`, `pi` and `jas`. The hub looks in the `PATH` it was started with.
+- **Folder:** Type a full path, or one that starts with `~/`. The field suggests your recent folders. The line below it shows the folder that will be used.
+- **Launch agent** starts it. The dialog closes, the new desk is selected, and its terminal has the focus. You can type as soon as it says **Connected**.
 
-If you stored the token in a file, use `read -r DESKLOFT_CONTROL_TOKEN < ~/.deskloft-control-token` instead. Do not export the variable. Then programs that you start from this shell do not get it.
+The browser remembers the agent and the folder of your last launch. If something is wrong, for example with the folder, the dialog stays open, tells you why and keeps your input.
 
-In the examples below, `printf` passes the token to `curl` through a pipe. It is part of the shell, so the token does not show up in the process list. For another port, replace `4517`.
+You can close the dialog during a launch, with `Esc` or `✕`. The agent still starts, but the loft does not switch away from another agent that you have selected. If the launch fails meanwhile, the button says **Launch failed**. Click it to see why.
 
-See which agents you can launch, your recent folders, and the launched terminals:
-
-```bash
-printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
-  curl -H @- http://127.0.0.1:4517/api/v1/control
-```
-
-The hub looks for `claude`, `codex`, `agy`, `pi` and `jas` in the `PATH` it was started with. `terminals` has one entry for each launched terminal, oldest first, also when its agent has ended. Each entry has the `terminalId` and the `attachCommand` for your terminal:
-
-```json
-{"terminals": [{"terminalId": "<terminalId>", "attachCommand": "tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'"}]}
-```
-
-Launch an agent in a folder. Use a full path, or one that starts with `~/`:
-
-```bash
-printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
-  curl -H @- -X POST http://127.0.0.1:4517/api/v1/terminals \
-    -H "Content-Type: application/json" \
-    -d '{"agentKind": "pi-agent", "workspacePath": "~/projects/my-repo"}'
-```
-
-`agentKind` is `claude-code`, `codex`, `antigravity`, `pi-agent` or `jas`. The answer has the `terminalId` and the same `attachCommand`.
-
-Stop the agent, or remove one that has already ended:
-
-```bash
-printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN" |
-  curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>"
-```
-
-You can also ask tmux for the terminals. The sessions are named `dl-<terminalId>`:
-
-```bash
-tmux -L deskloft-4517 -f /dev/null list-sessions
-```
+The agent starts with its own settings. The dialog has no options for the model or for permissions.
 
 The hub keeps up to 32 terminals. Agents that have ended count until you remove them.
-
-**Known limit:** Stop ends the agent, by force if needed. A program that the agent started can survive if it ignores the hangup signal. Look for it with `ps` and end it yourself.
 
 ### Use the Terminal in the Loft
 
 1. Open **`http://127.0.0.1:4517`** on the machine that runs the hub. Do not use `localhost` here: it can lead to another program, which would then get your token.
-2. Select the desk of a launched agent and open the **Control** tab. A desk that you just launched opens it by itself. Agents that you started outside DeskLoft have no such tab.
-3. Enter the control token. The browser tab keeps it until you close the tab.
-4. Click the terminal and type.
+2. Select the desk of a launched agent and open the **Control** tab. A new agent that has not reported any activity yet opens it by itself. Agents that you started outside DeskLoft have no such tab.
+3. Enter the control token if the tab asks for it. The browser tab keeps it until you close the tab.
+4. Click the terminal and type. Right after a [launch](#launch-an-agent) it already has the focus.
 
 **Keys:** While the terminal has the focus, all keys go to the agent, also `Esc`, `Tab` and the loft shortcuts. The frame around it is then blue. Press **`Ctrl+Shift+Enter`** to leave the terminal, or click outside it. Then the loft shortcuts work again. After `Ctrl+Shift+Enter`, `Shift+Tab` goes to the buttons and `Tab` goes back into the terminal. The browser keeps a few keys for itself, such as `Ctrl+W` and `Ctrl+T`.
 
@@ -415,7 +401,7 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 
 - **Expand** makes the panel almost as wide as the window. It ends when you choose another tab or another desk. Your normal panel width does not change. The button is missing if the window has no more room.
 - **Copy attach command** copies the command that opens this agent in a [normal terminal](#attach-from-a-normal-terminal).
-- **Stop agent** asks first. Then it ends the agent and removes the desk.
+- **Stop agent** asks first. Then it ends the agent, by force if needed, and removes the desk. A program that the agent started can survive if it ignores the hangup signal. Look for it with `ps` and end it yourself.
 - **Remove** replaces it when the agent has exited or is lost. It does not ask.
 
 You can open the same agent in several browser tabs. All of them can type. The terminal has the size of the tab that was used last.
@@ -434,7 +420,7 @@ Each launched agent gets a desk at once, even before it reports any activity.
 - **Exited:** The agent has ended. The desk goes offline and stays visible until you remove it. The **Control** tab shows the last screen. If its top is missing, scroll up with the mouse wheel.
 - **Lost:** tmux no longer has the terminal, for example after `kill-server`. The desk goes offline and stays while the hub runs. After a hub restart it is gone.
 
-Only you remove these desks. Use **Stop agent** or **Remove** in the [Control tab](#use-the-terminal-in-the-loft), or the `DELETE` request [above](#launch--stop). Both also stop an agent that still runs. These desks have no **Dismiss** button. The desks of its sub-agents go too. You can dismiss a sub-agent desk by itself.
+Only you remove these desks. Use **Stop agent** or **Remove** in the [Control tab](#use-the-terminal-in-the-loft), or the `DELETE` request [for scripts](#launch--stop-from-a-script). Both also stop an agent that still runs. These desks have no **Dismiss** button. The desks of its sub-agents go too. You can dismiss a sub-agent desk by itself.
 
 A removed desk stays away, also if the agent was stopped in the middle of its work. If you resume the session in another terminal, it gets a normal desk. For Claude Code this happens with the first event that shows the new process, usually at the start or your next prompt. For the other agents it happens with their first activity more than 5 seconds after the removal.
 
@@ -462,7 +448,7 @@ The same mistake is possible in two other cases:
 
 ### Attach from a Normal Terminal
 
-Use **Copy attach command** in the Control tab, or the `attachCommand` from the launch answer. It looks like this:
+Use **Copy attach command** in the Control tab, or the `attachCommand` from the [launch answer](#launch--stop-from-a-script). It looks like this:
 
 ```bash
 tmux -L deskloft-4517 -f /dev/null attach -t '=dl-<terminalId>'
@@ -495,6 +481,37 @@ tmux -L deskloft-4517 -f /dev/null kill-server
 ```
 
 These commands only hang up. Unlike the hub, they do not use force on an agent that ignores that.
+
+### Launch & Stop from a Script
+
+You do not need this for the loft. First read the control token into the shell. This works in bash and zsh: paste the token and press Enter. It is not shown, and it does not get into the shell history. Do not export the variable, or programs that you start from this shell get the token:
+
+```bash
+read -rs DESKLOFT_CONTROL_TOKEN
+```
+
+For a token in a file, use `read -r DESKLOFT_CONTROL_TOKEN < ~/.deskloft-control-token` instead.
+
+`printf` passes the token to `curl` through a pipe, so it does not show up in the process list:
+
+```bash
+auth() { printf 'Authorization: Bearer %s\n' "$DESKLOFT_CONTROL_TOKEN"; }
+
+# Agents that you can launch, recent folders, and launched terminals
+auth | curl -H @- http://127.0.0.1:4517/api/v1/control
+
+# Launch an agent
+auth | curl -H @- -X POST http://127.0.0.1:4517/api/v1/terminals \
+  -H "Content-Type: application/json" \
+  -d '{"agentKind": "pi-agent", "workspacePath": "~/projects/my-repo"}'
+
+# Stop it, or remove one that has already ended
+auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>"
+```
+
+- `agentKind` is `claude-code`, `codex`, `antigravity`, `pi-agent` or `jas`.
+- `workspacePath` is a full path, or one that starts with `~/`.
+- The launch answers with the `terminalId` and the `attachCommand` for a [normal terminal](#attach-from-a-normal-terminal). The first request lists both for all launched terminals, oldest first, also for ended agents.
 
 ### Terminal WebSocket
 
@@ -539,6 +556,7 @@ These commands only hang up. Unlike the hub, they do not use force on an agent t
 | `H` | Hide / restore HUD overlays (approval alerts remain active while hidden) |
 
 ### Top Bar Controls
+- **New agent:** [Launches an agent](#launch-an-agent) in a folder. Without `--control`, the dialog tells you how to turn it on. In demo mode, the button is only there if the hub also runs with `--control`.
 - **Lighting (`Auto | Day | Evening`):** `Auto` switches to Day between `06:00–17:59` and Evening between `18:00–05:59` local time. Your choice persists in `localStorage`.
 - **Approval Alerts (`Alerts off / Alerts on / Sound only`):** When enabled, DeskLoft plays a chime and shows a desktop notification whenever an agent stays in `waiting_approval` for more than 1.5 seconds while the tab is unfocused. Clicking the notification focuses that desk.
   - Keep the DeskLoft tab open for alerts to fire.
@@ -584,13 +602,13 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
 | **The page keeps asking for a token** | The token does not match the one the hub was started with (`--token` or `DESKLOFT_TOKEN`). |
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |
-| **The hub says `--control needs tmux 3.2 or newer`, or a launch answers `503`** | tmux is missing or too old. Check with `tmux -V` and [install it](#tmux-optional). |
+| **The hub says `--control needs tmux 3.2 or newer`, the New agent dialog asks for tmux, or a launch answers `503`** | tmux is missing or too old. Check with `tmux -V` and [install it](#tmux-optional). |
 | **Control requests answer `401`** | The control token is missing or wrong. A generated token changes at each start. The hub token does not work here. |
 | **Control requests answer `403`** | The request came through a proxy that adds forwarding headers, from another website, or with an address that is not local. Use `http://127.0.0.1:<port>` on the machine that runs the hub. |
-| **The Control tab says that the hub cannot be reached, or refuses control** | The hub does not run, or the page came through a proxy. Start the hub, and open `http://127.0.0.1:<port>` on the same machine. |
-| **The Control tab asks for the token again** | The hub was restarted and has a new token, or the token is wrong. To keep one token, [set it yourself](#start-the-hub-with-control). |
-| **Control addresses answer `404` or `405`** | The hub runs without `--control`. |
+| **The Control tab or the New agent dialog says that the hub cannot be reached, or refuses control** | The hub does not run, or the page came through a proxy. Start the hub, and open `http://127.0.0.1:<port>` on the same machine. |
+| **The Control tab or the New agent dialog asks for the token again** | The hub was restarted and has a new token, or the token is wrong. To keep one token, [set it yourself](#start-the-hub-with-control). |
+| **The New agent dialog says `Control is off`, or control addresses answer `404` or `405`** | The hub runs without `--control`. [Restart it](#start-the-hub-with-control) with that option. |
 | **`--control` and `--lan` stop with an error** | Control is for the local machine only. Leave out one of the two. |
-| **A launch says `This agent is not installed or cannot be launched`** | The agent is not on the `PATH` of the hub. Start the hub from a shell where, for example, `which claude` finds it. |
+| **An agent is missing in the New agent dialog, or a launch says `This agent is not installed or cannot be launched`** | The agent is not on the `PATH` of the hub. Start the hub from a shell where, for example, `which claude` finds it. |
 | **An agent ends at once** | Its last screen stays in the **Control** tab until you remove it. You can also read it with `tmux -L deskloft-4517 -f /dev/null capture-pane -p -S - -t '=dl-<terminalId>:'`. Keep the `:` at the end. |
 | **Agents still run after the hub stopped** | This is intended. Start the hub again on the same port, or [stop them by hand](#when-the-hub-is-gone). |

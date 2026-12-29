@@ -25,6 +25,7 @@ export interface TerminalEvents {
 }
 
 export interface MountedTerminal {
+  focus: () => void;
   retry: () => void;
   dispose: () => void;
 }
@@ -117,6 +118,7 @@ export function mountTerminal(
   observer.observe(screen);
 
   return {
+    focus: () => terminal.focus(),
     retry: connection.retry,
     dispose: () => {
       connection.close();

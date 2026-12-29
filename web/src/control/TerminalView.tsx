@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { afterPhase, describeConnection, FIRST_CONNECTION } from "./connectionStatus";
-import { holdKeys } from "./keyHold";
+import { holdKeys, takeKeysFor } from "./keyHold";
 import { mountTerminal, type MountedTerminal } from "./mountTerminal";
 
 export interface TerminalViewProps {
@@ -62,6 +62,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
       onScrolledBack: setIsScrolledBack,
     });
     mountedRef.current = mounted;
+    if (takeKeysFor(terminalId)) mounted.focus();
     return mounted.dispose;
   }, [terminalId]);
 

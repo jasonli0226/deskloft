@@ -17,8 +17,13 @@ export interface TabState {
   expanded: boolean;
 }
 
-export function firstTabs(selectionKey: string | null, session: Tabbed): TabState {
-  const control = isLaunchDesk(session.sessionId);
+/** `isAwaited` tells whether the user has just launched the agent and waits for its terminal. */
+export function firstTabs(
+  selectionKey: string | null,
+  session: Tabbed,
+  isAwaited = false
+): TabState {
+  const control = isAwaited || isLaunchDesk(session.sessionId);
   return { selectionKey, section: "overview", control, expanded: false };
 }
 
@@ -26,10 +31,11 @@ export function firstTabs(selectionKey: string | null, session: Tabbed): TabStat
 export function followTabs(
   tabs: TabState,
   selectionKey: string | null,
-  session: Tabbed
+  session: Tabbed,
+  isAwaited = false
 ): TabState {
   if (tabs.selectionKey === selectionKey) return tabs;
-  const control = tabs.control || isLaunchDesk(session.sessionId);
+  const control = tabs.control || isAwaited || isLaunchDesk(session.sessionId);
   return { ...tabs, selectionKey, control, expanded: false };
 }
 

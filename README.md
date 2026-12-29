@@ -30,6 +30,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
 - **Auto / Day / Evening lighting:** Smoothly adapts to local time of day or manual toggle, persisted in `localStorage`.
 - **Agent Inspector Panel:** Resizable right-side drawer (`Overview`, filterable `Timeline` with click-to-expand details, and `Sub-Agents` jump list), one-click copy (`cd <workspace>`, resume CLI, session ID, PID), Markdown/JSON activity export, and per-session alert mute.
 - **High-signal approval alerts:** Pulsing amber 3D desk beacons plus opt-in chime and desktop notifications when an agent waits for approval for more than `1.5s`.
+- **Launch & control agents:** With `deskloft hub --control`, start agents in tmux from the loft, and type, approve and stop them in a real terminal in the Inspector. [Here is how](docs/setup-guide.md#launch-your-first-agent).
 - **Zero-setup local watchers & strict redaction:** Automatically tails Codex, Antigravity, `jas`, and Pi logs read-only, summarizes shell commands without arguments, and scrubs secrets and home paths before state ingestion.
 
 ## Supported Agents
@@ -98,11 +99,17 @@ Nothing to set up — `deskloft hub` tails local session logs read-only and neve
 - **`jas` (`jas-agent`):** Reads `~/.jas/sessions` (or `$JAS_HOME/sessions`). Chats waiting for approval are detected within ~2 seconds.
 - **Pi Agent (`pi`):** Reads `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions`). Pi does not log exits, so desks go offline 10 minutes after last activity.
 
-## Launching Agents (Preview)
+## Launching & Controlling Agents
 
-`deskloft hub --control` starts agents in tmux, streams their terminals and stops them. Agents keep running when the hub restarts. This needs **tmux 3.2 or newer**, which is optional for everything else.
+DeskLoft can start your agents too, so you do not need a window for each of them. This needs **tmux 3.2 or newer**, which is optional for everything else:
 
-Each launched agent usually has one desk in the loft, which also shows its activity. The [setup guide](docs/setup-guide.md#desks-of-launched-agents) lists the exceptions. Its **Control** tab in the Inspector has the real terminal, where you can type, approve and stop the agent. There is no launch button yet: until the next version, you start agents with the HTTP API. See [Launching & Controlling Agents](docs/setup-guide.md#5-launching--controlling-agents) for the setup and examples.
+```bash
+deskloft hub --control
+```
+
+The hub prints a control token. Open `http://127.0.0.1:4517`, click **New agent**, enter the token, and choose an agent and a folder. Its terminal then opens in the loft. Agents keep running when the hub restarts.
+
+Each launched agent usually has one desk in the loft, which also shows its activity. The [setup guide](docs/setup-guide.md#desks-of-launched-agents) lists the exceptions. Its **Control** tab in the Inspector has the real terminal, where you can type, approve and stop the agent. See [Launch Your First Agent](docs/setup-guide.md#launch-your-first-agent) for the steps, and [Launching & Controlling Agents](docs/setup-guide.md#5-launching--controlling-agents) for everything else.
 
 ## Approval Alerts & Shortcuts
 

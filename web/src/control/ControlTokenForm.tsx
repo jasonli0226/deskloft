@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { loadControlToken } from "./controlApi";
 import { useControlStore } from "./controlStore";
 import { saferAddress } from "./hubAddress";
@@ -20,16 +20,16 @@ function LocalhostAdvice({ address }: { address: string }) {
  * Takes over the focus of the terminal that was here, so that the keys do not become shortcuts
  * of the loft. The field stays read-only until the user stops typing to the agent.
  */
-function useFocusFromTerminal() {
+function useFocusFromTerminal(takesFocus: boolean) {
   const inputRef = useRef<HTMLInputElement>(null);
   const typingRef = useRef<ReturnType<typeof waitForQuiet> | null>(null);
   const [isHeld, setIsHeld] = useState(false);
 
   // Before the browser handles the next key.
   useLayoutEffect(() => {
-    if (!takeKeys()) return;
-    inputRef.current?.focus();
-    setIsHeld(true);
+    const isTyping = takeKeys();
+    if (isTyping || takesFocus) inputRef.current?.focus();
+    setIsHeld(isTyping);
   }, []);
 
   useEffect(() => {
@@ -43,10 +43,13 @@ function useFocusFromTerminal() {
 }
 
 /** Asks for the control token. Shown while the hub refuses control without a valid one. */
-export function ControlTokenForm() {
+export function ControlTokenForm({ takesFocus = false }: { takesFocus?: boolean }) {
+  // The dialog and the Control tab can show this form at the same time.
+  const inputId = useId();
+  const helpId = useId();
   const checking = useControlStore((s) => s.checking);
   const submitToken = useControlStore((s) => s.submitToken);
-  const { inputRef, isHeld, onKeyDown } = useFocusFromTerminal();
+  const { inputRef, isHeld, onKeyDown } = useFocusFromTerminal(takesFocus);
   const [value, setValue] = useState("");
   const [isImpossible, setIsImpossible] = useState(false);
   const address = saferAddress(window.location);
@@ -64,18 +67,18 @@ export function ControlTokenForm() {
   return (
     <form className="control-form" onSubmit={onSubmit}>
       {address && <LocalhostAdvice address={address} />}
-      <label htmlFor="control-token">Control token</label>
-      <p id="control-token-help">
+      <label htmlFor={inputId}>Control token</label>
+      <p id={helpId}>
         <code>deskloft hub --control</code> prints the token when it starts, or takes it from{" "}
         <code>DESKLOFT_CONTROL_TOKEN</code>. It is not the hub token.
       </p>
       <div className="control-form-row">
         <input
           ref={inputRef}
-          id="control-token"
+          id={inputId}
           type="password"
           autoComplete="off"
-          aria-describedby="control-token-help"
+          aria-describedby={helpId}
           aria-invalid={wasRefused || isImpossible}
           readOnly={isHeld}
           onKeyDown={onKeyDown}

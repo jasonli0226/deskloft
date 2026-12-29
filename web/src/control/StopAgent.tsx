@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { removeTerminal } from "./controlApi";
 import { useControlStore } from "./controlStore";
+import { useLaunchStore } from "./launchStore";
 
 interface StopAgentProps {
   terminalId: string;
@@ -33,7 +34,7 @@ export function StopAgent({ terminalId, isRunning, actions }: StopAgentProps) {
     // Wherever the focus is by now. Otherwise the key would close the Inspector, or reach the
     // agent.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || useLaunchStore.getState().isOpen) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();

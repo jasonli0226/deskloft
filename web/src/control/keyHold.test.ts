@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { holdKeys, releaseKeys, takeKeys, useKeyHold } from "./keyHold.ts";
+import { holdKeys, releaseKeys, takeKeys, takeKeysFor, useKeyHold } from "./keyHold.ts";
 
 let page = new EventTarget();
 let shortcuts: string[] = [];
@@ -79,4 +79,29 @@ test("holding twice needs one release", () => {
   releaseKeys();
   press("h");
   assert.deepEqual(shortcuts, ["h"]);
+});
+
+test("only the awaited terminal gets the keys, and only once", () => {
+  // Node calls the listeners of the target in the order in which they were added.
+  page = new EventTarget();
+  holdKeys(page, "t1");
+  page.addEventListener("keydown", () => shortcuts.push("loft"));
+  press("h");
+  assert.deepEqual(shortcuts, []);
+  assert.equal(takeKeysFor("t2"), false);
+  assert.equal(isHeld(), true);
+  assert.equal(takeKeysFor("t1"), true);
+  assert.equal(isHeld(), false);
+  assert.equal(takeKeysFor("t1"), false);
+});
+
+test("a click ends the wait for a terminal", () => {
+  holdKeys(page, "t1");
+  page.dispatchEvent(new Event("pointerdown"));
+  assert.equal(takeKeysFor("t1"), false);
+});
+
+test("a terminal does not take keys that were meant for a closed one", () => {
+  assert.equal(takeKeysFor("t1"), false);
+  assert.equal(isHeld(), true);
 });

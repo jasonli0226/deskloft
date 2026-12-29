@@ -62,3 +62,9 @@ test("Expand ends with the tab and with the selection", () => {
   assert.equal(chooseTab(expanded, "overview").expanded, false);
   assert.equal(followTabs(expanded, "t2", { ...launchDesk, terminalId: "t2" }).expanded, false);
 });
+
+test("an agent that was just launched opens its Control tab, also if it is linked already", () => {
+  const timeline = chooseTab(firstTabs("claude:c", watched), "timeline");
+  assert.equal(visibleTab(followTabs(timeline, "t1", linked, true), linked, false), "control");
+  assert.equal(visibleTab(firstTabs("t1", linked, true), linked, false), "control");
+});

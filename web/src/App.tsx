@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { AlertToggle } from "./alerts/AlertToggle";
 import { KeyHoldNotice } from "./control/KeyHoldNotice";
+import { useLaunchStore } from "./control/launchStore";
+import { NewAgentButton } from "./control/NewAgentButton";
+import { NewAgentDialog } from "./control/NewAgentDialog";
+import { EmptyState } from "./EmptyState";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
@@ -39,7 +43,6 @@ export function App() {
   );
   const [cameraFocusNonce, setCameraFocusNonce] = useState(0);
   const [cameraResetNonce, setCameraResetNonce] = useState(0);
-  const [copiedCmd, setCopiedCmd] = useState(false);
 
   const urgentCycleRef = useRef(0);
 
@@ -145,6 +148,8 @@ export function App() {
   // Global keyboard shortcuts (Space: next alert, 1-9: desk, [/]: step, Esc/0: reset, H: HUD)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // The focus can be on the page itself, so the dialog cannot catch all keys.
+      if (useLaunchStore.getState().isOpen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey) {
         return;
@@ -222,14 +227,6 @@ export function App() {
     return { index: idx, total: visibleSessionIds.length };
   }, [selectedSessionId, visibleSessionIds]);
 
-  const copyInstallCmd = () => {
-    const cmd = "deskloft install-hooks --write";
-    void navigator.clipboard?.writeText(cmd).then(() => {
-      setCopiedCmd(true);
-      window.setTimeout(() => setCopiedCmd(false), 1800);
-    });
-  };
-
   return (
     <>
       {/* Keep the HUD bar mounted (hidden via CSS) so AlertToggle stays active when HUD is hidden */}
@@ -247,6 +244,7 @@ export function App() {
             {visibleCount === 1 ? "agent" : "agents"}
           </span>
           {demoMode && <span className="demo-tag">DEMO</span>}
+          <NewAgentButton />
 
           <div className="theme-switch" role="group" aria-label="Scene lighting">
             {TIME_MODES.map((m) => (
@@ -335,25 +333,7 @@ export function App() {
       {/* Onboarding Empty State (Real Hub Mode with 0 visible agents) */}
       <TokenPrompt />
 
-      {hudVisible && connected && visibleCount === 0 && (
-        <div className="empty-card">
-          <div className="empty-title">Loft is ready — waiting for agents</div>
-          <div className="empty-desc">
-            Start a Claude Code session (after installing hooks) or launch the hub
-            with <code>--demo</code> to preview simulated workers.
-          </div>
-          <div className="empty-cmd-row">
-            <code className="empty-cmd">deskloft install-hooks --write</code>
-            <button
-              type="button"
-              className="icon-pill-btn"
-              onClick={copyInstallCmd}
-            >
-              {copiedCmd ? "Copied" : "Copy"}
-            </button>
-          </div>
-        </div>
-      )}
+      {hudVisible && connected && visibleCount === 0 && <EmptyState />}
 
       {/* Subtle Keyboard Shortcut Strip */}
       {hudVisible && (
@@ -377,6 +357,7 @@ export function App() {
         </div>
       )}
 
+      <NewAgentDialog />
       <KeyHoldNotice />
 
       {/* Right-Side Resizable Agent Inspector Panel */}
