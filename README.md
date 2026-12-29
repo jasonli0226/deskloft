@@ -1,6 +1,29 @@
 # DeskLoft
 
-Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust&logoColor=white)](Cargo.toml)
+[![Three.js / R3F](https://img.shields.io/badge/3D-React%20Three%20Fiber-111111.svg?logo=threedotjs&logoColor=white)](web/package.json)
+[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg)](docs/setup-guide.md)
+[![Local-First](https://img.shields.io/badge/architecture-local--first-2ea44f.svg)](#security-defaults)
+
+<!-- Dynamic badges to enable once the repository is public and CI/Release workflows are added:
+[![CI](https://github.com/jasonli0226/deskloft/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonli0226/deskloft/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jasonli0226/deskloft)](https://github.com/jasonli0226/deskloft/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/jasonli0226/deskloft?style=social)](https://github.com/jasonli0226/deskloft/stargazers)
+-->
+
+Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **`jas`**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
+
+## Supported Agents
+
+| Agent | Integration | Setup |
+| :--- | :--- | :--- |
+| **Claude Code** | Lifecycle & tool hooks (`deskloft hook`) | One-time `deskloft install-hooks --write` |
+| **Codex CLI** | Read-only `~/.codex/sessions` watcher | Zero setup |
+| **Google Antigravity** | Read-only `~/.gemini/` transcript & summary DB watcher | Zero setup |
+| **`jas` (`jas-agent`)** | Read-only `~/.jas/sessions` event watcher | Zero setup |
+| **Pi Agent (`pi`)** | Read-only `~/.pi/agent/sessions` watcher | Zero setup |
+| **Custom / Any Agent** | Canonical HTTP webhook (`POST /api/v1/events`) | Push JSON events |
 
 ## Architecture
 
@@ -76,3 +99,16 @@ cd web && pnpm test && pnpm build
 - `deskloft hub` binds strictly to `127.0.0.1:4517` by default.
 - Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page asks for it; it does not belong in the URL.
 - The redactor scrubs home paths, API keys, bearer tokens, and `.env` assignments before events enter state or leave the host.
+
+See [SECURITY.md](SECURITY.md) for the full security model and vulnerability reporting process.
+
+## Documentation & Community
+
+- [Setup & User Manual](docs/setup-guide.md) — installation, agent setups, LAN/Tailscale mode, UI controls, and troubleshooting
+- [Design Specification & Roadmap](docs/design-spec.md) — architecture, canonical state machine, inspector spec, and phased roadmap
+- [Contributing Guide](CONTRIBUTING.md) — development setup, testing requirements, PR workflow, and adding new agent adapters
+- [Security Policy](SECURITY.md) — privacy boundaries, network defaults, and responsible disclosure
+
+## License
+
+Released under the [MIT License](LICENSE).
