@@ -3,6 +3,8 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::terminal::TerminalStatus;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AgentKind {
@@ -100,6 +102,12 @@ pub struct AgentSession {
     pub last_event_at: DateTime<Utc>,
     pub metrics: SessionMetrics,
     pub recent_activity: Vec<ActivityLogItem>,
+    /// The launched agent behind this desk. Only the hub sets this, never an event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_id: Option<String>,
+    /// Set together with `terminal_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_status: Option<TerminalStatus>,
     /// State held back by the dwell window, applied once the window has passed.
     #[serde(skip)]
     pub pending_state: Option<ActivityState>,

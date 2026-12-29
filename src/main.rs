@@ -7,6 +7,7 @@ mod command_summary;
 mod control;
 mod control_socket;
 mod demo;
+mod desk;
 mod follow;
 mod git;
 mod hook;

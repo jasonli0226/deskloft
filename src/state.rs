@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{broadcast, Mutex, RwLock};
 
 use crate::classify::classify_tool;
+use crate::desk::{allowed_state, enforce_status};
 use crate::model::{
     ActivityLogItem, ActivityState, AgentEvent, AgentKind, AgentSession, ControlMode, EventKind,
     ServerMessage, SessionMetrics,
@@ -21,10 +22,10 @@ const REMOVE_AFTER_SECS: i64 = 900;
 const REMOVE_CHILD_AFTER_SECS: i64 = 30;
 const MAX_RECENT_ACTIVITY: usize = 150;
 /// Far above real use; keeps a misbehaving client from growing the hub without bound.
-const MAX_SESSIONS: usize = 500;
+pub(crate) const MAX_SESSIONS: usize = 500;
 const MAX_SEEN_EVENT_IDS: usize = 64;
 
-fn default_display_name(kind: AgentKind) -> &'static str {
+pub(crate) fn default_display_name(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::ClaudeCode => "Claude Code",
         AgentKind::Codex => "Codex CLI",
@@ -35,10 +36,21 @@ fn default_display_name(kind: AgentKind) -> &'static str {
     }
 }
 
+/// The result of `LabStore::remove_session`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dismissal {
+    Removed,
+    NotFound,
+    /// The desk belongs to a launched agent and stays until its terminal is removed.
+    HasTerminal,
+}
+
 #[derive(Clone)]
 pub struct LabStore {
-    sessions: Arc<RwLock<BTreeMap<String, AgentSession>>>,
-    tx: broadcast::Sender<ServerMessage>,
+    pub(crate) sessions: Arc<RwLock<BTreeMap<String, AgentSession>>>,
+    /// Held by `sync_desks` while it takes and applies a list of terminals.
+    pub(crate) desk_order: Arc<Mutex<()>>,
+    pub(crate) tx: broadcast::Sender<ServerMessage>,
     demo_mode: bool,
     lan_mode: bool,
 }
@@ -52,6 +64,7 @@ impl LabStore {
         let (tx, _) = broadcast::channel(256);
         Self {
             sessions: Arc::new(RwLock::new(BTreeMap::new())),
+            desk_order: Arc::default(),
             tx,
             demo_mode,
             lan_mode,
@@ -80,7 +93,7 @@ impl LabStore {
             event.payload.detail = None;
             event.payload.error_message = None;
         }
-        let (updated, evicted, opened_window) = {
+        let (updated, opened_window) = {
             let mut guard = self.sessions.write().await;
             let existing = guard.get(&event.session_id);
             if let Some(session) = existing.filter(|s| s.seen_event_ids.contains(&event.event_id)) {
@@ -91,22 +104,23 @@ impl LabStore {
                 _ => None,
             };
             let previous_window = existing.map_or(0, |s| s.dwell_window);
-            let next = reduce_session(existing, &event);
+            let mut next = reduce_session(existing, &event);
+            enforce_status(&mut next);
             if let Some(session_id) = &evicted {
                 guard.remove(session_id);
             }
             guard.insert(next.session_id.clone(), next.clone());
+            // Sent under the lock, here and below. Otherwise this could arrive after the removal
+            // or the end of a launched desk, and no later message would correct it.
+            if let Some(session_id) = evicted {
+                tracing::warn!(limit = MAX_SESSIONS, "session limit reached; removed the oldest");
+                let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+            }
+            let _ = self.tx.send(ServerMessage::SessionUpsert { session: next.clone() });
             let opened_window = next.dwell_window != previous_window;
-            (next, evicted, opened_window)
+            (next, opened_window)
         };
 
-        if let Some(session_id) = evicted {
-            tracing::warn!(limit = MAX_SESSIONS, "session limit reached; removed the oldest");
-            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
-        }
-        let _ = self.tx.send(ServerMessage::SessionUpsert {
-            session: updated.clone(),
-        });
         if opened_window {
             let store = self.clone();
             let session_id = updated.session_id.clone();
@@ -121,31 +135,29 @@ impl LabStore {
 
     /// Ends a dwell window, unless it was already closed and another one opened since.
     async fn apply_pending_state(&self, session_id: &str, window: u64) {
-        let updated = {
-            let mut guard = self.sessions.write().await;
-            let Some(session) = guard.get_mut(session_id) else { return };
-            if session.dwell_window != window {
-                return;
-            }
-            let Some(state) = session.pending_state.take() else { return };
-            session.state = state;
-            session.clone()
-        };
-        let _ = self.tx.send(ServerMessage::SessionUpsert { session: updated });
+        let mut guard = self.sessions.write().await;
+        let Some(session) = guard.get_mut(session_id) else { return };
+        if session.dwell_window != window {
+            return;
+        }
+        let Some(state) = session.pending_state.take() else { return };
+        session.state = state;
+        enforce_status(session);
+        let _ = self.tx.send(ServerMessage::SessionUpsert { session: session.clone() });
     }
 
     /// Removes a session immediately (manual dismiss) and broadcasts `session_removed`.
-    pub async fn remove_session(&self, session_id: &str) -> bool {
-        let removed = {
-            let mut guard = self.sessions.write().await;
-            guard.remove(session_id).is_some()
+    pub async fn remove_session(&self, session_id: &str) -> Dismissal {
+        let mut guard = self.sessions.write().await;
+        match guard.get(session_id) {
+            None => return Dismissal::NotFound,
+            Some(session) if session.terminal_id.is_some() => return Dismissal::HasTerminal,
+            Some(_) => guard.remove(session_id),
         };
-        if removed {
-            let _ = self.tx.send(ServerMessage::SessionRemoved {
-                session_id: session_id.to_string(),
-            });
-        }
-        removed
+        let _ = self.tx.send(ServerMessage::SessionRemoved {
+            session_id: session_id.to_string(),
+        });
+        Dismissal::Removed
     }
 
     /// PIDs reported by sessions on `host_id` that are not offline yet.
@@ -170,7 +182,8 @@ impl LabStore {
                     Some(_) => REMOVE_CHILD_AFTER_SECS,
                     None => REMOVE_AFTER_SECS,
                 };
-                let expired = session.state == ActivityState::Offline
+                let expired = session.terminal_id.is_none()
+                    && session.state == ActivityState::Offline
                     && elapsed >= Duration::seconds(limit);
                 if expired {
                     removed.push(session_id.clone());
@@ -193,6 +206,7 @@ impl LabStore {
                 } else {
                     decayed_state(session, elapsed, local)
                 };
+                let next_state = allowed_state(session.terminal_status, next_state);
 
                 if next_state != session.state {
                     session.state = next_state;
@@ -203,21 +217,22 @@ impl LabStore {
                     changed.push(session.clone());
                 }
             }
-        }
-
-        for session_id in removed {
-            let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
-        }
-        for session in changed {
-            let _ = self.tx.send(ServerMessage::SessionUpsert { session });
+            for session_id in removed {
+                let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
+            }
+            for session in changed {
+                let _ = self.tx.send(ServerMessage::SessionUpsert { session });
+            }
         }
     }
 }
 
 /// Picks the session to drop when the store is full: offline ones first, then the oldest.
+/// `None` if only launched desks are left. Their number is limited, so the store may grow.
 fn eviction_candidate(sessions: &BTreeMap<String, AgentSession>) -> Option<String> {
     sessions
         .values()
+        .filter(|s| s.terminal_id.is_none())
         .min_by_key(|s| (s.state != ActivityState::Offline, s.last_event_at))
         .map(|s| s.session_id.clone())
 }
@@ -309,6 +324,8 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             last_event_at: event.timestamp,
             metrics: SessionMetrics::default(),
             recent_activity: Vec::new(),
+            terminal_id: None,
+            terminal_status: None,
             pending_state: None,
             dwell_window: 0,
             seen_event_ids: VecDeque::new(),
@@ -329,7 +346,8 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     if let Some(branch) = &event.payload.git_branch {
         session.git_branch = Some(branch.clone());
     }
-    if let Some(pid) = event.payload.pid {
+    // The PID of a launched desk comes from its terminal.
+    if let Some(pid) = event.payload.pid.filter(|_| session.terminal_id.is_none()) {
         session.pid = Some(pid);
     }
 
@@ -855,8 +873,8 @@ mod tests {
             .await;
         let mut rx = store.subscribe();
 
-        assert!(store.remove_session("s1").await);
-        assert!(!store.remove_session("s1").await);
+        assert_eq!(store.remove_session("s1").await, Dismissal::Removed);
+        assert_eq!(store.remove_session("s1").await, Dismissal::NotFound);
         assert!(store.snapshot().await.is_empty());
         assert!(matches!(
             rx.try_recv(),

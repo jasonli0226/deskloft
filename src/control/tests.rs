@@ -19,12 +19,13 @@ use crate::terminal::tests::{broken_tmux, insert, registry, setup, terminal};
 use crate::terminal::tmux::Tmux;
 use crate::terminal::{TerminalStatus, MAX_TERMINALS};
 
+mod desks;
 mod guard;
 
 const TOKEN: &str = "control-token-0123456789";
 const HOST: &str = "127.0.0.1:4517";
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
-/// Set for the child process of `launch_and_remove_without_tmux`.
+/// Set for the child process of a test that runs itself again.
 const CHILD: &str = "DESKLOFT_TEST_CONTROL_CHILD";
 
 /// For tests that launch nothing. No tmux server has this name.

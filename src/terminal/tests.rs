@@ -61,6 +61,21 @@ pub(crate) async fn insert(terminals: &Terminals, terminal: &Terminal) {
     known.insert(terminal.meta.terminal_id, terminal.clone());
 }
 
+/// Forgets a terminal like `Terminals::remove`, but without tmux.
+pub(crate) async fn forget(terminals: &Terminals, id: Uuid) {
+    terminals.inner.known.write().await.remove(&id);
+}
+
+impl Terminals {
+    pub(crate) async fn launch(
+        &self,
+        kind: AgentKind,
+        folder: &str,
+    ) -> Result<Terminal, LaunchError> {
+        self.launch_as(Uuid::new_v4(), kind, folder).await
+    }
+}
+
 async fn wait_for_status(terminals: &Terminals, id: Uuid, status: TerminalStatus) -> Terminal {
     let deadline = Instant::now() + WAIT_LIMIT;
     loop {

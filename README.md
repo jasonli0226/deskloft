@@ -102,7 +102,7 @@ Nothing to set up — `deskloft hub` tails local session logs read-only and neve
 
 `deskloft hub --control` starts agents in tmux, streams their terminals and stops them. Agents keep running when the hub restarts. This needs **tmux 3.2 or newer**, which is optional for everything else.
 
-There is no browser UI for this yet, only an HTTP API and a WebSocket. See [Launching & Controlling Agents](docs/setup-guide.md#5-launching--controlling-agents) for the setup and examples.
+Each launched agent has a desk in the loft. There is no browser UI to launch or control agents yet, only an HTTP API and a WebSocket. See [Launching & Controlling Agents](docs/setup-guide.md#5-launching--controlling-agents) for the setup and examples.
 
 ## Approval Alerts & Shortcuts
 

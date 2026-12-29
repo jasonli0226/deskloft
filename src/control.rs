@@ -229,17 +229,19 @@ struct Launched {
 }
 
 async fn launch(
-    State(ControlState { control, .. }): State<ControlState>,
+    State(ControlState { control, store }): State<ControlState>,
     body: Result<Json<LaunchRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Launched>), ApiError> {
     let Json(LaunchRequest { agent_kind, workspace_path }) = body?;
     detached(async move {
-        let launched = control.terminals.launch(agent_kind, &workspace_path).await;
-        let terminal_id = launched
-            .inspect_err(|error| warn!(action = "launch", ?agent_kind, %error, "control failed"))?
-            .meta
-            .terminal_id;
-        info!(action = "launch", %terminal_id, ?agent_kind, "control");
+        let terminal_id = Uuid::new_v4();
+        info!(action = "launch", %terminal_id, ?agent_kind, "control requested");
+        let launched = control.terminals.launch_as(terminal_id, agent_kind, &workspace_path).await;
+        launched.inspect_err(
+            |error| warn!(action = "launch", %terminal_id, ?agent_kind, %error, "control failed"),
+        )?;
+        info!(action = "launch", %terminal_id, ?agent_kind, "control done");
+        store.sync_desks(&control.terminals).await;
         let attach_command = control.terminals.tmux().attach_hint(terminal_id);
         Ok((StatusCode::CREATED, Json(Launched { terminal_id, attach_command })))
     })
@@ -247,7 +249,7 @@ async fn launch(
 }
 
 async fn remove(
-    State(ControlState { control, .. }): State<ControlState>,
+    State(ControlState { control, store }): State<ControlState>,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
     let unknown = || ApiError::new(StatusCode::NOT_FOUND, "This terminal does not exist.");
@@ -255,14 +257,16 @@ async fn remove(
     detached(async move {
         let terminal = control.terminals.get(terminal_id).await.ok_or_else(unknown)?;
         let agent_kind = terminal.meta.agent_kind;
+        info!(action = "remove", %terminal_id, ?agent_kind, "control requested");
         let removed = control.terminals.remove(terminal_id).await.inspect_err(
             |error| warn!(action = "remove", %terminal_id, ?agent_kind, %error, "control failed"),
         )?;
+        store.sync_desks(&control.terminals).await;
         // False if another request was faster.
         if !removed {
             return Err(unknown());
         }
-        info!(action = "remove", %terminal_id, ?agent_kind, "control");
+        info!(action = "remove", %terminal_id, ?agent_kind, "control done");
         Ok(StatusCode::NO_CONTENT)
     })
     .await
