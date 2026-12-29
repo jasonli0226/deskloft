@@ -46,7 +46,8 @@ pub struct Identity {
     pub display_name: Option<String>,
     pub parent_session_id: Option<String>,
     pub root: Option<PathBuf>,
-    /// Time of the first log line. A resumed session keeps the time of its first start.
+    /// Time of the first log line. A resumed session keeps the time of its first start. `None`
+    /// also for sessions that cannot be a launched agent, so they are never linked to one.
     pub started_at: Option<DateTime<Utc>>,
 }
 
@@ -86,6 +87,7 @@ impl<T: Translate> Follower<T> {
         }
         let mut events: Vec<TimedEvent> =
             lines.iter().flat_map(|line| self.translator.translate(line)).collect();
+        events.iter_mut().for_each(|(at, _, payload)| payload.logged_at = Some(*at));
         if std::mem::replace(&mut self.backfilled, true) {
             // Use arrival time, so clock differences cannot make live activity look old.
             events.iter_mut().for_each(|(at, _, _)| *at = now);
@@ -118,6 +120,7 @@ impl<T: Translate> Follower<T> {
             let relative = root.as_ref().and_then(|root| Path::new(&target).strip_prefix(root).ok());
             relative.map(|path| path.display().to_string()).unwrap_or(target)
         });
+        let folder = root.as_ref().map(|root| root.display().to_string());
         redact_event(&AgentEvent {
             event_id: Uuid::new_v4().to_string(),
             session_id: session_id.clone(),
@@ -129,7 +132,8 @@ impl<T: Translate> Follower<T> {
                 target,
                 display_name: display_name.clone(),
                 parent_session_id: parent_session_id.clone(),
-                workspace_path: root.as_ref().map(|root| root.display().to_string()),
+                workspace_path: folder.clone(),
+                session_folder: folder,
                 git_branch: root.as_deref().and_then(git::branch),
                 session_started_at: self.identity.started_at,
                 ..payload

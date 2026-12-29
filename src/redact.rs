@@ -179,6 +179,7 @@ pub fn redact_event(event: &AgentEvent) -> AgentEvent {
         .and_then(|s| redact_non_empty(s, MAX_DETAIL_LEN));
     next.payload.error_message = next.payload.error_message.as_deref().and_then(redact_error);
     next.payload.workspace_path = next.payload.workspace_path.as_deref().map(redact_text);
+    next.payload.session_folder = next.payload.session_folder.as_deref().map(redact_text);
     next.payload.tool_name = next.payload.tool_name.as_deref().map(redact_text);
     next
 }

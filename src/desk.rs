@@ -99,6 +99,20 @@ impl LabStore {
         self.launches.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Takes the terminal from the session of `event` if the event shows that it belongs to
+    /// another process. Comes before the event is applied, because the rules of launched desks
+    /// would hide its state. The next sync gives the terminal its launch desk back.
+    pub(crate) fn release_terminal(&self, sessions: &mut Sessions, event: &AgentEvent) {
+        let Some(session) = sessions.get_mut(&event.session_id) else { return };
+        let Some(terminal_id) = session.terminal_id.clone() else { return };
+        let mut launches = self.launches();
+        let launch = launches.iter_mut().find(|launch| launch.id().to_string() == terminal_id);
+        if let Some(launch) = launch.filter(|launch| launch.is_left_by(session, event)) {
+            detach(session);
+            launch.released.push(session.session_id.clone());
+        }
+    }
+
     /// Gives the sessions of `applied` their terminals, then broadcasts every session that
     /// changed once. Each entry is an event and whether it created its session.
     pub(crate) fn link_and_broadcast(
@@ -169,11 +183,17 @@ fn link(sessions: &mut Sessions, event: &AgentEvent, launch: &mut Launch) -> Opt
     Some(Previous::Session(previous))
 }
 
-/// Takes the terminal from a session that its agent has left at `ended_at`.
-fn unlink(session: &mut AgentSession, pane_pid: Option<u32>, ended_at: DateTime<Utc>) {
+/// Makes the desk of a terminal an ordinary session. Its PID was that of the terminal.
+fn detach(session: &mut AgentSession) {
     session.terminal_id = None;
     session.terminal_status = None;
     session.control_mode = ControlMode::Readonly;
+    session.pid = None;
+}
+
+/// Takes the terminal from a session that its agent has left at `ended_at`.
+fn unlink(session: &mut AgentSession, pane_pid: Option<u32>, ended_at: DateTime<Utc>) {
+    detach(session);
     // It is removed some time after its end, not after its last activity.
     session.last_event_at = session.last_event_at.max(ended_at);
     set_replaced(session, pane_pid);
@@ -274,7 +294,7 @@ fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>)
         seen_event_ids: VecDeque::new(),
         active_tool_started_at: None,
         session_started_at: None,
-        workspace_known: true,
+        session_folder: None,
         replaced_in: None,
     };
     follow(&mut desk, terminal);

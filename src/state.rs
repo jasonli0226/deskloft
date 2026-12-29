@@ -129,10 +129,12 @@ impl LabStore {
 
     /// Returns false for a redelivered event. The caller broadcasts the new state.
     fn apply(&self, sessions: &mut BTreeMap<String, AgentSession>, event: &AgentEvent) -> bool {
-        let existing = sessions.get(&event.session_id);
-        if existing.is_some_and(|s| s.seen_event_ids.contains(&event.event_id)) {
+        let known = sessions.get(&event.session_id);
+        if known.is_some_and(|s| s.seen_event_ids.contains(&event.event_id)) {
             return false;
         }
+        self.release_terminal(sessions, event);
+        let existing = sessions.get(&event.session_id);
         let evicted = match existing {
             None if sessions.len() >= MAX_SESSIONS => eviction_candidate(sessions),
             _ => None,
@@ -356,7 +358,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             seen_event_ids: VecDeque::new(),
             active_tool_started_at: None,
             session_started_at: None,
-            workspace_known: false,
+            session_folder: None,
             replaced_in: None,
         },
     };
@@ -370,7 +372,13 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     }
     if let Some(workspace) = &event.payload.workspace_path {
         session.workspace_path = workspace.clone();
-        session.workspace_known = true;
+    }
+    if let Some(folder) = &event.payload.session_folder {
+        session.session_folder = Some(folder.clone());
+    }
+    // Antigravity may name the parent only after the first events.
+    if session.parent_session_id.is_none() {
+        session.parent_session_id = event.payload.parent_session_id.clone();
     }
     if let Some(branch) = &event.payload.git_branch {
         session.git_branch = Some(branch.clone());

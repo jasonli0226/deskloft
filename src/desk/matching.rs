@@ -5,13 +5,17 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
 use super::{launch_desk_id, Sessions};
 use crate::model::{AgentEvent, AgentKind, AgentSession, EventKind};
 use crate::redact::exact_path_text;
 use crate::terminal::{Terminal, TerminalStatus};
+
+/// How much later than the end of its terminal a log line must be to come from another process.
+/// The ended agent may still write some lines.
+pub(super) const AFTER_END_MARGIN: Duration = Duration::seconds(5);
 
 /// A launched terminal, and what the store remembers about it for matching.
 #[derive(Debug, Clone)]
@@ -27,6 +31,11 @@ pub(crate) struct Launch {
     ambiguous: bool,
     /// Time of the event that made the current link.
     pub linked_at: Option<DateTime<Utc>>,
+    /// The last known PID of the agent, also after its end. Only to tell its late events from
+    /// those of another process, never as a sign of life.
+    pane_pid: Option<u32>,
+    /// Sessions that gave this terminal back. They do not get it again.
+    pub released: Vec<String>,
 }
 
 impl Launch {
@@ -38,6 +47,8 @@ impl Launch {
             ended_at: None,
             ambiguous: false,
             linked_at: None,
+            pane_pid: None,
+            released: Vec::new(),
         }
         .updated(terminal)
     }
@@ -45,7 +56,8 @@ impl Launch {
     pub fn updated(&self, terminal: &Terminal) -> Self {
         let is_running = terminal.status == TerminalStatus::Running;
         let ended_at = (!is_running).then(|| self.ended_at.unwrap_or_else(Utc::now));
-        Self { terminal: terminal.clone(), ended_at, ..self.clone() }
+        let pane_pid = terminal.pid.or(self.pane_pid);
+        Self { terminal: terminal.clone(), ended_at, pane_pid, ..self.clone() }
     }
 
     pub fn id(&self) -> Uuid {
@@ -61,6 +73,21 @@ impl Launch {
         sessions.get(&launch_desk_id(self.id())).map(|desk| desk.host_id.as_str())
     }
 
+    /// Whether `event` shows that `session`, which has this terminal, is not this agent: it is a
+    /// sub-agent, or another process works on it since this one ended.
+    pub fn is_left_by(&self, session: &AgentSession, event: &AgentEvent) -> bool {
+        if event.payload.parent_session_id.is_some() {
+            return true;
+        }
+        let Some(ended_at) = self.ended_at.filter(|_| event.host_id == session.host_id) else {
+            return false;
+        };
+        if session.agent_kind == AgentKind::ClaudeCode {
+            return self.pane_pid.is_some_and(|pane| event.payload.pid.is_some_and(|p| p != pane));
+        }
+        event.payload.logged_at.is_some_and(|at| at > ended_at + AFTER_END_MARGIN)
+    }
+
     /// Whether `session` may be this agent, going by its kind, folder and start. A folder that
     /// is not known yet may turn out to be the right one.
     fn may_be(&self, session: &AgentSession, sessions: &Sessions) -> bool {
@@ -71,7 +98,8 @@ impl Launch {
             && session.terminal_id.is_none()
             && started_at >= self.terminal.meta.launched_at
             && self.ended_at.is_none_or(|ended_at| started_at < ended_at)
-            && (!session.workspace_known || self.folders.contains(&session.workspace_path))
+            && !self.released.contains(&session.session_id)
+            && session.session_folder.as_ref().is_none_or(|folder| self.folders.contains(folder))
             && self.unlinked_host(sessions) == Some(session.host_id.as_str())
     }
 }
@@ -119,12 +147,14 @@ pub(crate) fn matching_terminal(
     if is_sub_agent || event.kind == EventKind::SessionEnd {
         return None;
     }
-    match session.agent_kind {
+    let id = match session.agent_kind {
         AgentKind::ClaudeCode => match_by_pid(event, is_new_session, session, sessions, launches),
         AgentKind::PiAgent => match_by_id(session, sessions, launches),
         kind if is_matched_by_folder(kind) => match_by_folder(session, sessions, launches),
         _ => None,
-    }
+    }?;
+    let launch = launches.iter().find(|launch| launch.id() == id)?;
+    (!launch.released.contains(&session.session_id)).then_some(id)
 }
 
 fn match_by_pid(
@@ -172,9 +202,7 @@ fn match_by_folder(
     sessions: &Sessions,
     launches: &[Launch],
 ) -> Option<Uuid> {
-    if !session.workspace_known {
-        return None;
-    }
+    session.session_folder.as_ref()?;
     let mut possible = launches.iter().filter(|launch| launch.may_be(session, sessions));
     let (Some(launch), None) = (possible.next(), possible.next()) else { return None };
     let is_only_session = sessions
@@ -189,7 +217,7 @@ fn match_by_folder(
 pub(super) fn mark_ambiguous(sessions: &Sessions, launches: &mut [Launch]) {
     let mut sessions_per_launch: HashMap<Uuid, usize> = HashMap::new();
     let mut shared: Vec<Uuid> = Vec::new();
-    for session in sessions.values().filter(|session| session.workspace_known) {
+    for session in sessions.values().filter(|session| session.session_folder.is_some()) {
         let fitting = launches.iter().filter(|launch| launch.may_be(session, sessions));
         let ids: Vec<Uuid> = fitting.map(Launch::id).collect();
         ids.iter().for_each(|id| *sessions_per_launch.entry(*id).or_default() += 1);

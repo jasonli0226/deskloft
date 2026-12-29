@@ -19,6 +19,8 @@ use crate::watch::{modified_since, Source};
 
 /// Logs are grouped in one folder per day: `YYYY/MM/DD`.
 const FOLDER_DEPTH: usize = 3;
+/// `source` of `codex exec`.
+const HEADLESS: &str = "exec";
 const MEMORY_CONSOLIDATION: &str = "memory_consolidation";
 
 pub struct CodexLogs {
@@ -92,6 +94,8 @@ impl CodexLogs {
             return Ok(None);
         }
         let parent = meta.parent();
+        // Launched agents get no arguments, so they are never headless runs.
+        let is_headless = meta.source == HEADLESS;
         let translator = Translator::new(parent.is_some());
         let display_name = parent.and_then(|_| meta.subagent_name());
         let parent_session_id = parent.map(|id| format!("codex:{id}"));
@@ -107,7 +111,7 @@ impl CodexLogs {
             display_name,
             parent_session_id,
             root: meta.cwd,
-            started_at: parse_time(&timestamp),
+            started_at: parse_time(&timestamp).filter(|_| !is_headless),
         };
         Follower::open(path.to_path_buf(), translator, identity, now).map(Some)
     }
@@ -161,6 +165,9 @@ impl Source for CodexLogs {
 mod tests {
     use super::*;
     use crate::model::{AgentKind, EventKind};
+    use crate::state::LabStore;
+    use crate::terminal::tests::terminal;
+    use crate::terminal::TerminalStatus;
     use chrono::Duration;
     use serde_json::{json, Value};
     use std::fs::{self, OpenOptions};
@@ -243,6 +250,29 @@ mod tests {
             assert_eq!(last.session_id, "codex:u1");
             assert_eq!(last.payload.session_started_at, expected);
             assert_eq!(last.payload.workspace_path.as_deref(), Some("/work"));
+        }
+    }
+
+    #[tokio::test]
+    async fn headless_runs_neither_link_nor_compete() {
+        let fixture = Fixture::new();
+        let mut launched = terminal(TerminalStatus::Running, Some(42));
+        launched.meta.agent_kind = AgentKind::Codex;
+        launched.meta.workspace = fixture.0.join("repo").canonicalize().unwrap();
+        launched.meta.launched_at = Utc::now() - Duration::seconds(10);
+        let store = LabStore::with_lan(false, false);
+        store.sync_terminals(std::slice::from_ref(&launched)).await;
+        let mut logs = CodexLogs::new(fixture.0.join("sessions"), crate::hook::host_name());
+        let launch_desk = format!("launch:{}", launched.meta.terminal_id);
+
+        for (id, source, desk) in [("u1", "exec", &*launch_desk), ("u2", "cli", "codex:u2")] {
+            fixture.start(id, json!({"source": source, "cwd": launched.meta.workspace}));
+            fixture.write("u1", "event_msg", json!({"type": "task_started"}));
+            store.ingest_all(logs.poll(Utc::now())).await;
+            let sessions = store.snapshot().await;
+            let linked: Vec<_> = sessions.iter().filter(|s| s.terminal_id.is_some()).collect();
+            assert_eq!(linked.len(), 1);
+            assert_eq!(linked[0].session_id, desk);
         }
     }
 

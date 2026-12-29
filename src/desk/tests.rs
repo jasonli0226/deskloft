@@ -23,6 +23,7 @@ mod claude_link;
 mod lifetime;
 mod log_link;
 mod ordering;
+mod release;
 
 const PID: u32 = 4242;
 

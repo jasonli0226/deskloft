@@ -4,7 +4,7 @@ use super::*;
 
 const BY_FOLDER: [AgentKind; 3] = [AgentKind::Codex, AgentKind::Jas, AgentKind::Antigravity];
 
-fn launch(kind: AgentKind) -> Terminal {
+pub(super) fn launch(kind: AgentKind) -> Terminal {
     let mut terminal = running();
     terminal.meta.agent_kind = kind;
     terminal.meta.launched_at = Utc::now() - Duration::minutes(5);
@@ -12,18 +12,18 @@ fn launch(kind: AgentKind) -> Terminal {
 }
 
 /// An event of a session in `/work` that started `seconds` after the launch.
-fn logged(terminal: &Terminal, session_id: &str, seconds: i64) -> AgentEvent {
+pub(super) fn logged(terminal: &Terminal, session_id: &str, seconds: i64) -> AgentEvent {
     let mut event = event(session_id, EventKind::StateChange, Utc::now());
     event.agent_kind = terminal.meta.agent_kind;
     event.payload.state = Some(ActivityState::Thinking);
-    event.payload.workspace_path = Some("/work".into());
     event.payload.session_started_at =
         Some(terminal.meta.launched_at + Duration::seconds(seconds));
-    event
+    in_folder(event, Some("/work"))
 }
 
 fn in_folder(mut event: AgentEvent, folder: Option<&str>) -> AgentEvent {
     event.payload.workspace_path = folder.map(str::to_string);
+    event.payload.session_folder = event.payload.workspace_path.clone();
     event
 }
 
@@ -142,12 +142,14 @@ async fn an_older_log_found_late_does_not_link() {
 }
 
 #[test]
-fn outside_clients_cannot_set_the_start_time() {
+fn outside_clients_cannot_set_what_links() {
     let mut payload = serde_json::to_value(EventPayload::default()).unwrap();
     payload["sessionStartedAt"] = "2026-01-01T00:00:00Z".into();
     payload["session_started_at"] = "2026-01-01T00:00:00Z".into();
+    payload["loggedAt"] = "2026-01-01T00:00:00Z".into();
+    payload["sessionFolder"] = "/work".into();
     let payload: EventPayload = serde_json::from_value(payload).unwrap();
-    assert_eq!(payload.session_started_at, None);
+    assert_eq!(payload, EventPayload::default());
 }
 
 #[tokio::test]

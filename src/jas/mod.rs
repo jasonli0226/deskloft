@@ -83,6 +83,8 @@ impl JasLogs {
             None | Some("" | "default") => "jas".to_string(),
             Some(profile) => format!("jas ({profile})"),
         };
+        // Launched agents get no arguments, so they are never headless runs.
+        let is_headless = header.kind.as_deref() == Some("run");
         let identity = Identity {
             session_id: format!("jas:{id}"),
             host_id: self.host_id.clone(),
@@ -90,9 +92,9 @@ impl JasLogs {
             display_name: Some(display_name),
             parent_session_id: None,
             root: header.root,
-            started_at: parse_time(&header.ts),
+            started_at: parse_time(&header.ts).filter(|_| !is_headless),
         };
-        let translator = Translator::new(header.kind.as_deref() == Some("run"));
+        let translator = Translator::new(is_headless);
         Follower::open(path, translator, identity, now).map(Some)
     }
 }
@@ -108,6 +110,9 @@ impl Source for JasLogs {
 mod tests {
     use super::*;
     use crate::model::{AgentKind, EventKind};
+    use crate::state::LabStore;
+    use crate::terminal::tests::terminal;
+    use crate::terminal::TerminalStatus;
     use chrono::Duration;
     use serde_json::json;
     use std::fs::{self, OpenOptions};
@@ -193,6 +198,41 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn headless_runs_neither_link_nor_compete() {
+        let fixture = Fixture::new();
+        let mut launched = terminal(TerminalStatus::Running, Some(42));
+        launched.meta.workspace = fixture.0.join("repo").canonicalize().unwrap();
+        launched.meta.launched_at = Utc::now() - Duration::seconds(10);
+        let store = LabStore::with_lan(false, false);
+        store.sync_terminals(std::slice::from_ref(&launched)).await;
+        let mut logs = JasLogs::new(fixture.0.join("sessions"), crate::hook::host_name());
+
+        let now = Utc::now();
+        launched_log(&fixture, "s1", now, "run");
+        store.ingest_all(logs.poll(now)).await;
+        assert_eq!(linked(&store).await, [format!("launch:{}", launched.meta.terminal_id)]);
+
+        // The run goes on while the launched agent reports.
+        launched_log(&fixture, "s2", now, "");
+        fixture.write("turn_started", now, json!({}));
+        store.ingest_all(logs.poll(now)).await;
+        assert_eq!(linked(&store).await, ["jas:s2"]);
+    }
+
+    fn launched_log(fixture: &Fixture, id: &str, ts: DateTime<Utc>, kind: &str) {
+        let folder = fixture.0.join("sessions").join(id);
+        fs::create_dir_all(&folder).unwrap();
+        let root = fixture.0.join("repo").canonicalize().unwrap();
+        let line = json!({"type": "session_started", "ts": ts, "root": root, "kind": kind});
+        fs::write(folder.join(EVENT_LOG), format!("{line}\n")).unwrap();
+    }
+
+    async fn linked(store: &LabStore) -> Vec<String> {
+        let sessions = store.snapshot().await;
+        sessions.into_iter().filter(|s| s.terminal_id.is_some()).map(|s| s.session_id).collect()
+    }
+
     #[test]
     fn default_profile_is_not_named() {
         let fixture = Fixture::new();
@@ -220,12 +260,19 @@ mod tests {
         let beat = logs.poll(now + Duration::seconds(20));
         assert_eq!(beat[0].kind, EventKind::StateChange);
         assert_eq!(beat[0].payload.state, None);
+        assert_eq!(beat[0].payload.logged_at, None);
 
         let call = json!([{"type": "tool_use", "tool_use_id": "a", "name": "shell", "input": {}}]);
         fixture.write("assistant_message", now + Duration::seconds(20), json!({"content": call}));
         assert!(logs.poll(now + Duration::seconds(20)).is_empty());
         let waiting = logs.poll(now + Duration::seconds(22));
         assert_eq!(waiting[0].kind, EventKind::ApprovalRequested);
+        assert_eq!(waiting[0].payload.logged_at, None);
+        // A live line is reported with the current time, but keeps its own.
+        fixture.write("turn_ended", now, json!({}));
+        let ended = logs.poll(now + Duration::seconds(23));
+        assert_eq!(ended[0].timestamp, now + Duration::seconds(23));
+        assert_eq!(ended[0].payload.logged_at, Some(now));
         // A crashed session must not look busy forever.
         assert!(logs.poll(now + Duration::hours(1)).is_empty());
     }

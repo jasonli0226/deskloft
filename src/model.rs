@@ -123,9 +123,9 @@ pub struct AgentSession {
     /// The start according to the agent's own log; `None` if unknown, or if the session ended.
     #[serde(skip)]
     pub session_started_at: Option<DateTime<Utc>>,
-    /// Whether `workspace_path` was reported, or is only a placeholder.
+    /// See `EventPayload::session_folder`. `None` while it is not known.
     #[serde(skip)]
-    pub workspace_known: bool,
+    pub session_folder: Option<String>,
     /// PID of the launched agent that left this session for another one.
     #[serde(skip)]
     pub replaced_in: Option<u32>,
@@ -170,6 +170,13 @@ pub struct EventPayload {
     /// When the agent started this session, from its own log. Outside clients cannot set it.
     #[serde(skip)]
     pub session_started_at: Option<DateTime<Utc>>,
+    /// The folder the session was started in, from the agent's own data. Used to find its
+    /// terminal; `workspace_path` can follow the files that the agent works on.
+    #[serde(skip)]
+    pub session_folder: Option<String>,
+    /// Time in the log line behind this event. `None` for heartbeats and other guesses.
+    #[serde(skip)]
+    pub logged_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
