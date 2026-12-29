@@ -7,6 +7,18 @@ description: Use when a pull request was just opened or updated in this reposito
 
 A separate agent (`jas run`, `z-ai/glm-5.3`, read-only) reviews the pull request. The script turns its findings into a verdict. You check the findings and act on them.
 
+## Docs-only PRs: skip the review
+
+List the changed files on the PR branch:
+
+```bash
+git fetch origin main && git diff --name-only --no-renames origin/main...HEAD
+```
+
+The PR is docs-only when the list is not empty and every path is `README.md` or starts with `docs/`. `AGENTS.md` and `.agents/` tell agents what to do, so changes to them are reviewed like code.
+
+For a docs-only PR, do not run the review. Open the PR and go straight to [Merge the PR](#merge-the-pr).
+
 ## Run it
 
 From any worktree of this repository, with the PR head pushed:
@@ -32,25 +44,27 @@ For claims about another program (`suspected`), check its source or documentatio
 |---|---|---|
 | `FAIL` | At least one `blocker` | Fix real blockers with a failing test first, run the checks from `AGENTS.md`, push, and review again. |
 | `PASS_WITH_ISSUES` | Only `medium` or `low` findings | File an issue for each real finding, or fix it now if that is trivial. |
-| `PASS` | No findings | Report on the PR, then squash merge it (see [Merge on PASS](#merge-on-pass)). |
+| `PASS` | No findings | Report on the PR, then squash merge it (see [Merge the PR](#merge-the-pr)). |
 
 - **Rejected blockers:** write the reasons to a notes file and review again with `review.sh <pr-number> <notes-file>`. Only a new verdict clears a `FAIL`.
 - **New commits:** a verdict covers only the commit in its `head` field. Review again after pushing code changes.
 - **Still `FAIL` after three rounds:** stop and ask the user.
-- **Merging:** only `PASS` allows a merge without asking. For `PASS_WITH_ISSUES`, the user decides.
+- **Merging:** after a review, only `PASS` allows a merge without asking. For `PASS_WITH_ISSUES`, the user decides.
 
-## Merge on PASS
+## Merge the PR
+
+This applies to a `PASS` verdict and to docs-only PRs.
 
 Ask the user instead of merging when any of these is true:
 
 - The PR comes from a fork (`gh pr view <pr-number> --json isCrossRepository`).
 - The PR or its issue asks for human review (for example `Type: HITL`), or the user said not to merge.
-- The checks from `AGENTS.md` have not passed on the reviewed commit.
+- The PR is not docs-only, and the checks from `AGENTS.md` have not passed on the reviewed commit.
 
 Otherwise:
 
-1. Run `git fetch origin main`. If `git merge-base --is-ancestor origin/main <head>` fails, rebase, run the checks, push and review again.
-2. Merge exactly the reviewed commit, where `<head>` is the full `head` from the verdict:
+1. Run `git fetch origin main`. If `git merge-base --is-ancestor origin/main <head>` fails, rebase and push. Unless the PR is docs-only, also run the checks and review again.
+2. Merge exactly that commit. `<head>` is the full `head` from the verdict, or `git rev-parse HEAD` of the pushed branch for a docs-only PR:
 
    ```bash
    gh pr merge <pr-number> --squash --match-head-commit <head>

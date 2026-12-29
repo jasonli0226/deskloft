@@ -63,7 +63,7 @@ Multiple coding agents (Claude Code, Antigravity, Codex, `jas`, etc.) work on th
    - If you discover new follow-up work or non-blocking polish items, file a GitHub issue rather than silently expanding PR scope.
 3. **Pull Requests & Integration:**
    - Open a small, single-concern PR referencing its issue (`Closes #<n>` in the PR body).
-   - After opening a PR, and again after pushing code changes to it, get a `jas` review verdict by following `.agents/skills/jas-pr-review/SKILL.md`. Fix a `FAIL` before merging; file real findings of a `PASS_WITH_ISSUES` as labeled GitHub issues and let the user decide on the merge. On `PASS`, squash merge without asking, unless an exception in the skill applies.
+   - After opening a PR, and again after pushing code changes to it, get a `jas` review verdict by following `.agents/skills/jas-pr-review/SKILL.md`. Fix a `FAIL` before merging; file real findings of a `PASS_WITH_ISSUES` as labeled GitHub issues and let the user decide on the merge. On `PASS`, squash merge without asking, unless an exception in the skill applies. A docs-only PR (only `README.md` and `docs/`) skips the review and is squash merged directly.
    - Rebase onto `origin/main` and re-run `cargo test` and/or `cd web && pnpm test && pnpm build` before marking ready or merging.
    - Respect cross-agent boundaries when working in parallel (e.g., separate `src/` vs `web/` tracks when possible, keep `<AlertToggle />` mounted when hiding HUD, and keep `web/package.json` `"test"` running both `tests/*.test.ts` and `src/**/*.test.ts`).
 
