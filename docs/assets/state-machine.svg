@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="DeskLoft Canonical State Machine and Loft Lifecycle">
+  <defs>
+    <linearGradient id="smBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#111a2e"/>
+    </linearGradient>
+    <marker id="arrSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22c55e"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="2" y="2" width="1196" height="516" rx="18" fill="url(#smBg)" stroke="#26344f" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="42" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800">Canonical Activity State Machine &amp; 3D Loft Lifecycle</text>
+  <text x="36" y="64" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13">Every adapter normalizes into 9 states with 800ms flicker debouncing, immediate urgent bypass, and automatic TTL / PID cleanup</text>
+
+  <!-- Left: Offline & Idle Nodes -->
+  <!-- OFFLINE -->
+  <g transform="translate(36, 120)">
+    <rect x="0" y="0" width="210" height="104" rx="14" fill="#131c2e" stroke="#475569" stroke-width="2"/>
+    <circle cx="22" cy="28" r="6" fill="#475569"/>
+    <text x="36" y="33" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="14" font-weight="700">offline</text>
+    <text x="16" y="56" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Desk hidden by default</text>
+    <text x="16" y="73" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Pruned 15m after last event</text>
+    <text x="16" y="90" fill="#64748b" font-family="Inter, sans-serif" font-size="11">(30s for finished sub-agents)</text>
+  </g>
+
+  <!-- IDLE -->
+  <g transform="translate(36, 286)">
+    <rect x="0" y="0" width="210" height="110" rx="14" fill="#131c2e" stroke="#64748b" stroke-width="2"/>
+    <circle cx="22" cy="28" r="6" fill="#64748b"/>
+    <text x="36" y="33" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="14" font-weight="700">idle</text>
+    <text x="16" y="56" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">Buddy walks to lounge sofa</text>
+    <text x="16" y="73" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Active sub-agents stay at desk</text>
+    <text x="16" y="90" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">Bypasses 800ms dwell immediately</text>
+  </g>
+
+  <!-- Arrows between Offline and Idle -->
+  <line x1="120" y1="224" x2="120" y2="282" stroke="#22c55e" stroke-width="2.2" marker-end="url(#arrGreen)"/>
+  <text x="26" y="258" fill="#86efac" font-family="ui-monospace, Menlo, monospace" font-size="10.5">session_start</text>
+
+  <line x1="176" y1="286" x2="176" y2="228" stroke="#94a3b8" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrSlate)"/>
+  <text x="184" y="253" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">10m decay /</text>
+  <text x="184" y="266" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">PID exit</text>
+
+  <!-- Center: Active Working States Cluster -->
+  <g transform="translate(328, 96)">
+    <rect x="0" y="0" width="494" height="314" rx="16" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.6"/>
+    <text x="20" y="28" fill="#7dd3fc" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.06em">ACTIVE WORKING STATES (AT DESK · 800ms DWELL)</text>
+    <text x="20" y="46" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Rapid tool transitions are delayed (never dropped) for 800ms to prevent visual flicker</text>
+
+    <!-- thinking -->
+    <rect x="20" y="64" width="218" height="66" rx="10" fill="#182235" stroke="#8b5cf6" stroke-width="1.5"/>
+    <circle cx="38" cy="86" r="5.5" fill="#8b5cf6"/>
+    <text x="52" y="91" fill="#f8fafc" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">thinking</text>
+    <text x="32" y="114" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">Model reasoning &amp; planning</text>
+
+    <!-- reading -->
+    <rect x="256" y="64" width="218" height="66" rx="10" fill="#182235" stroke="#06b6d4" stroke-width="1.5"/>
+    <circle cx="274" cy="86" r="5.5" fill="#06b6d4"/>
+    <text x="288" y="91" fill="#f8fafc" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">reading</text>
+    <text x="268" y="114" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">Read, grep, glob, file search</text>
+
+    <!-- coding -->
+    <rect x="20" y="144" width="218" height="66" rx="10" fill="#182235" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="38" cy="166" r="5.5" fill="#22c55e"/>
+    <text x="52" y="171" fill="#f8fafc" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">coding</text>
+    <text x="32" y="194" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">Write, edit, patch source files</text>
+
+    <!-- terminal -->
+    <rect x="256" y="144" width="218" height="66" rx="10" fill="#182235" stroke="#f59e0b" stroke-width="1.5"/>
+    <circle cx="274" cy="166" r="5.5" fill="#f59e0b"/>
+    <text x="288" y="171" fill="#f8fafc" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">terminal</text>
+    <text x="268" y="194" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">Shell commands, builds &amp; tests</text>
+
+    <!-- browsing -->
+    <rect x="138" y="224" width="218" height="66" rx="10" fill="#182235" stroke="#38bdf8" stroke-width="1.5"/>
+    <circle cx="156" cy="246" r="5.5" fill="#38bdf8"/>
+    <text x="170" y="251" fill="#f8fafc" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">browsing</text>
+    <text x="150" y="274" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">Web search, fetch, browser UI</text>
+  </g>
+
+  <!-- Arrows between Idle <-> Active -->
+  <path d="M246,320 L324,320" fill="none" stroke="#22c55e" stroke-width="2.3" marker-end="url(#arrGreen)"/>
+  <text x="254" y="311" fill="#86efac" font-family="ui-monospace, Menlo, monospace" font-size="10.5">tool_start</text>
+
+  <path d="M328,364 L250,364" fill="none" stroke="#94a3b8" stroke-width="2.3" stroke-dasharray="5 3" marker-end="url(#arrSlate)"/>
+  <text x="252" y="381" fill="#94a3b8" font-family="Inter, sans-serif" font-size="10.5">30s quiet</text>
+  <text x="250" y="394" fill="#64748b" font-family="Inter, sans-serif" font-size="9.5">(15m w/ tool/PID)</text>
+
+  <!-- Right: Urgent States (Immediate Bypass) -->
+  <g transform="translate(894, 96)">
+    <rect x="0" y="0" width="272" height="314" rx="16" fill="#14131c" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <text x="18" y="28" fill="#fde68a" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.06em">URGENT (IMMEDIATE BYPASS)</text>
+    <text x="18" y="46" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Skips 800ms dwell · Space jumps here</text>
+
+    <!-- waiting_approval -->
+    <rect x="16" y="68" width="240" height="108" rx="12" fill="#231c10" stroke="#fbbf24" stroke-width="2"/>
+    <circle cx="34" cy="92" r="6" fill="#fbbf24"/>
+    <text x="48" y="97" fill="#fef3c7" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">waiting_approval</text>
+    <text x="28" y="119" fill="#fde68a" font-family="Inter, sans-serif" font-size="11.5">• Pulsing amber 3D desk beacon</text>
+    <text x="28" y="137" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">• Chime + browser alert after 1.5s</text>
+    <text x="28" y="155" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11">• Amber Inspector Live Focus Banner</text>
+
+    <!-- error -->
+    <rect x="16" y="192" width="240" height="104" rx="12" fill="#241318" stroke="#ef4444" stroke-width="2"/>
+    <circle cx="34" cy="216" r="6" fill="#ef4444"/>
+    <text x="48" y="221" fill="#fee2e2" font-family="ui-monospace, Menlo, monospace" font-size="13.5" font-weight="700">error</text>
+    <text x="28" y="243" fill="#fca5a5" font-family="Inter, sans-serif" font-size="11.5">• Red 3D badge &amp; Inspector banner</text>
+    <text x="28" y="261" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">• Visual-only (no audio fatigue on</text>
+    <text x="28" y="276" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11.5">  routine failing tests or retries)</text>
+  </g>
+
+  <!-- Arrows between Active <-> Urgent -->
+  <line x1="822" y1="210" x2="890" y2="210" stroke="#fbbf24" stroke-width="2.3" marker-end="url(#arrAmber)"/>
+  <text x="826" y="201" fill="#fde68a" font-family="Inter, sans-serif" font-size="10">approval</text>
+
+  <line x1="822" y1="300" x2="890" y2="300" stroke="#ef4444" stroke-width="2.3" marker-end="url(#arrRed)"/>
+  <text x="838" y="291" fill="#fca5a5" font-family="Inter, sans-serif" font-size="10">error</text>
+
+  <line x1="894" y1="252" x2="826" y2="252" stroke="#22c55e" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrGreen)"/>
+  <text x="830" y="244" fill="#86efac" font-family="Inter, sans-serif" font-size="10">resumed</text>
+
+  <!-- Bottom Timing Constants Bar -->
+  <g transform="translate(36, 434)">
+    <rect x="0" y="0" width="1130" height="58" rx="12" fill="#0f172a" stroke="#26344f" stroke-width="1.4"/>
+    <text x="20" y="24" fill="#7dd3fc" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.05em">REDUCER TIMERS &amp; INVARIANTS</text>
+    <text x="20" y="44" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="11.5">
+      800ms dwell  ·  1.5s approval chime  ·  30s active→idle  ·  15m active w/ tool or PID  ·  10m idle→offline  ·  15m offline prune  ·  30s sub-agent prune
+    </text>
+  </g>
+</svg>
