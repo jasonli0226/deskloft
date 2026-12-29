@@ -378,6 +378,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn chained_proxies_use_the_scheme_the_browser_used() {
+        for (proto, expected) in [
+            ("https,http", StatusCode::OK),
+            ("https , http", StatusCode::OK),
+            ("http,https", StatusCode::FORBIDDEN),
+        ] {
+            let headers = [
+                ("host", "127.0.0.1:4517"),
+                ("origin", "https://127.0.0.1:4517"),
+                ("x-forwarded-proto", proto),
+            ];
+            let status = status_for(None, "/api/v1/state", &headers).await;
+            assert_eq!(status, expected, "{proto}");
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_oversized_event_bodies() {
         const OVER_LIMIT: usize = 256 * 1024 + 1;
         let app = build_router(
