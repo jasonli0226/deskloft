@@ -14,7 +14,15 @@ struct DemoAgent {
     workspace_path: &'static str,
     git_branch: &'static str,
     control_mode: ControlMode,
-    script: &'static [(EventKind, Option<&'static str>, Option<&'static str>, Option<ActivityState>)],
+    script: &'static [(
+        EventKind,
+        Option<&'static str>,
+        Option<&'static str>,
+        Option<&'static str>,
+        Option<&'static str>,
+        Option<i64>,
+        Option<ActivityState>,
+    )],
 }
 
 const DEMO_AGENTS: &[DemoAgent] = &[
@@ -27,11 +35,12 @@ const DEMO_AGENTS: &[DemoAgent] = &[
         git_branch: "feat/3d-loft",
         control_mode: ControlMode::Pty,
         script: &[
-            (EventKind::ToolStart, Some("read_file"), Some("src/state.rs"), None),
-            (EventKind::ToolStart, Some("edit_file"), Some("src/server.rs"), None),
-            (EventKind::ToolStart, Some("run_command"), Some("cargo test"), None),
-            (EventKind::ApprovalRequested, Some("bash"), Some("git push origin feat/3d-loft"), None),
-            (EventKind::ToolStart, Some("edit_file"), Some("docs/design-spec.md"), None),
+            (EventKind::ToolStart, Some("Read"), Some("src/state.rs"), Some("lines 1-90"), None, None, None),
+            (EventKind::ToolStart, Some("Edit"), Some("src/server.rs"), Some("Add DELETE /api/v1/sessions/:id"), None, None, None),
+            (EventKind::ToolStart, Some("Bash"), Some("cargo test"), Some("Run Rust unit tests"), Some("cargo test --offline"), None, None),
+            (EventKind::ToolEnd, Some("Bash"), Some("cargo test"), None, None, Some(0), None),
+            (EventKind::ApprovalRequested, Some("Bash"), Some("git push"), Some("Push feature branch"), Some("git push origin feat/3d-loft"), None, None),
+            (EventKind::ToolStart, Some("Edit"), Some("docs/design-spec.md"), None, None, None, None),
         ],
     },
     DemoAgent {
@@ -43,10 +52,11 @@ const DEMO_AGENTS: &[DemoAgent] = &[
         git_branch: "fix/bwrap-env",
         control_mode: ControlMode::Tmux,
         script: &[
-            (EventKind::ToolStart, Some("grep"), Some("sandbox_runner"), None),
-            (EventKind::ToolStart, Some("patch"), Some("runner/bwrap.py"), None),
-            (EventKind::ToolStart, Some("bash"), Some("pytest tests/test_bwrap.py"), None),
-            (EventKind::StateChange, None, Some("Idle between runs"), Some(ActivityState::Idle)),
+            (EventKind::ToolStart, Some("grep"), Some("sandbox_runner"), None, None, None, None),
+            (EventKind::ToolStart, Some("apply_patch"), Some("runner/bwrap.py"), None, None, None, None),
+            (EventKind::ToolStart, Some("exec_command"), Some("pytest"), Some("Verify sandbox isolation"), Some("pytest tests/test_bwrap.py -q"), None, None),
+            (EventKind::ToolEnd, Some("exec_command"), Some("pytest"), None, None, Some(0), None),
+            (EventKind::StateChange, None, Some("Idle between runs"), None, None, None, Some(ActivityState::Idle)),
         ],
     },
     DemoAgent {
@@ -58,11 +68,11 @@ const DEMO_AGENTS: &[DemoAgent] = &[
         git_branch: "feat/3d-loft",
         control_mode: ControlMode::Rpc,
         script: &[
-            (EventKind::ToolStart, Some("search_web"), Some("three.js r3f instanced mesh"), None),
-            (EventKind::ToolStart, Some("write_file"), Some("web/src/scene/LoftScene.tsx"), None),
-            (EventKind::SubagentSpawn, Some("browser"), Some("Visual check on :5173"), None),
-            (EventKind::ToolStart, Some("browser"), Some("Inspecting 3D canvas FPS"), None),
-            (EventKind::SubagentEnd, None, None, None),
+            (EventKind::ToolStart, Some("search_web"), Some("three.js r3f instanced mesh"), None, None, None, None),
+            (EventKind::ToolStart, Some("write_file"), Some("web/src/scene/LoftScene.tsx"), None, None, None, None),
+            (EventKind::SubagentSpawn, Some("browser"), Some("Visual check on :5173"), Some("UI Verifier"), None, None, None),
+            (EventKind::ToolStart, Some("browser"), Some("Inspecting 3D canvas FPS"), Some("Verify layout & frames"), None, None, None),
+            (EventKind::SubagentEnd, None, None, None, None, None, None),
         ],
     },
     DemoAgent {
@@ -74,11 +84,12 @@ const DEMO_AGENTS: &[DemoAgent] = &[
         git_branch: "refactor/stream",
         control_mode: ControlMode::Pty,
         script: &[
-            (EventKind::ToolStart, Some("read_file"), Some("internal/loop.go"), None),
-            (EventKind::ToolStart, Some("edit_file"), Some("internal/events.go"), None),
-            (EventKind::Error, Some("bash"), Some("go test ./... (1 failed)"), None),
-            (EventKind::ToolStart, Some("edit_file"), Some("internal/events_test.go"), None),
-            (EventKind::ToolStart, Some("bash"), Some("go test ./... (PASS)"), None),
+            (EventKind::ToolStart, Some("read_file"), Some("internal/loop.go"), Some("lines 40-120"), None, None, None),
+            (EventKind::ToolStart, Some("edit_file"), Some("internal/events.go"), None, None, None, None),
+            (EventKind::Error, Some("bash"), Some("go test"), Some("Run Go unit tests"), Some("go test ./..."), Some(1), None),
+            (EventKind::ToolStart, Some("edit_file"), Some("internal/events_test.go"), None, None, None, None),
+            (EventKind::ToolStart, Some("bash"), Some("go test"), Some("Re-run Go unit tests"), Some("go test ./..."), None, None),
+            (EventKind::ToolEnd, Some("bash"), Some("go test"), None, None, Some(0), None),
         ],
     },
 ];
@@ -113,7 +124,8 @@ pub fn spawn_demo_simulator(store: LabStore) {
             ticker.tick().await;
             let agent = &DEMO_AGENTS[step % DEMO_AGENTS.len()];
             let script_idx = (step / DEMO_AGENTS.len()) % agent.script.len();
-            let (kind, tool, target, explicit_state) = agent.script[script_idx];
+            let (kind, tool, target, description, detail, exit_code, explicit_state) =
+                agent.script[script_idx];
 
             store
                 .ingest(AgentEvent {
@@ -127,6 +139,9 @@ pub fn spawn_demo_simulator(store: LabStore) {
                         state: explicit_state,
                         tool_name: tool.map(str::to_string),
                         target: target.map(str::to_string),
+                        description: description.map(str::to_string),
+                        detail: detail.map(str::to_string),
+                        exit_code,
                         ..Default::default()
                     },
                 })
