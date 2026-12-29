@@ -43,17 +43,17 @@ For claims about another program (`suspected`), check its source or documentatio
 | Verdict | Meaning | Do |
 |---|---|---|
 | `FAIL` | At least one `blocker` | Fix real blockers with a failing test first, run the checks from `AGENTS.md`, push, and review again. |
-| `PASS_WITH_ISSUES` | Only `medium` or `low` findings | File an issue for each real finding, or fix it now if that is trivial. |
+| `PASS_WITH_ISSUES` | Only `medium` or `low` findings | File an issue for each real finding (see [File issues](#file-issues)), report on the PR, then squash merge it (see [Merge the PR](#merge-the-pr)). |
 | `PASS` | No findings | Report on the PR, then squash merge it (see [Merge the PR](#merge-the-pr)). |
 
 - **Rejected blockers:** write the reasons to a notes file and review again with `review.sh <pr-number> <notes-file>`. Only a new verdict clears a `FAIL`.
 - **New commits:** a verdict covers only the commit in its `head` field. Review again after pushing code changes.
 - **Still `FAIL` after three rounds:** stop and ask the user.
-- **Merging:** after a review, only `PASS` allows a merge without asking. For `PASS_WITH_ISSUES`, the user decides.
+- **Merging:** `PASS` and `PASS_WITH_ISSUES` both allow a merge without asking. File the issues before you merge, so that no finding is lost. Do not push fixes for `medium` or `low` findings to the reviewed PR, because every push needs another review.
 
 ## Merge the PR
 
-This applies to a `PASS` verdict and to docs-only PRs.
+This applies to a `PASS` or `PASS_WITH_ISSUES` verdict and to docs-only PRs.
 
 Ask the user instead of merging when any of these is true:
 
