@@ -15,7 +15,7 @@ use tokio::io::unix::AsyncFd;
 use tokio::io::Interest;
 use tokio::sync::{mpsc, oneshot};
 
-use super::tmux::REMOVED_ENV;
+use super::environment::removed_variables;
 
 /// Agent hooks need this one, but a viewer does not.
 const HUB_TOKEN_VARIABLE: &str = "DESKLOFT_TOKEN";
@@ -113,7 +113,7 @@ impl Attachment {
 /// `CommandBuilder` copies the hub's environment, so the secrets must be removed here.
 fn client_command(argv: Vec<OsString>) -> CommandBuilder {
     let mut command = CommandBuilder::from_argv(argv);
-    for name in REMOVED_ENV.into_iter().chain([HUB_TOKEN_VARIABLE]) {
+    for name in removed_variables().into_iter().chain([HUB_TOKEN_VARIABLE.into()]) {
         command.env_remove(name);
     }
     command.env("TERM", TERM);

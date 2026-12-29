@@ -16,11 +16,7 @@ use uuid::Uuid;
 use crate::model::AgentKind;
 use crate::process::{force_kill, is_running};
 use crate::terminal::bindings::restrict_bindings;
-
-/// Variables that neither tmux nor an agent may inherit from the hub. `DESKLOFT_TOKEN` is
-/// not listed, because agent hooks need it to report to the hub.
-pub(crate) const REMOVED_ENV: [&str; 4] =
-    ["DESKLOFT_CONTROL_TOKEN", "TMUX", "TMUX_PANE", "CLAUDECODE"];
+use crate::terminal::environment::removed_variables;
 
 const PROGRAM: &str = "tmux";
 const MIN_VERSION: (u32, u32) = (3, 2);
@@ -174,7 +170,7 @@ impl Tmux {
             .map(|pane| pane.pid))
     }
 
-    /// The command that shows the terminal, to be run in a PTY without `REMOVED_ENV`.
+    /// The command that shows the terminal, to be run in a PTY without `removed_variables`.
     pub fn attach_argv(&self, terminal_id: Uuid) -> Vec<OsString> {
         let target = session_target(terminal_id);
         // `-u` because the browser terminal always understands UTF-8.
@@ -236,7 +232,7 @@ impl Tmux {
 fn tmux_command() -> Command {
     let mut command = Command::new(PROGRAM);
     command.stdin(Stdio::null());
-    for name in REMOVED_ENV {
+    for name in removed_variables() {
         command.env_remove(name);
     }
     command

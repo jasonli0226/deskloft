@@ -3,6 +3,7 @@
 
 pub mod attach;
 mod bindings;
+mod environment;
 pub mod launch;
 pub mod tmux;
 

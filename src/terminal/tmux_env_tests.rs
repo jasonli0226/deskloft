@@ -18,6 +18,22 @@ const HIDDEN: [&str; 5] = [
     "%987",
 ];
 
+/// What `cargo run` sets for a program through rustup, except for `CARGO_MANIFEST_DIR`.
+const SET_BY_CARGO: [&str; 8] = [
+    "CARGO",
+    "CARGO_MANIFEST_LINKS",
+    "CARGO_MANIFEST_PATH",
+    "CARGO_PKG_NAME",
+    "CARGO_PKG_VERSION",
+    "RUSTUP_TOOLCHAIN",
+    "RUSTUP_TOOLCHAIN_SOURCE",
+    "RUST_RECURSION_COUNT",
+];
+/// These may be the user's own.
+const KEPT_WITH_CARGO: [&str; 4] =
+    ["CARGO_HOME", "CARGO_TARGET_DIR", "LD_LIBRARY_PATH", "RUSTUP_HOME"];
+const MANIFEST_DIR: &str = "CARGO_MANIFEST_DIR";
+
 /// Runs `check` in a copy of the test binary that runs only the test `name`.
 fn in_child_process(name: &str, check: fn(&TestServer)) {
     // Skips or fails here when tmux is missing.
@@ -88,5 +104,46 @@ fn later_launches_get_the_current_hub_token() {
         std::env::remove_var(TOKEN);
         assert_eq!(value(&agent_env(server), TOKEN), None);
         assert_eq!(server.panes().len(), 3);
+    });
+}
+
+/// Sets every variable that a hub under cargo may have, except for `CARGO_MANIFEST_DIR`.
+fn set_cargo_variables() {
+    for name in SET_BY_CARGO.into_iter().chain(KEPT_WITH_CARGO) {
+        std::env::set_var(name, format!("/value-of-{name}"));
+    }
+}
+
+#[test]
+fn agents_do_not_get_the_variables_of_cargo_run() {
+    in_child_process("agents_do_not_get_the_variables_of_cargo_run", |server| {
+        set_cargo_variables();
+        std::env::set_var(MANIFEST_DIR, "/deskloft");
+
+        let env = agent_env(server);
+        let global = server.query(&["show-environment", "-g"]);
+
+        for name in SET_BY_CARGO.into_iter().chain([MANIFEST_DIR]) {
+            assert_eq!(value(&env, name), None, "{name}");
+            assert_eq!(value(&global, name), None, "{name}");
+        }
+        for name in KEPT_WITH_CARGO {
+            assert_eq!(value(&env, name), Some(format!("/value-of-{name}").as_str()));
+        }
+    });
+}
+
+/// The user may have chosen a toolchain on purpose.
+#[test]
+fn agents_keep_these_variables_without_cargo_run() {
+    in_child_process("agents_keep_these_variables_without_cargo_run", |server| {
+        set_cargo_variables();
+        std::env::remove_var(MANIFEST_DIR);
+
+        let env = agent_env(server);
+
+        for name in SET_BY_CARGO.into_iter().chain(KEPT_WITH_CARGO) {
+            assert_eq!(value(&env, name), Some(format!("/value-of-{name}").as_str()));
+        }
     });
 }
