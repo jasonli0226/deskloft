@@ -18,6 +18,9 @@ mod redact;
 mod server;
 mod state;
 mod tail;
+// The control API will use this; nothing calls it yet.
+#[allow(dead_code)]
+mod terminal;
 mod watch;
 
 use std::net::SocketAddr;
