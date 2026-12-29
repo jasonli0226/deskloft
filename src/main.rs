@@ -1,4 +1,5 @@
 mod antigravity;
+mod classify;
 mod claude;
 mod codex;
 mod command_summary;
@@ -96,7 +97,7 @@ enum Commands {
         #[arg(long)]
         remove: bool,
 
-        /// Apply the change after backing up the file
+        /// Apply the change (the file is replaced atomically)
         #[arg(long)]
         write: bool,
     },
