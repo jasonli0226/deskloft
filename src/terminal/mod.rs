@@ -17,7 +17,7 @@ use tokio::sync::{Mutex, RwLock};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use self::launch::{launch_spec, resolve_folder, LaunchError, LaunchSpec};
+use self::launch::{available_agents, launch_spec, resolve_folder, LaunchError, LaunchSpec};
 use self::tmux::{Listing, Pane, TerminalMeta, Tmux};
 use crate::model::AgentKind;
 use crate::process::is_running;
@@ -45,6 +45,14 @@ pub struct Terminal {
     /// Only for running terminals, because the PID of an ended agent may be reused.
     pub pid: Option<u32>,
     pub status: TerminalStatus,
+}
+
+/// What can be launched now.
+pub struct LaunchOptions {
+    /// Whether a supported tmux is installed.
+    pub tmux: bool,
+    pub agents: Vec<AgentKind>,
+    pub folders: Vec<String>,
 }
 
 type Registry = BTreeMap<Uuid, Terminal>;
@@ -100,6 +108,25 @@ impl Terminals {
 
     pub fn tmux(&self) -> &Tmux {
         &self.inner.tmux
+    }
+
+    /// Looks for tmux and the agents, and keeps the first `limit` of `folders` that exist.
+    pub async fn launch_options(
+        &self,
+        folders: Vec<String>,
+        limit: usize,
+    ) -> io::Result<LaunchOptions> {
+        let Environment { path, home } = self.inner.environment.clone();
+        run_blocking(TIME_LIMIT, move || LaunchOptions {
+            tmux: Tmux::version_ok(),
+            agents: available_agents(&path),
+            folders: folders
+                .into_iter()
+                .filter(|folder| resolve_folder(folder, &home).is_ok())
+                .take(limit)
+                .collect(),
+        })
+        .await
     }
 
     /// Does not wait for tmux.
@@ -292,4 +319,4 @@ async fn run_blocking<T: Send + 'static>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

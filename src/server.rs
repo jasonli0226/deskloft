@@ -1,16 +1,17 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
-use subtle::ConstantTimeEq;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tower_http::services::ServeDir;
 
+use crate::auth;
+use crate::control::{control_router, Control};
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
 use crate::origin::guard_origin;
 use crate::state::LabStore;
@@ -18,14 +19,15 @@ use crate::state::LabStore;
 /// Events carry short summaries only, so real ones stay far below this.
 const MAX_EVENT_BYTES: usize = 256 * 1024;
 const SOCKET_PROTOCOL: &str = "deskloft.v1";
-/// Browsers cannot set `Authorization` on a WebSocket, so they offer the hex-encoded token as a
-/// second subprotocol. The hub never selects it, so it is not sent back.
+/// Followed by the hub token in hex; see `auth::offers_token`.
 const TOKEN_PROTOCOL_PREFIX: &str = "deskloft.token.";
 
 #[derive(Clone)]
 pub struct AppState {
     pub store: LabStore,
     pub auth_token: Option<String>,
+    /// `None` unless the hub runs with `--control`.
+    pub control: Option<Control>,
 }
 
 #[derive(Serialize)]
@@ -39,13 +41,18 @@ struct HealthResponse {
 
 pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
     let token_required = state.auth_token.is_some();
+    let control = state
+        .control
+        .clone()
+        .map(|control| control_router(control, state.store.clone()));
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/state", get(state_handler))
         .route("/api/v1/sessions/{id}", delete(delete_session_handler))
         .route("/api/v1/events", post(ingest_handler).layer(DefaultBodyLimit::max(MAX_EVENT_BYTES)))
         .route("/ws", get(ws_handler))
-        .with_state(state);
+        .with_state(state)
+        .merge(control.unwrap_or_default());
 
     let router = if let Some(dir) = static_dir {
         api.fallback_service(ServeDir::new(dir))
@@ -56,35 +63,13 @@ pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
     router.layer(middleware::from_fn_with_state(token_required, guard_origin))
 }
 
-/// Takes the same time wherever the first difference is. Only the length can leak.
-fn token_matches(token: &str, secret: &str) -> bool {
-    token.as_bytes().ct_eq(secret.as_bytes()).into()
-}
-
 fn is_authorized(expected: Option<&str>, headers: &HeaderMap) -> bool {
-    let Some(secret) = expected else {
-        return true;
-    };
-
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|token| token_matches(token, secret))
+    expected.is_none_or(|secret| auth::has_bearer(headers, secret))
 }
 
 fn is_socket_authorized(expected: Option<&str>, headers: &HeaderMap) -> bool {
     is_authorized(expected, headers)
-        || expected.is_some_and(|secret| {
-            let secret: String = secret.bytes().map(|byte| format!("{byte:02x}")).collect();
-            headers
-                .get_all(header::SEC_WEBSOCKET_PROTOCOL)
-                .iter()
-                .filter_map(|value| value.to_str().ok())
-                .flat_map(|value| value.split(','))
-                .filter_map(|protocol| protocol.trim().strip_prefix(TOKEN_PROTOCOL_PREFIX))
-                .any(|token| token_matches(token, &secret))
-        })
+        || expected.is_some_and(|secret| auth::offers_token(headers, TOKEN_PROTOCOL_PREFIX, secret))
 }
 
 async fn health_handler(
@@ -211,7 +196,7 @@ async fn handle_socket(socket: WebSocket, store: LabStore) {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
-    use axum::http::Request;
+    use axum::http::{header, Request};
     use tower::ServiceExt;
 
     use super::*;
@@ -222,6 +207,7 @@ mod tests {
             AppState {
                 store: LabStore::new(false),
                 auth_token: Some("secret-token".into()),
+                control: None,
             },
             None,
         );
@@ -256,6 +242,7 @@ mod tests {
             AppState {
                 store: LabStore::new(false),
                 auth_token: token.map(str::to_string),
+                control: None,
             },
             None,
         );
@@ -343,6 +330,7 @@ mod tests {
         let state = AppState {
             store: LabStore::new(false),
             auth_token: token.map(str::to_string),
+            control: None,
         };
         let mut request = Request::builder()
             .uri("/api/v1/health")
@@ -416,7 +404,7 @@ mod tests {
     async fn rejects_oversized_event_bodies() {
         const OVER_LIMIT: usize = 256 * 1024 + 1;
         let app = build_router(
-            AppState { store: LabStore::new(false), auth_token: None },
+            AppState { store: LabStore::new(false), auth_token: None, control: None },
             None,
         );
         let request = Request::post("/api/v1/events")
@@ -435,6 +423,7 @@ mod tests {
         let state = AppState {
             store: LabStore::new(false),
             auth_token: token.map(str::to_string),
+            control: None,
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -511,6 +500,7 @@ mod tests {
             AppState {
                 store: store.clone(),
                 auth_token: Some("secret-token".into()),
+                control: None,
             },
             None,
         );

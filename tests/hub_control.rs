@@ -1,0 +1,198 @@
+//! Runs the real program with `--control`. `tmux` is a fake script, so no agent and no tmux
+//! server is started.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+const TOKEN: &str = "control-token-0123456789";
+const TOKEN_LINE: &str = "Control token: ";
+const WAIT_LIMIT: Duration = Duration::from_secs(20);
+/// The hub gives blocking work 5 seconds. The hanging tmux would take a minute.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(12);
+/// Hangs once the file `hang` exists, and leaves its PID in `hanging`.
+const FAKE_TMUX: &str = r#"#!/bin/sh
+if [ "$1" = -V ]; then echo "tmux 3.6"; exit; fi
+if [ -e "$HOME/hang" ]; then echo $$ > "$HOME/hanging"; exec sleep 60; fi
+echo "no server running on /fake" >&2
+exit 1
+"#;
+
+/// A home folder with the fake tmux, removed on drop.
+struct Home(PathBuf);
+
+impl Home {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("deskloft-hub-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let tmux = dir.join("tmux");
+        fs::write(&tmux, FAKE_TMUX).unwrap();
+        fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();
+        Self(dir)
+    }
+
+    fn hub(&self, args: &[&str], control_token: Option<&str>) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_deskloft"));
+        command
+            .args(["hub", "--no-watch", "--control"])
+            .args(args)
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", self.0.display()))
+            .env("HOME", &self.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(token) = control_token {
+            command.env("DESKLOFT_CONTROL_TOKEN", token);
+        }
+        command
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        if let Ok(pid) = fs::read_to_string(self.0.join("hanging")) {
+            let _ = Command::new("kill").arg(pid.trim()).output();
+        }
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A running hub, killed on drop.
+struct Hub {
+    child: Child,
+    port: u16,
+}
+
+impl Hub {
+    fn start(home: &Home, control_token: Option<&str>) -> Self {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let child = home
+            .hub(&["--port", &port.to_string()], control_token)
+            .spawn()
+            .unwrap();
+        let hub = Self { child, port };
+        wait_until("the hub", || hub.control_status("").is_some());
+        hub
+    }
+
+    /// The status of `GET /api/v1/control`, or `None` if the hub does not answer.
+    fn control_status(&self, token: &str) -> Option<String> {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).ok()?;
+        let request = format!(
+            "GET /api/v1/control HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+             Authorization: Bearer {token}\r\nConnection: close\r\n\r\n",
+            self.port
+        );
+        stream.write_all(request.as_bytes()).ok()?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response).ok()?;
+        response.split(' ').nth(1).map(str::to_string)
+    }
+
+    /// Sends what Ctrl-C sends, and returns everything that the hub printed.
+    fn interrupt(mut self) -> String {
+        let pid = self.child.id().to_string();
+        assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
+        let start = Instant::now();
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < SHUTDOWN_LIMIT, "the hub still runs");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(self.child.wait().unwrap().success());
+        let mut printed = String::new();
+        self.child.stdout.take().unwrap().read_to_string(&mut printed).unwrap();
+        self.child.stderr.take().unwrap().read_to_string(&mut printed).unwrap();
+        printed
+    }
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn printed(output: &Output) -> String {
+    let text = [&output.stdout, &output.stderr].map(|bytes| String::from_utf8_lossy(bytes));
+    text.concat()
+}
+
+#[test]
+fn a_given_token_works_and_is_never_printed() {
+    let home = Home::new();
+    let hub = Hub::start(&home, Some(TOKEN));
+    assert_eq!(hub.control_status("wrong").as_deref(), Some("401"));
+    assert_eq!(hub.control_status(TOKEN).as_deref(), Some("200"));
+
+    let printed = hub.interrupt();
+
+    assert!(!printed.contains(TOKEN), "{printed}");
+    assert!(!printed.contains(TOKEN_LINE), "{printed}");
+}
+
+#[test]
+fn an_empty_variable_gives_a_generated_token_that_is_printed_once() {
+    let home = Home::new();
+    let printed = Hub::start(&home, Some("")).interrupt();
+
+    let mut lines = printed.lines().filter_map(|line| line.strip_prefix(TOKEN_LINE));
+    let token = lines.next().unwrap();
+    assert_eq!(token.len(), 64);
+    assert_eq!(printed.matches(token).count(), 1);
+}
+
+#[test]
+fn a_hanging_tmux_does_not_keep_the_hub_alive() {
+    let home = Home::new();
+    let hub = Hub::start(&home, Some(TOKEN));
+    fs::write(home.0.join("hang"), "").unwrap();
+    wait_until("the hanging tmux", || home.0.join("hanging").exists());
+
+    hub.interrupt();
+}
+
+#[test]
+fn bad_options_stop_the_start() {
+    let home = Home::new();
+    for (args, token) in [
+        (vec!["--lan", "--token", "hub-token"], Some(TOKEN)),
+        (vec!["--token", TOKEN], Some(TOKEN)),
+        (vec![], Some("too-short")),
+        (vec![], Some("0123456789 abcdef")),
+        (vec![], Some("0123456789abcdéf")),
+    ] {
+        // Port 0 cannot collide if the hub starts by mistake.
+        let mut hub = home.hub(&args, token);
+        hub.args(["--port", "0"]);
+        let output = run_briefly(hub);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let printed = printed(&output);
+        assert!(printed.starts_with("error: "), "{printed}");
+        assert!(!printed.contains(token.unwrap()), "{printed}");
+    }
+}
+
+/// Kills the program if it does not end by itself.
+fn run_briefly(mut command: Command) -> Output {
+    let mut child = command.spawn().unwrap();
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    child.wait_with_output().unwrap()
+}

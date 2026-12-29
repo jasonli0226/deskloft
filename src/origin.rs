@@ -59,7 +59,7 @@ fn served_scheme(headers: &HeaderMap) -> &str {
         .map_or(LISTENER_SCHEME, str::trim)
 }
 
-fn is_loopback(host: &str) -> bool {
+pub(crate) fn is_loopback(host: &str) -> bool {
     host.parse::<Authority>().is_ok_and(|authority| {
         LOOPBACK_HOSTS
             .iter()

@@ -164,7 +164,7 @@ mod tests {
     async fn posts_to_token_protected_hub() {
         let store = LabStore::new(false);
         let app = build_router(
-            AppState { store: store.clone(), auth_token: Some("t0k".into()) },
+            AppState { store: store.clone(), auth_token: Some("t0k".into()), control: None },
             None,
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -50,7 +50,7 @@ impl fmt::Display for LaunchError {
             Self::TooManyTerminals => {
                 f.write_str("Too many terminals are open. Close one and try again.")
             }
-            Self::TmuxMissing => f.write_str("tmux is not installed. Install it and try again."),
+            Self::TmuxMissing => f.write_str("tmux 3.2 or newer is needed. Install it and try again."),
             Self::TmuxFailed(detail) => write!(f, "tmux failed: {detail}"),
         }
     }

@@ -20,7 +20,7 @@ const EXITS: &str = "exit 3";
 
 /// A test server whose `bin` folder has `jas` and `pi`, which keep running, and `codex`,
 /// which exits. `None` when tmux is missing.
-fn setup() -> Option<(TestServer, Terminals)> {
+pub(crate) fn setup() -> Option<(TestServer, Terminals)> {
     let server = TestServer::new()?;
     fs::create_dir(server.dir.join("bin")).unwrap();
     for (name, script) in [("jas", RUNS), ("codex", EXITS), ("pi", RUNS)] {
@@ -32,7 +32,7 @@ fn setup() -> Option<(TestServer, Terminals)> {
     Some((server, terminals))
 }
 
-fn registry(server: &TestServer, tmux: Tmux) -> Terminals {
+pub(crate) fn registry(server: &TestServer, tmux: Tmux) -> Terminals {
     let environment = Environment {
         path: server.dir.join("bin").into_os_string(),
         home: server.dir.clone(),
@@ -41,11 +41,11 @@ fn registry(server: &TestServer, tmux: Tmux) -> Terminals {
 }
 
 /// A tmux that always fails, because its socket name is too long.
-fn broken_tmux() -> Tmux {
+pub(crate) fn broken_tmux() -> Tmux {
     Tmux::new("x".repeat(200))
 }
 
-fn terminal(status: TerminalStatus, pid: Option<u32>) -> Terminal {
+pub(crate) fn terminal(status: TerminalStatus, pid: Option<u32>) -> Terminal {
     let meta = TerminalMeta {
         terminal_id: Uuid::new_v4(),
         agent_kind: AgentKind::Jas,
@@ -56,7 +56,7 @@ fn terminal(status: TerminalStatus, pid: Option<u32>) -> Terminal {
     Terminal { meta, pid, status }
 }
 
-async fn insert(terminals: &Terminals, terminal: &Terminal) {
+pub(crate) async fn insert(terminals: &Terminals, terminal: &Terminal) {
     let mut known = terminals.inner.known.write().await;
     known.insert(terminal.meta.terminal_id, terminal.clone());
 }
