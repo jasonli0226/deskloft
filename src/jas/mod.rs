@@ -86,6 +86,7 @@ impl JasLogs {
             host_id: self.host_id.clone(),
             agent_kind: AgentKind::Jas,
             display_name: Some(display_name),
+            parent_session_id: None,
             root: header.root,
         };
         let translator = Translator::new(header.kind.as_deref() == Some("run"));

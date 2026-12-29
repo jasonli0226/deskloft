@@ -83,6 +83,7 @@ impl PiLogs {
             host_id: self.host_id.clone(),
             agent_kind: AgentKind::PiAgent,
             display_name: None,
+            parent_session_id: None,
             root: header.cwd,
         };
         Follower::open(path.to_path_buf(), Translator::default(), identity, now).map(Some)

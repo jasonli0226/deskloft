@@ -46,6 +46,12 @@ Nothing to set up. `deskloft hub` reads local Antigravity transcripts under `~/.
 
 Antigravity does not log permission prompts, so a command waiting for permission looks like a running command. Questions the agent asks do show as waiting for approval.
 
+## Watching Codex
+
+Nothing to set up. `deskloft hub` reads the session logs in `~/.codex/sessions` (or `$CODEX_HOME/sessions`) and never changes them. Sub-agents appear next to their parent. `--no-watch` turns this off too.
+
+Codex does not log permission prompts. A command that asks to run outside the sandbox and has no result after 3 seconds is shown as waiting for approval, so a slow command you already approved looks the same until it finishes. Other prompts look like a running tool.
+
 ## Watching jas
 
 Nothing to set up. `deskloft hub` reads the event logs in `~/.jas/sessions` (or `$JAS_HOME/sessions`) and never changes them. Chats waiting for your approval are detected within about two seconds. `--no-watch` turns this off too.
