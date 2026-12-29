@@ -13,12 +13,14 @@ Object.assign(globalThis, {
 });
 const { MIN_LAUNCH_MS, useLaunchStore } = await import("./launchStore.ts");
 const { useControlStore } = await import("./controlStore.ts");
+const { LAUNCH_LIMIT_MS } = await import("./controlApi.ts");
 const { releaseKeys, useKeyHold } = await import("./keyHold.ts");
 const { useLabStore } = await import("../store.ts");
 
 interface Request {
   body: unknown;
   answer: (status: number, body?: unknown) => void;
+  loseAnswer: () => void;
 }
 let launches: Request[] = [];
 let controlStatus = 200;
@@ -28,8 +30,11 @@ globalThis.fetch = (url, init) => {
   if (String(url) === "/api/v1/control") {
     return Promise.resolve(new Response(JSON.stringify(READY), { status: controlStatus }));
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const loseAnswer = () => reject(new TypeError("network down"));
+    init?.signal?.addEventListener("abort", loseAnswer);
     launches.push({
+      loseAnswer,
       body: JSON.parse(String(init?.body)),
       answer: (status, body = {}) => resolve(new Response(JSON.stringify(body), { status })),
     });
@@ -39,6 +44,8 @@ globalThis.fetch = (url, init) => {
 const dialog = () => useLaunchStore.getState();
 const loft = () => useLabStore.getState();
 const JAS = { kind: "jas", folder: "~/p" } as const;
+const MAY_HAVE_STARTED =
+  "The agent may have started anyway. Look for its desk before you try again.";
 const STARTED = { terminalId: "t1", attachCommand: "tmux attach" };
 
 /** Lets all promises go on, then the time that a launch takes at least. */
@@ -113,7 +120,8 @@ test("a launch selects its desk, and the keys wait for its terminal", async () =
   assert.equal(dialog().isOpen, false);
   assert.equal(dialog().isLaunching, false);
   assert.equal(loft().selectedSessionId, "launch:t1");
-  assert.deepEqual(useKeyHold.getState(), { isHeld: true, terminalId: "t1" });
+  assert.deepEqual(useKeyHold.getState(), { isHeld: true, terminalId: "t1", hasTyped: false });
+  assert.equal(dialog().draft, null);
   assert.equal(stored.get("deskloft.launchAgent"), "jas");
   assert.equal(stored.get("deskloft.launchFolder"), "~/p");
 });
@@ -134,6 +142,7 @@ test("a failure keeps the input and shows the message of the hub", async () => {
   assert.equal(dialog().isOpen, true);
   assert.equal(dialog().isLaunching, false);
   assert.equal(dialog().error, "Folder not found.");
+  assert.equal(dialog().isUncertain, false);
   assert.deepEqual(dialog().draft, JAS);
   assert.equal(stored.size, 0);
   assert.equal(loft().selectedSessionId, null);
@@ -184,4 +193,61 @@ test("a failure after closing waits until the dialog opens again", async () => {
   dialog().close();
   assert.equal(dialog().error, null);
   assert.equal(dialog().draft, null);
+});
+
+test("keeps what the user chose while the dialog was open", async () => {
+  loft().selectSession("a");
+  void dialog().launch(JAS);
+  loft().selectSession("b");
+  launches[0].answer(201, STARTED);
+  await settle();
+  assert.equal(loft().selectedSessionId, "b");
+  assert.equal(useKeyHold.getState().isHeld, false);
+});
+
+test("replaces the selection from before the launch", async () => {
+  loft().selectSession("a");
+  void dialog().launch(JAS);
+  launches[0].answer(201, STARTED);
+  await settle();
+  assert.equal(loft().selectedSessionId, "launch:t1");
+  assert.equal(useKeyHold.getState().terminalId, "t1");
+});
+
+test("a key during the launch counts as typing to the agent", async () => {
+  void dialog().launch(JAS);
+  const press = { key: "f", code: "KeyF", repeat: false };
+  window.dispatchEvent(Object.assign(new Event("keydown"), press));
+  launches[0].answer(201, STARTED);
+  await settle();
+  assert.equal(useKeyHold.getState().hasTyped, true);
+});
+
+test("a lost answer does not say that the launch failed", async () => {
+  void dialog().launch(JAS);
+  launches[0].loseAnswer();
+  await settle();
+  assert.equal(dialog().error, MAY_HAVE_STARTED);
+  assert.equal(dialog().isUncertain, true);
+  assert.deepEqual(dialog().draft, JAS);
+  void dialog().launch(JAS);
+  assert.equal(dialog().isUncertain, false);
+});
+
+test("a launch without an answer ends, so that the next one can start", async () => {
+  void dialog().launch(JAS);
+  await settle();
+  mock.timers.tick(LAUNCH_LIMIT_MS - MIN_LAUNCH_MS - 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(dialog().isLaunching, true);
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(dialog().isLaunching, false);
+  assert.equal(dialog().error, MAY_HAVE_STARTED);
+  void dialog().launch(JAS);
+  assert.equal(launches.length, 2);
+});
+
+test("a launch takes longer than two clicks of a double click are apart", () => {
+  assert.equal(MIN_LAUNCH_MS, 500);
 });

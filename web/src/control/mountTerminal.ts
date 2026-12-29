@@ -5,6 +5,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { CharacterWidths } from "./characterWidth";
+import { measureExactWidths } from "./measureWidths";
 import {
   bindInput,
   createReplyGate,
@@ -15,6 +16,7 @@ import {
 import { connectTerminal, type TerminalPhase } from "./terminalSocket";
 
 const FIT_DELAY_MS = 50;
+const FONT_SIZE = 13;
 const HYPERLINK_SEQUENCE = 8;
 const VERSION_QUERY = { prefix: ">", final: "q" };
 const THEME = { background: "#0d1117", foreground: "#e6edf3", cursor: "#7dd3fc" };
@@ -35,7 +37,6 @@ function createTerminal(): Terminal {
     allowProposedApi: true, // For `unicode`.
     cursorBlink: true,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace',
-    fontSize: 13,
     macOptionClickForcesSelection: true,
     scrollback: 0, // tmux keeps the history.
     theme: THEME,
@@ -66,6 +67,9 @@ export function mountTerminal(
   const fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(screen);
+  measureExactWidths(screen);
+  // Not an option from the start: only a change makes xterm.js measure again.
+  terminal.options.fontSize = FONT_SIZE;
   fit.fit();
 
   terminal.attachCustomKeyEventHandler((event) => {

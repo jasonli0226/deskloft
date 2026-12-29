@@ -117,7 +117,7 @@ DeskLoft can also start agents for you, so you do not need a window for each of 
 4. Open **`http://127.0.0.1:4517`** on the same machine and click **New agent**.
 5. Paste the token and click **Use token**.
 6. Choose the agent and enter a project folder, for example `~/projects/my-repo`. Click **Launch agent**.
-7. The new desk opens with the terminal of the agent. Type your prompt there.
+7. The new desk opens with the terminal of the agent. Wait until it says **Connected**, then type your prompt there.
 
 Press `Ctrl+Shift+Enter` to leave the terminal. **Stop agent** ends the agent. For live activity from Claude Code, install the [hooks](#claude-code) once.
 
@@ -372,13 +372,19 @@ Click **New agent** in the top bar. If the loft is empty, the button is also in 
 - **Token:** The dialog asks for the control token if this browser tab does not have it yet.
 - **Agent:** The dialog lists the agents that the hub finds: `claude`, `codex`, `agy`, `pi` and `jas`. The hub looks in the `PATH` it was started with.
 - **Folder:** Type a full path, or one that starts with `~/`. The field suggests your recent folders. The line below it shows the folder that will be used.
-- **Launch agent** starts it. The dialog closes, the new desk is selected, and its terminal has the focus. You can type as soon as it says **Connected**.
+- **Launch agent** starts it. The dialog closes, the new desk is selected, and its terminal gets the focus when it is connected.
+
+**Wait for the terminal before you type.** What you type right after a launch is ignored until the terminal is connected. If you type anyway, a notice tells you so. The terminal then gets the focus after you stop typing for a second. An `Enter` that you still hold down from the launch does nothing.
 
 The browser remembers the agent and the folder of your last launch. If something is wrong, for example with the folder, the dialog stays open, tells you why and keeps your input.
 
-You can close the dialog during a launch, with `Esc` or `✕`. The agent still starts, but the loft does not switch away from another agent that you have selected. If the launch fails meanwhile, the button says **Launch failed**. Click it to see why.
+**If the answer of the hub is lost,** the dialog says that the agent may have started anyway. Look for its desk before you try again. Otherwise you may get two agents. The dialog waits up to 65 seconds for an answer.
+
+You can close the dialog during a launch, with `Esc` or `✕`. The agent still starts, but the loft does not switch away from another agent that you have selected. If the launch fails meanwhile, the button says **Launch failed**, or **Launch unclear** if the agent may have started anyway. Click it to see why.
 
 The agent starts with its own settings. The dialog has no options for the model or for permissions.
+
+**First start of an agent:** Some agents ask questions when they run for the first time, for example about colors or your account. If this setup stops in the loft, run the agent once in a normal terminal and finish it there. Then launch it again. We have seen this with `agy`.
 
 The hub keeps up to 32 terminals. Agents that have ended count until you remove them.
 
@@ -387,7 +393,7 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 1. Open **`http://127.0.0.1:4517`** on the machine that runs the hub. Do not use `localhost` here: it can lead to another program, which would then get your token.
 2. Select the desk of a launched agent and open the **Control** tab. A new agent that has not reported any activity yet opens it by itself. Agents that you started outside DeskLoft have no such tab.
 3. Enter the control token if the tab asks for it. The browser tab keeps it until you close the tab.
-4. Click the terminal and type. Right after a [launch](#launch-an-agent) it already has the focus.
+4. Click the terminal and type. Right after a [launch](#launch-an-agent) it gets the focus by itself.
 
 **Keys:** While the terminal has the focus, all keys go to the agent, also `Esc`, `Tab` and the loft shortcuts. The frame around it is then blue. Press **`Ctrl+Shift+Enter`** to leave the terminal, or click outside it. Then the loft shortcuts work again. After `Ctrl+Shift+Enter`, `Shift+Tab` goes to the buttons and `Tab` goes back into the terminal. The browser keeps a few keys for itself, such as `Ctrl+W` and `Ctrl+T`.
 
@@ -610,5 +616,6 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **The New agent dialog says `Control is off`, or control addresses answer `404` or `405`** | The hub runs without `--control`. [Restart it](#start-the-hub-with-control) with that option. |
 | **`--control` and `--lan` stop with an error** | Control is for the local machine only. Leave out one of the two. |
 | **An agent is missing in the New agent dialog, or a launch says `This agent is not installed or cannot be launched`** | The agent is not on the `PATH` of the hub. Start the hub from a shell where, for example, `which claude` finds it. |
+| **An agent does not get past its first questions** | Run it once in a normal terminal and finish its setup there. Then [launch it](#launch-an-agent) again. |
 | **An agent ends at once** | Its last screen stays in the **Control** tab until you remove it. You can also read it with `tmux -L deskloft-4517 -f /dev/null capture-pane -p -S - -t '=dl-<terminalId>:'`. Keep the `:` at the end. |
 | **Agents still run after the hub stopped** | This is intended. Start the hub again on the same port, or [stop them by hand](#when-the-hub-is-gone). |

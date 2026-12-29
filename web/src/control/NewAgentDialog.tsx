@@ -57,21 +57,43 @@ function useFreshStatus() {
   return hasAsked ? status : null;
 }
 
+/** Forgets the error of the last launch when the view tells more about it. */
+function useOutdatedError(view: LaunchView) {
+  const { error, isUncertain, clearError } = useLaunchStore();
+  // No view tells whether the agent runs.
+  const isOutdated = error !== null && !isUncertain && view !== "form" && view !== "loading";
+  useEffect(() => {
+    if (isOutdated) clearError();
+  }, [isOutdated]);
+}
+
+/** Above the views that do not show the error of the last launch themselves. */
+function UncertainLaunch() {
+  const { error, isUncertain } = useLaunchStore();
+  if (!isUncertain) return null;
+  return (
+    <p className="dismiss-error" role="alert">
+      {error}
+    </p>
+  );
+}
+
 function DialogBody() {
   const status = useFreshStatus();
   const [remembered] = useState(rememberedChoice);
-  const hasError = useLaunchStore((s) => s.error !== null);
   const view = launchView(status);
-  const explainsError = view !== "form" && view !== "loading";
-
-  useEffect(() => {
-    // The view tells more, and the error would be outdated when the form comes back.
-    if (explainsError && hasError) useLaunchStore.getState().clearError();
-  }, [explainsError, hasError]);
+  useOutdatedError(view);
 
   if (view === "loading") return <div className="control-note">Checking access to the hub…</div>;
-  if (view === "needs-token") return <ControlTokenForm takesFocus />;
-  if (view !== "form" || status?.kind !== "ready") return <Problem>{PROBLEMS[view]}</Problem>;
+  if (view !== "form" || status?.kind !== "ready") {
+    const isTokenMissing = view === "needs-token";
+    return (
+      <>
+        <UncertainLaunch />
+        {isTokenMissing ? <ControlTokenForm takesFocus /> : <Problem>{PROBLEMS[view]}</Problem>}
+      </>
+    );
+  }
   const { agents, recentFolders } = status;
   return (
     <LaunchForm

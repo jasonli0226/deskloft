@@ -22,15 +22,20 @@ export function NewAgentButton() {
   const isOffered = useIsOffered();
   const isLaunching = useLaunchStore((s) => s.isLaunching);
   const hasFailed = useLaunchStore((s) => s.error !== null && !s.isOpen);
+  const isUncertain = useLaunchStore((s) => s.isUncertain);
   if (!isOffered) return null;
 
-  const idleLabel = hasFailed ? "Launch failed" : "New agent";
+  const failedLabel = isUncertain ? "Launch unclear" : "Launch failed";
+  const failedTitle = isUncertain
+    ? "The agent may have started anyway"
+    : "Shows why the agent did not start";
+  const idleLabel = hasFailed ? failedLabel : "New agent";
   return (
     <button
       type="button"
       className={`new-agent-btn${hasFailed ? " new-agent-failed" : ""}`}
       aria-haspopup="dialog"
-      title={hasFailed ? "Shows why the agent did not start" : "Launch an agent in a folder"}
+      title={hasFailed ? failedTitle : "Launch an agent in a folder"}
       onClick={() => useLaunchStore.getState().open()}
     >
       {isLaunching ? "Launching…" : idleLabel}

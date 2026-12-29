@@ -1469,6 +1469,11 @@ body,
   height: 100%;
 }
 
+/* The browser rounds up each differently colored part of a row. xterm.js would cut off the end. */
+.terminal-screen .xterm-rows > div {
+  overflow: visible clip !important;
+}
+
 .terminal-inactive .terminal-screen {
   opacity: 0.5;
 }
