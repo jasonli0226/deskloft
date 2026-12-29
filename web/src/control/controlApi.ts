@@ -23,21 +23,27 @@ const UNREACHABLE_MESSAGE = "Could not reach DeskLoft hub";
 
 /** Used when the browser blocks session storage. */
 let memoryToken: string | null = null;
+/** Whether storage may still hold an older token, because writing the last one failed. */
+let isStorageStale = false;
 
 export function loadControlToken(): string | null {
+  if (isStorageStale) return memoryToken;
   try {
-    return window.sessionStorage.getItem(TOKEN_KEY) ?? memoryToken;
+    return window.sessionStorage.getItem(TOKEN_KEY) || memoryToken;
   } catch {
     return memoryToken;
   }
 }
 
+/** An empty token removes the stored one. */
 export function saveControlToken(token: string): void {
-  memoryToken = token;
+  memoryToken = token || null;
   try {
-    window.sessionStorage.setItem(TOKEN_KEY, token);
+    if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(TOKEN_KEY);
+    isStorageStale = false;
   } catch {
-    // Ignore storage access restrictions
+    isStorageStale = true;
   }
 }
 

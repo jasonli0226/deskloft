@@ -1,3 +1,4 @@
+import { isLaunchDesk } from "../control/terminalLinks.ts";
 import type { AgentSession } from "../types.ts";
 import {
   GROUP_ORDER,
@@ -26,6 +27,8 @@ export interface SubagentPlacement {
 
 export interface DeskPlacement {
   session: AgentSession;
+  /** Stays the same while the link of a terminal moves to another session. */
+  key: string;
   position: Vec3;
   /** Sub-agents for which there is no room at the desk. */
   withoutPod: AgentSession[];
@@ -38,7 +41,7 @@ export interface WaitingAgent {
   subagents: AgentSession[];
 }
 
-/** Desk slot of each main agent, by session ID. */
+/** Desk slot of each main agent, by desk key: see `deskKeys`. */
 export type DeskSlots = ReadonlyMap<string, number>;
 
 export interface LoftLayout {
@@ -81,32 +84,20 @@ export function computeLoftLayout(
   previousSlots: DeskSlots = new Map()
 ): LoftLayout {
   const visible = visibleSessions(sessions, showOffline);
-  const agents = groupByMainAgent(visible);
-  const seated = chooseSeated(agents, previousSlots);
-  const slots = assignSlots(seated, previousSlots);
-  const slotOf = (agent: AgentGroup) => slots.get(agent.main.sessionId) ?? 0;
-
-  const primaryDesks: DeskPlacement[] = [];
-  const subagentPods: SubagentPlacement[] = [];
-  for (const agent of [...seated].sort((a, b) => slotOf(a) - slotOf(b))) {
-    const position = deskPositionForIndex(slotOf(agent));
-    const { withPod, withoutPod } = splitSubagents(agent);
-    primaryDesks.push({ session: agent.main, position, withoutPod });
-    withPod.forEach((session, index) => {
-      subagentPods.push({
-        session,
-        parentSessionId: agent.main.sessionId,
-        parentPosition: position,
-        podPosition: subagentPodPosition(position, index),
-      });
-    });
-  }
+  const agents = groupByMainAgent(withoutSupersededDesks(visible));
+  const keys = deskKeys(agents);
+  const keyOf = (agent: AgentGroup) => keys.get(agent.main.sessionId) ?? agent.main.sessionId;
+  const previousSlot = (agent: AgentGroup) =>
+    previousSlots.get(keyOf(agent)) ?? previousSlots.get(agent.main.sessionId);
+  const seated = chooseSeated(agents, previousSlot);
+  const slots = assignSlots(seated, keyOf, previousSlot);
+  const { primaryDesks, subagentPods } = placeAtDesks(seated, slots, keyOf);
 
   return {
     primaryDesks,
     subagentPods,
     withoutDesk: agents
-      .filter((agent) => !slots.has(agent.main.sessionId))
+      .filter((agent) => !slots.has(keyOf(agent)))
       .sort((a, b) => urgencyRank(a) - urgencyRank(b))
       .map(({ main, members }) => ({
         session: main,
@@ -123,15 +114,69 @@ export function computeLoftLayout(
   };
 }
 
+/** Desks in slot order, with the pods of their sub-agents. */
+function placeAtDesks(
+  seated: AgentGroup[],
+  slots: DeskSlots,
+  keyOf: (agent: AgentGroup) => string
+) {
+  const slotOf = (agent: AgentGroup) => slots.get(keyOf(agent)) ?? 0;
+
+  const primaryDesks: DeskPlacement[] = [];
+  const subagentPods: SubagentPlacement[] = [];
+  for (const agent of [...seated].sort((a, b) => slotOf(a) - slotOf(b))) {
+    const position = deskPositionForIndex(slotOf(agent));
+    const { withPod, withoutPod } = splitSubagents(agent);
+    primaryDesks.push({ session: agent.main, key: keyOf(agent), position, withoutPod });
+    withPod.forEach((session, index) => {
+      subagentPods.push({
+        session,
+        parentSessionId: agent.main.sessionId,
+        parentPosition: position,
+        podPosition: subagentPodPosition(position, index),
+      });
+    });
+  }
+  return { primaryDesks, subagentPods };
+}
+
+/** A launch desk stands aside once a reported session has its terminal. */
+function withoutSupersededDesks(sessions: AgentSession[]): AgentSession[] {
+  const reported = new Set(
+    sessions.filter((s) => !isLaunchDesk(s.sessionId)).map((s) => s.terminalId)
+  );
+  return sessions.filter(
+    (s) => !isLaunchDesk(s.sessionId) || !s.terminalId || !reported.has(s.terminalId)
+  );
+}
+
+/**
+ * The key of each main agent's desk, by session ID: its terminal if it has one, so that the
+ * next holder of that terminal gets the same desk, and its session ID otherwise.
+ */
+function deskKeys(agents: AgentGroup[]): Map<string, string> {
+  const keys = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const { main } of agents) {
+    const terminalKey = main.terminalId && `terminal:${main.terminalId}`;
+    const key = terminalKey && !taken.has(terminalKey) ? terminalKey : main.sessionId;
+    keys.set(main.sessionId, key);
+    taken.add(key);
+  }
+  return keys;
+}
+
+type PreviousSlot = (agent: AgentGroup) => number | undefined;
+
 /** Rank of the most urgent state among the agent and its sub-agents; 0 is the most urgent. */
 function urgencyRank({ members }: AgentGroup): number {
   return Math.min(...members.map((s) => GROUP_ORDER.indexOf(groupOf(s.state))));
 }
 
 /** With too few desks, urgent agents go first. Among equals, those with a desk keep it. */
-function chooseSeated(agents: AgentGroup[], previousSlots: DeskSlots): AgentGroup[] {
+function chooseSeated(agents: AgentGroup[], previousSlot: PreviousSlot): AgentGroup[] {
   if (agents.length <= MAX_DESKS) return agents;
-  const hadDesk = (agent: AgentGroup) => (previousSlots.has(agent.main.sessionId) ? 0 : 1);
+  const hadDesk = (agent: AgentGroup) => (previousSlot(agent) === undefined ? 1 : 0);
   const chosen = new Set(
     [...agents]
       .sort((a, b) => urgencyRank(a) - urgencyRank(b) || hadDesk(a) - hadDesk(b))
@@ -144,22 +189,26 @@ function chooseSeated(agents: AgentGroup[], previousSlots: DeskSlots): AgentGrou
  * Agents keep their slot and new ones take the lowest free slot. Idle agents, who are in the
  * lounge anyway, also move to a lower slot when fewer desks are needed, so the room can shrink.
  */
-function assignSlots(seated: AgentGroup[], previousSlots: DeskSlots): DeskSlots {
+function assignSlots(
+  seated: AgentGroup[],
+  keyOf: (agent: AgentGroup) => string,
+  previousSlot: PreviousSlot
+): DeskSlots {
   const idleRank = GROUP_ORDER.indexOf("idle" satisfies StateGroup);
   const slots = new Map<string, number>();
   for (const agent of seated) {
-    const previous = previousSlots.get(agent.main.sessionId);
+    const previous = previousSlot(agent);
     if (previous === undefined) continue;
     const canMove = urgencyRank(agent) >= idleRank;
-    if (!canMove || previous < seated.length) slots.set(agent.main.sessionId, previous);
+    if (!canMove || previous < seated.length) slots.set(keyOf(agent), previous);
   }
 
   const taken = new Set(slots.values());
   let next = 0;
   for (const agent of seated) {
-    if (slots.has(agent.main.sessionId)) continue;
+    if (slots.has(keyOf(agent))) continue;
     while (taken.has(next)) next += 1;
-    slots.set(agent.main.sessionId, next);
+    slots.set(keyOf(agent), next);
     taken.add(next);
   }
   return slots;

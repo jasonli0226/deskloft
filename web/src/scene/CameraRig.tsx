@@ -19,7 +19,8 @@ interface CameraRigProps {
   room: Room;
   /** True when the selected agent has no place in the scene, so the whole room is shown. */
   selectionHasNoPlace: boolean;
-  selectedSessionId: string | null;
+  /** See `cameraSelectionKey`. */
+  selectionKey: string | null;
   focusTarget: Vec3 | null;
   focusNonce: number;
   resetNonce: number;
@@ -28,7 +29,7 @@ interface CameraRigProps {
 export function CameraRig({
   room,
   selectionHasNoPlace,
-  selectedSessionId,
+  selectionKey,
   focusTarget,
   focusNonce,
   resetNonce,
@@ -62,7 +63,7 @@ export function CameraRig({
       animating.current = true;
       inOverview.current = false;
     }
-  }, [selectedSessionId, focusKey, focusNonce]);
+  }, [selectionKey, focusKey, focusNonce]);
 
   const showOverview = () => {
     desiredPos.current.set(...overview.position);

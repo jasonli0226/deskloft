@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { moveSessionMutes } from "./alerts/mutedSessions.ts";
 import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth.ts";
 import {
   followSelection,
@@ -6,6 +7,7 @@ import {
   selectTerminalDesk,
   type Selection,
 } from "./control/selection.ts";
+import { claimTerminal, linkMoves, moveKeys, type LinkMove } from "./control/terminalLinks.ts";
 import { reconnectDelayMs } from "./reconnect.ts";
 import type { IdleActivity } from "./scene/idleActivity";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
@@ -70,31 +72,27 @@ interface LabStoreState extends Selection {
   setIdleOverride: (sessionId: string, activity: IdleActivity | null) => void;
 }
 
-type MessagePatch = Pick<LabStoreState, "sessions"> &
-  Partial<Pick<LabStoreState, "demoMode" | "idleOverrides">>;
-
-function reduceMessage(state: LabStoreState, msg: ServerMessage): MessagePatch {
+function reduceSessions(
+  sessions: Record<string, AgentSession>,
+  msg: ServerMessage
+): Record<string, AgentSession> {
   if (msg.kind === "snapshot") {
-    const next: Record<string, AgentSession> = {};
-    for (const session of msg.sessions) {
-      next[session.sessionId] = session;
-    }
-    const nextOverrides: Record<string, IdleActivity> = {};
-    for (const [id, act] of Object.entries(state.idleOverrides)) {
-      if (id in next) nextOverrides[id] = act;
-    }
-    return { sessions: next, demoMode: msg.demo_mode, idleOverrides: nextOverrides };
+    return Object.fromEntries(msg.sessions.map((s) => [s.sessionId, s]));
   }
-
-  if (msg.kind === "session_upsert") {
-    return { sessions: { ...state.sessions, [msg.session.sessionId]: msg.session } };
-  }
-
-  const remaining = { ...state.sessions };
+  if (msg.kind === "session_upsert") return claimTerminal(sessions, msg.session);
+  const remaining = { ...sessions };
   delete remaining[msg.session_id];
-  const nextOverrides = { ...state.idleOverrides };
-  delete nextOverrides[msg.session_id];
-  return { sessions: remaining, idleOverrides: nextOverrides };
+  return remaining;
+}
+
+/** Overrides of the sessions that are still there, moved along with their terminals. */
+function keptOverrides(
+  overrides: Record<string, IdleActivity>,
+  moves: LinkMove[],
+  sessions: Record<string, AgentSession>
+): Record<string, IdleActivity> {
+  const moved = Object.entries(moveKeys(overrides, moves));
+  return Object.fromEntries(moved.filter(([id]) => id in sessions));
 }
 
 export const useLabStore = create<LabStoreState>((set) => ({
@@ -143,8 +141,16 @@ export const useLabStore = create<LabStoreState>((set) => ({
 
   applyMessage: (msg) =>
     set((state) => {
-      const patch = reduceMessage(state, msg);
-      return { ...patch, ...followSelection(state, patch.sessions, msg) };
+      const sessions = reduceSessions(state.sessions, msg);
+      const moves = linkMoves(state.sessions, sessions);
+      // Before subscribers see the new sessions, so that an approval finds the mute.
+      moveSessionMutes(moves);
+      return {
+        sessions,
+        idleOverrides: keptOverrides(state.idleOverrides, moves, sessions),
+        ...(msg.kind === "snapshot" ? { demoMode: msg.demo_mode } : {}),
+        ...followSelection(state, sessions, msg),
+      };
     }),
 }));
 

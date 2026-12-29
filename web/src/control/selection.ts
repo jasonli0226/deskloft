@@ -3,6 +3,7 @@
  * desk, so it moves along when the hub links that terminal to another session.
  */
 import type { AgentSession, ServerMessage } from "../types.ts";
+import { isLaunchDesk } from "./terminalLinks.ts";
 
 export interface Selection {
   selectedSessionId: string | null;
@@ -13,11 +14,6 @@ export interface Selection {
 }
 
 type Sessions = Record<string, AgentSession>;
-
-/** Session ID of the desk that stands in until the launched agent reports activity. */
-const LAUNCH_PREFIX = "launch:";
-
-const isLaunchDesk = (sessionId: string) => sessionId.startsWith(LAUNCH_PREFIX);
 
 export function selectDesk(sessions: Sessions, sessionId: string | null): Selection {
   return {
@@ -86,4 +82,14 @@ export function followSelection(
     return { ...pick(selection), selectedSessionId: null, selectedTerminalId: null };
   }
   return { ...pick(selection), selectedTerminalId: terminalId };
+}
+
+/**
+ * Changes when the camera has to look for the selection again. A link that moves to another
+ * session ID is not such a change.
+ */
+export function cameraSelectionKey(
+  selection: Pick<Selection, "selectedSessionId" | "selectedTerminalId">
+): string | null {
+  return selection.selectedTerminalId ?? selection.selectedSessionId;
 }

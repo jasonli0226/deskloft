@@ -20,6 +20,10 @@ const storage = {
     if (storageBlocked) throw new Error("blocked");
     stored.set(key, value);
   },
+  removeItem: (key: string) => {
+    if (storageBlocked) throw new Error("blocked");
+    stored.delete(key);
+  },
 };
 Object.assign(globalThis, { window: { sessionStorage: storage } });
 
@@ -58,6 +62,29 @@ test("keeps the token in memory when storage is blocked", () => {
   storageBlocked = true;
   saveControlToken("in-memory");
   assert.equal(loadControlToken(), "in-memory");
+});
+
+test("an empty token removes the stored one", () => {
+  saveControlToken("control-token");
+  saveControlToken("");
+  assert.equal(stored.has("deskloft.controlToken"), false);
+  assert.equal(loadControlToken(), null);
+});
+
+test("a new token wins over an older one that storage cannot replace", () => {
+  saveControlToken("old-token");
+  const { setItem } = storage;
+  storage.setItem = () => {
+    throw new Error("quota");
+  };
+  try {
+    saveControlToken("new-token");
+    assert.equal(loadControlToken(), "new-token");
+  } finally {
+    storage.setItem = setItem;
+  }
+  saveControlToken("third-token");
+  assert.equal(loadControlToken(), "third-token");
 });
 
 test("protocols carry the token in hex", () => {

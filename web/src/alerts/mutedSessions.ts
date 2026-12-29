@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { closeNotification } from "./alertEffects";
+import type { LinkMove } from "../control/terminalLinks.ts";
+import { closeNotification } from "./alertEffects.ts";
 
 const MUTED_KEY = "deskloft.mutedSessions";
 const MAX_STORED_IDS = 200;
@@ -54,6 +55,16 @@ export function setSessionMuted(sessionId: string, muted: boolean): void {
   mutedSet = next;
   saveMuted(next);
   emit();
+}
+
+/** The new session of a terminal is muted exactly if the previous one was. */
+export function moveSessionMutes(moves: LinkMove[]): void {
+  const muted = moves.filter((move) => mutedSet.has(move.from));
+  for (const { from, to } of moves) {
+    setSessionMuted(from, false);
+    setSessionMuted(to, false);
+  }
+  for (const { to } of muted) setSessionMuted(to, true);
 }
 
 export function toggleSessionMuted(sessionId: string): boolean {
