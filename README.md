@@ -26,7 +26,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
 
 ## Highlights
 
-- **Procedural 3D office loft:** Low-poly chibi avatars animate per activity (`thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`), walk to the lounge sofa when `idle`, spawn tethered sub-agent hot-desk pods, and surface urgent sessions on the back-wall status screen — with zero external `.glb` assets.
+- **Procedural 3D office loft:** Low-poly chibi avatars animate per activity (`thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`), walk to the lounge sofa when `idle` (napping with snoring Zzzs, scrolling on a phone, sipping coffee, vibing with headphones, or stretching), spawn tethered sub-agent hot-desk pods, and surface urgent sessions on the back-wall status screen — with zero external `.glb` assets.
 - **Auto / Day / Evening lighting:** Smoothly adapts to local time of day or manual toggle, persisted in `localStorage`.
 - **Agent Inspector Panel:** Resizable right-side drawer (`Overview`, filterable `Timeline` with click-to-expand details, and `Sub-Agents` jump list), one-click copy (`cd <workspace>`, resume CLI, session ID, PID), Markdown/JSON activity export, and per-session alert mute.
 - **High-signal approval alerts:** Pulsing amber 3D desk beacons plus opt-in chime and desktop notifications when an agent waits for approval for more than `1.5s`.

@@ -329,7 +329,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 
 ### Agent Lifecycle in the Loft
 - **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.
-- **Idle:** Buddy walks over to the lounge sofa while keeping any still-running sub-agent pods visible at its desk.
+- **Idle:** Buddy walks over to the lounge sofa and automatically cycles through expressive idle activities — napping with a snoring bubble and rising `Zzz`s, scrolling a glowing phone, sipping a steaming mug of coffee, listening to music with headphones and floating notes, or stretching with a yawn — while keeping any still-running sub-agent pods visible at its desk. Open an idle agent in the Inspector to pin a specific **Lounge Activity** or return it to `Auto`.
 - **Offline:** Session exits (or its local PID terminates); desk is hidden unless **Show offline** is enabled.
 
 ---

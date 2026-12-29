@@ -1,4 +1,9 @@
 import { useMemo, useState } from "react";
+import {
+  IDLE_ACTIVITIES,
+  IDLE_ACTIVITY_META,
+} from "../scene/idleActivity";
+import { useLabStore } from "../store";
 import { STATE_COLOR, type AgentSession } from "../types";
 import {
   buildResumeCommand,
@@ -39,6 +44,10 @@ export function InspectorOverviewTab({
 }: InspectorOverviewTabProps) {
   const [expandedTarget, setExpandedTarget] = useState<string | null>(null);
   const { copiedKey, copy } = useCopyFeedback();
+  const idleOverride = useLabStore(
+    (s) => s.idleOverrides[session.sessionId] ?? null
+  );
+  const setIdleOverride = useLabStore((s) => s.setIdleOverride);
 
   const breakdown = useMemo(
     () => computeStateBreakdown(session.recentActivity),
@@ -89,6 +98,40 @@ export function InspectorOverviewTab({
           <div className="kpi-value">{subagentCount}</div>
         </div>
       </div>
+
+      {/* Lounge Idle Activity Picker */}
+      {session.state === "idle" && (
+        <section className="inspector-section">
+          <div className="section-heading">Lounge Activity</div>
+          <div className="action-strip" role="group" aria-label="Idle lounge activity">
+            <button
+              type="button"
+              className={`action-chip${idleOverride === null ? " is-active" : ""}`}
+              aria-pressed={idleOverride === null}
+              onClick={() => setIdleOverride(session.sessionId, null)}
+              title="Automatically cycle through lounge activities"
+            >
+              Auto
+            </button>
+            {IDLE_ACTIVITIES.map((id) => {
+              const meta = IDLE_ACTIVITY_META[id];
+              const active = idleOverride === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`action-chip${active ? " is-active" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => setIdleOverride(session.sessionId, id)}
+                  title={meta.description}
+                >
+                  {meta.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Quick Utility Actions */}
       <section className="inspector-section">

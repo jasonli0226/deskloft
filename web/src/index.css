@@ -835,6 +835,12 @@ body,
   color: #f8fafc;
 }
 
+.action-chip.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+
 .target-card {
   border-radius: 9px;
   background: rgba(15, 23, 42, 0.72);
