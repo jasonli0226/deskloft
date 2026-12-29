@@ -28,6 +28,7 @@
 - `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`) and `/ws` broadcaster with localhost/token/Origin checks.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
+- `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
 - `docs/design-spec.md` — System design spec and roadmap.
 - `docs/setup-guide.md` — User setup manual, per-agent configuration, UI controls, and troubleshooting.
 
@@ -61,6 +62,7 @@ Multiple coding agents (Claude Code, Antigravity, Codex, `jas`, etc.) work on th
    - If you discover new follow-up work or non-blocking polish items, file a GitHub issue rather than silently expanding PR scope.
 3. **Pull Requests & Integration:**
    - Open a small, single-concern PR referencing its issue (`Closes #<n>` in the PR body).
+   - After opening a PR, and again after pushing code changes to it, get a `jas` review verdict by following `.agents/skills/jas-pr-review/SKILL.md`. Fix a `FAIL` before merging; file real findings of a `PASS_WITH_ISSUES` as labeled GitHub issues.
    - Rebase onto `origin/main` and re-run `cargo test` and/or `cd web && pnpm test && pnpm build` before marking ready or merging.
    - Respect cross-agent boundaries when working in parallel (e.g., separate `src/` vs `web/` tracks when possible, keep `<AlertToggle />` mounted when hiding HUD, and keep `web/package.json` `"test"` running both `tests/*.test.ts` and `src/**/*.test.ts`).
 

@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings"],
+  "properties": {
+    "summary": { "type": "string", "minLength": 1 },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "evidence", "area", "title", "file", "line", "trigger", "wrong_result", "fix"],
+        "properties": {
+          "severity": { "enum": ["blocker", "medium", "low"] },
+          "evidence": { "enum": ["traced", "suspected"] },
+          "area": { "enum": ["backend", "web", "docs", "tooling"] },
+          "title": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 1 },
+          "trigger": { "type": "string", "minLength": 1 },
+          "wrong_result": { "type": "string", "minLength": 1 },
+          "fix": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}
