@@ -41,7 +41,7 @@ export function createAttentionTracker({
       clearTimeout(timer);
       pending.delete(sessionId);
     }
-    for (const sessionId of alerted) {
+    for (const sessionId of [...alerted]) {
       if (isWaiting(sessions[sessionId])) continue;
       alerted.delete(sessionId);
       onResolved(sessionId);

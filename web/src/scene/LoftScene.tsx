@@ -3,7 +3,7 @@ import { ContactShadows, Grid, RoundedBox } from "@react-three/drei";
 import { AgentAvatar } from "./AgentAvatar";
 import { CameraRig } from "./CameraRig";
 import { DeskStation, EmptyDeskStation } from "./DeskStation";
-import { computeLoftLayout, type Vec3 } from "./layout.ts";
+import type { LoftLayout, Vec3 } from "./layout.ts";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 import {
   LOUNGE_ORIGIN,
@@ -16,6 +16,7 @@ import type { AgentSession } from "../types";
 
 interface LoftSceneProps {
   sessions: AgentSession[];
+  layout: LoftLayout;
   selectedSessionId: string | null;
   onSelectSession: (sessionId: string | null) => void;
   theme: ResolvedTheme;
@@ -25,6 +26,7 @@ interface LoftSceneProps {
 
 export function LoftScene({
   sessions,
+  layout,
   selectedSessionId,
   onSelectSession,
   theme,
@@ -32,11 +34,6 @@ export function LoftScene({
   cameraResetNonce,
 }: LoftSceneProps) {
   const palette = LIGHTING_PALETTES[theme];
-
-  const layout = useMemo(
-    () => computeLoftLayout(sessions, showOffline),
-    [sessions, showOffline]
-  );
 
   // Assign idle primary sessions in order so the first two idle buddies sit on the sofa cushions
   const idleOrder = useMemo(() => {

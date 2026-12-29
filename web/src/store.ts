@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { reconnectDelayMs } from "./reconnect";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
 import type { AgentSession, ServerMessage } from "./types";
 
@@ -110,6 +111,7 @@ export function connectLabSocket(): () => void {
   let closed = false;
   let socket: WebSocket | null = null;
   let retryTimer: number | null = null;
+  let failedAttempts = 0;
 
   const open = () => {
     if (closed) return;
@@ -120,7 +122,10 @@ export function connectLabSocket(): () => void {
     const url = `${protocol}//${window.location.host}/ws${query}`;
 
     socket = new WebSocket(url);
-    socket.onopen = () => useLabStore.getState().setConnected(true);
+    socket.onopen = () => {
+      failedAttempts = 0;
+      useLabStore.getState().setConnected(true);
+    };
     socket.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data) as ServerMessage;
@@ -132,7 +137,8 @@ export function connectLabSocket(): () => void {
     socket.onclose = () => {
       useLabStore.getState().setConnected(false);
       if (!closed) {
-        retryTimer = window.setTimeout(open, 1500);
+        retryTimer = window.setTimeout(open, reconnectDelayMs(failedAttempts));
+        failedAttempts += 1;
       }
     };
   };
