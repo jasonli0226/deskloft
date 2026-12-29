@@ -9,6 +9,7 @@ import {
   visibleTab,
   type InspectorTab,
 } from "./inspectorTabs";
+import { useKeyHold } from "./keyHold";
 
 /** Left and right of the expanded panel together. */
 const WINDOW_MARGIN = 32;
@@ -21,8 +22,10 @@ function subscribeToResize(onChange: () => void) {
 /** The tab of the Inspector, and its width while the terminal is expanded. */
 export function useInspectorTabs(session: AgentSession, hasSubagents: boolean, width: number) {
   const selectionKey = useLabStore((s) => s.selectionKey);
-  const [stored, setTabs] = useState(() => firstTabs(selectionKey, session));
-  const tabs = followTabs(stored, selectionKey, session);
+  const awaitedTerminalId = useKeyHold((s) => s.terminalId);
+  const isAwaited = awaitedTerminalId !== null && awaitedTerminalId === session.terminalId;
+  const [stored, setTabs] = useState(() => firstTabs(selectionKey, session, isAwaited));
+  const tabs = followTabs(stored, selectionKey, session, isAwaited);
   // React repeats the render at once, so no other tab is shown in between.
   if (tabs !== stored) setTabs(tabs);
 

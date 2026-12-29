@@ -27,6 +27,30 @@ const TOKEN_KEY = "deskloft.controlToken";
 const TERMINAL_PROTOCOL = "deskloft.terminal.v1";
 const TOKEN_PROTOCOL_PREFIX = "deskloft.control.";
 const UNREACHABLE_MESSAGE = "Could not reach DeskLoft hub";
+const MAY_HAVE_STARTED =
+  "The agent may have started anyway. Look for its desk before you try again.";
+/** The only server error that means that nothing was started: tmux is missing. */
+const TMUX_MISSING = 503;
+
+/** How long the hub waits for one tmux call; see `TIME_LIMIT` in `src/terminal/mod.rs`. */
+const HUB_TMUX_LIMIT_MS = 10_000;
+/** For everything else that the hub and the browser do. */
+const EXTRA_MS = 5_000;
+/** The hub makes one tmux call for this; see `launch_options` there. */
+export const CONTROL_LIMIT_MS = HUB_TMUX_LIMIT_MS + EXTRA_MS;
+/**
+ * `prepare_launch` makes one call. `start` may first wait for a `refresh` that is under way, which
+ * takes up to two limits, and then starts the agent and does a refresh of its own.
+ */
+const LAUNCH_TMUX_LIMITS = 1 + 2 + 1 + 2;
+export const LAUNCH_LIMIT_MS = LAUNCH_TMUX_LIMITS * HUB_TMUX_LIMIT_MS + EXTRA_MS;
+
+/** The launch did not succeed as far as this page knows, but the agent may run. */
+export class UncertainLaunchError extends Error {
+  constructor(reason?: string) {
+    super(reason ? `${reason.replace(/\.$/, "")}. ${MAY_HAVE_STARTED}` : MAY_HAVE_STARTED);
+  }
+}
 
 /** Used when the browser blocks session storage. */
 let memoryToken: string | null = null;
@@ -106,14 +130,32 @@ function parseStatus(body: Record<string, unknown>): ControlStatus {
   };
 }
 
+/** Ends the requests of `work` that use the signal when the time is up, also in the body. */
+async function withTimeLimit<T>(
+  limitMs: number,
+  work: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), limitMs);
+  try {
+    return await work(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askControl(signal: AbortSignal): Promise<ControlStatus> {
+  const response = await fetch("/api/v1/control", { headers: authHeaders(), signal });
+  if (response.status === 404) return { kind: "off" };
+  if (response.status === 401) return { kind: "unauthorized" };
+  if (response.status !== 200) return { kind: "unreachable" };
+  return parseStatus(await readBody(response));
+}
+
 /** Asks even without a token, because only the hub knows whether control is on. */
 export async function fetchControl(): Promise<ControlStatus> {
   try {
-    const response = await fetch("/api/v1/control", { headers: authHeaders() });
-    if (response.status === 404) return { kind: "off" };
-    if (response.status === 401) return { kind: "unauthorized" };
-    if (response.status !== 200) return { kind: "unreachable" };
-    return parseStatus(await readBody(response));
+    return await withTimeLimit(CONTROL_LIMIT_MS, askControl);
   } catch {
     return { kind: "unreachable" };
   }
@@ -133,16 +175,28 @@ async function failure(response: Response, action: string): Promise<Error> {
   return new Error(`Could not ${action} (HTTP ${response.status})`);
 }
 
-export async function launchAgent(kind: AgentKind, folder: string): Promise<LaunchedTerminal> {
-  const response = await send("/api/v1/terminals", {
-    method: "POST",
-    headers: { ...authHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify({ agentKind: kind, workspacePath: folder }),
+/** Throws an `UncertainLaunchError` unless the hub has clearly refused the launch. */
+export function launchAgent(kind: AgentKind, folder: string): Promise<LaunchedTerminal> {
+  return withTimeLimit(LAUNCH_LIMIT_MS, async (signal) => {
+    const request = {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ agentKind: kind, workspacePath: folder }),
+      signal,
+    };
+    const response = await fetch("/api/v1/terminals", request).catch(() => {
+      throw new UncertainLaunchError();
+    });
+    if (!response.ok) {
+      const error = await failure(response, "launch the agent");
+      // The hub also starts agents after its own time limit, and then answers with a 500.
+      const isRefusal = response.status < 500 || response.status === TMUX_MISSING;
+      throw isRefusal ? error : new UncertainLaunchError(error.message);
+    }
+    const launched = parseTerminal(await readBody(response));
+    if (!launched) throw new UncertainLaunchError();
+    return launched;
   });
-  if (!response.ok) throw await failure(response, "launch the agent");
-  const launched = parseTerminal(await readBody(response));
-  if (!launched) throw new Error("The hub sent an unexpected answer");
-  return launched;
 }
 
 /** A terminal that is already gone counts as removed. */

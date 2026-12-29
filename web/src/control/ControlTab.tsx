@@ -9,6 +9,7 @@ import { attachCommandOf, useControlStore } from "./controlStore";
 import { ControlTokenForm } from "./ControlTokenForm";
 import { StopAgent } from "./StopAgent";
 import { TerminalLoader } from "./TerminalLoader";
+import { UnreachableAdvice } from "./UnreachableAdvice";
 
 interface ControlTabProps {
   session: AgentSession;
@@ -65,9 +66,7 @@ function NoAccess({ status }: { status: ControlStatus | null }) {
         </p>
       ) : (
         <p>
-          The hub cannot be reached, or it refuses control from this address, for example through
-          a proxy. Open the page through <code>http://127.0.0.1</code> on the machine that runs
-          the hub. Trying again…
+          <UnreachableAdvice /> Trying again…
         </p>
       )}
       <button type="button" className="toolbar-btn" onClick={() => void refresh()}>

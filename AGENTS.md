@@ -39,8 +39,9 @@
 - `src/server.rs` — Axum HTTP API (`/api/v1/health`, `/api/v1/state`, `/api/v1/events`, `DELETE /api/v1/sessions/{id}`) and `/ws` broadcaster with localhost/token/Origin checks.
 - `scripts/start.sh` — Builds from source and runs the hub; tested with stub tools in `tests/start_script.rs`.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
+- `web/src/EmptyState.tsx` — Card shown while the loft has no visible agents.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
-- `web/src/control/` — Launched agents in the browser: control API and token, terminal links and selection, and the Inspector's Control tab with xterm.js in its own chunk. Never log or store terminal data here.
+- `web/src/control/` — Launched agents in the browser: control API and token, terminal links and selection, the New agent dialog, and the Inspector's Control tab with xterm.js in its own chunk. Never log or store terminal data here.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
 - `web/src/auth.ts` — Hub token in the browser: session storage and the WebSocket subprotocol, never a URL.
 - `docs/design-spec.md` — System design spec and roadmap.

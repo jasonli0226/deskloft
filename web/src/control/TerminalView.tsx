@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { afterPhase, describeConnection, FIRST_CONNECTION } from "./connectionStatus";
-import { holdKeys } from "./keyHold";
+import { holdKeys, takeKeysFor } from "./keyHold";
 import { mountTerminal, type MountedTerminal } from "./mountTerminal";
 
 export interface TerminalViewProps {
@@ -57,12 +57,22 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   useKeysAfterRemoval(screenRef);
 
   useEffect(() => {
+    let stopWaiting = () => {};
     const mounted = mountTerminal(screenRef.current!, frameRef.current!, terminalId, {
-      onPhase: (phase, closeCode) => setConnection((last) => afterPhase(last, phase, closeCode)),
+      onPhase: (phase, closeCode) => {
+        setConnection((last) => afterPhase(last, phase, closeCode));
+        // Not earlier, because a terminal that is not connected drops what is typed.
+        if (phase === "open" || phase === "gone") {
+          stopWaiting = takeKeysFor(terminalId, () => mounted.focus());
+        }
+      },
       onScrolledBack: setIsScrolledBack,
     });
     mountedRef.current = mounted;
-    return mounted.dispose;
+    return () => {
+      stopWaiting();
+      mounted.dispose();
+    };
   }, [terminalId]);
 
   // The frame only has the focus after the user has left the terminal.

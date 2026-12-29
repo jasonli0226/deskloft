@@ -10,6 +10,7 @@ import {
 } from "./alertEffects";
 import { createAttentionTracker } from "./attention";
 import { isSessionMuted } from "./mutedSessions";
+import { openFromAlert } from "./openFromAlert";
 
 const ALERTS_KEY = "deskloft.alerts";
 
@@ -42,7 +43,7 @@ export function AlertToggle() {
       onAlert: (session) => {
         if (!enabledRef.current) return;
         playChime();
-        showNotification(session, useLabStore.getState().selectSession);
+        showNotification(session, openFromAlert);
       },
       onResolved: closeNotification,
       isMuted: isSessionMuted,

@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { readFileSync } from "node:fs";
+import { beforeEach, mock, test } from "node:test";
 import {
+  CONTROL_LIMIT_MS,
   controlProtocols,
   fetchControl,
+  LAUNCH_LIMIT_MS,
   launchAgent,
   loadControlToken,
   removeTerminal,
   saveControlToken,
+  UncertainLaunchError,
 } from "./controlApi.ts";
 
 const stored = new Map<string, string>();
@@ -41,6 +45,14 @@ function failNetwork() {
   globalThis.fetch = async () => {
     throw new Error("network down");
   };
+}
+
+/** Like the browser, which only ends a request that nobody answers if its signal says so. */
+function neverAnswer() {
+  globalThis.fetch = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    });
 }
 
 beforeEach(() => {
@@ -164,11 +176,59 @@ test("failed calls throw the hub's error text", async () => {
   answer(500, "oops");
   await assert.rejects(launchAgent("codex", "~/p"), /HTTP 500/);
   await assert.rejects(removeTerminal("t1"), /HTTP 500/);
-  answer(201, { terminalId: 7 });
-  await assert.rejects(launchAgent("codex", "~/p"), /unexpected/i);
   failNetwork();
-  await assert.rejects(launchAgent("codex", "~/p"), /reach/i);
   await assert.rejects(removeTerminal("t1"), /reach/i);
+});
+
+const MAY_HAVE_STARTED =
+  "The agent may have started anyway. Look for its desk before you try again.";
+
+test("tells when an agent may run although the launch did not succeed", async () => {
+  const launching = () => launchAgent("codex", "~/p");
+  failNetwork();
+  await assert.rejects(launching(), { message: MAY_HAVE_STARTED });
+  answer(201, { terminalId: 7 });
+  await assert.rejects(launching(), { message: MAY_HAVE_STARTED });
+  answer(500, { error: "tmux failed: no answer in time" });
+  await assert.rejects(launching(), {
+    message: `tmux failed: no answer in time. ${MAY_HAVE_STARTED}`,
+  });
+  answer(500, { error: "The hub could not finish this." });
+  await assert.rejects(launching(), {
+    message: `The hub could not finish this. ${MAY_HAVE_STARTED}`,
+  });
+  answer(502, "bad gateway");
+  await assert.rejects(launching(), UncertainLaunchError);
+});
+
+test("a definite refusal keeps its own message", async () => {
+  for (const status of [400, 401, 403, 409, 413, 503]) {
+    answer(status, { error: "No." });
+    await assert.rejects(launchAgent("codex", "~/p"), (error: Error) => {
+      assert.equal(error.message, "No.");
+      return !(error instanceof UncertainLaunchError);
+    });
+  }
+});
+
+test("gives up on a hub that does not answer", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  neverAnswer();
+  const control = fetchControl();
+  mock.timers.tick(CONTROL_LIMIT_MS);
+  assert.deepEqual(await control, { kind: "unreachable" });
+  const launch = assert.rejects(launchAgent("codex", "~/p"), { message: MAY_HAVE_STARTED });
+  mock.timers.tick(LAUNCH_LIMIT_MS);
+  await launch;
+});
+
+test("waits longer than the hub itself", () => {
+  const rust = readFileSync(new URL("../../../src/terminal/mod.rs", import.meta.url), "utf8");
+  const seconds = Number(/const TIME_LIMIT: Duration = Duration::from_secs\((\d+)\)/.exec(rust)?.[1]);
+  assert.ok(CONTROL_LIMIT_MS > seconds * 1000);
+  // Checks, two for a listing that is under way, the launch, and two for the listing after it.
+  assert.ok(LAUNCH_LIMIT_MS > 6 * seconds * 1000);
 });
 
 test("removing a terminal that is gone succeeds", async () => {

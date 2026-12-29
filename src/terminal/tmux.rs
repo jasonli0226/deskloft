@@ -25,7 +25,7 @@ const ENV_PROGRAM: &str = "/usr/bin/env";
 /// Set on the agent's own pane, so panes that are split from it are not listed.
 const META_OPTION: &str = "@deskloft_meta";
 const LIST_FORMAT: &str = "#{session_name}|#{pane_pid}|#{pane_dead}|#{@deskloft_meta}";
-const OPTIONS: [(&str, &str); 10] = [
+const OPTIONS: [(&str, &str); 12] = [
     ("remain-on-exit", "on"),
     ("status", "off"),
     ("mouse", "on"),
@@ -35,10 +35,18 @@ const OPTIONS: [(&str, &str); 10] = [
     ("prefix", "None"),
     ("prefix2", "None"),
     ("default-terminal", "tmux-256color"),
+    // Some agents advise the user to turn these on. Only an agent that asks gets focus reports,
+    // or keys in a longer form.
+    ("focus-events", "on"),
+    ("extended-keys", "on"),
     // The server keeps the environment of the first launch. This refreshes the token for
     // each new session. The index leaves tmux's defaults, such as SSH_AUTH_SOCK, in place.
     ("update-environment[100]", "DESKLOFT_TOKEN"),
 ];
+/// The longer form that most agents know. tmux has this option only since 3.5, so an error
+/// about its name has to be ignored (`-q`).
+const EXTENDED_KEYS_FORMAT: [&str; 5] =
+    ["set-option", "-gq", "extended-keys-format", "csi-u", ";"];
 /// Tells the viewers when tmux ignores what they type. Set for each viewer, because the server
 /// may have been started by an older hub. The web client compares it; see `terminalInput.ts`.
 const TITLE: &str = "#{?pane_in_mode,DeskLoft: scrolled back,DeskLoft}";
@@ -112,6 +120,7 @@ impl Tmux {
         for (name, value) in OPTIONS {
             args.extend(["set-option", "-g", name, value, ";"].map(OsString::from));
         }
+        args.extend(EXTENDED_KEYS_FORMAT.map(OsString::from));
         args.extend(["new-session", "-d", "-s", &session, "--"].map(OsString::from));
         args.extend(agent.into_iter().map(escape_separator));
         args.extend(
@@ -379,6 +388,9 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 #[path = "tmux_env_tests.rs"]
 mod env_tests;
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys_tests;
 #[cfg(test)]
 #[path = "tmux_test_server.rs"]
 pub(crate) mod test_server;
