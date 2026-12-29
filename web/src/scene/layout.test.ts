@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSession } from "../types.ts";
-import {
-  cameraFocusForTarget,
-  computeLoftLayout,
-  subagentPodPosition,
-} from "./layout.ts";
+import { cameraFocusForTarget, computeLoftLayout } from "./layout.ts";
+import { BASE_ROOM, MAX_DESKS, MAX_PODS_PER_DESK, subagentPodPosition } from "./room.ts";
 
 function makeSession(overrides: Partial<AgentSession>): AgentSession {
   return {
@@ -139,4 +136,95 @@ test("promotes a still-working sub-agent if its parent goes offline while offlin
   assert.equal(layout.primaryDesks.length, 1);
   assert.equal(layout.primaryDesks[0].session.sessionId, "p1:a1");
   assert.equal(layout.subagentPods.length, 0);
+});
+
+const deskIds = (layout: ReturnType<typeof computeLoftLayout>) =>
+  layout.primaryDesks.map((d) => d.session.sessionId);
+
+function makeSessions(count: number, overrides: Partial<AgentSession> = {}): AgentSession[] {
+  return Array.from({ length: count }, (_, i) =>
+    makeSession({ sessionId: `s-${String(i).padStart(2, "0")}`, ...overrides })
+  );
+}
+
+test("agents beyond the limit are listed, and none is lost", () => {
+  const sessions = makeSessions(25);
+  const layout = computeLoftLayout(sessions, false);
+  assert.equal(layout.primaryDesks.length, MAX_DESKS);
+  const all = [...deskIds(layout), ...layout.withoutDesk.map((a) => a.session.sessionId)];
+  assert.deepEqual(all.sort(), sessions.map((s) => s.sessionId));
+});
+
+test("an agent that needs approval takes the desk of an idle one, and nobody else moves", () => {
+  const sessions = makeSessions(20);
+  const before = computeLoftLayout(sessions, false);
+  const idleId = deskIds(before)[2];
+  const urgentId = before.withoutDesk[0].session.sessionId;
+  const after = computeLoftLayout(
+    sessions.map((s) => {
+      if (s.sessionId === urgentId) return { ...s, state: "waiting_approval" };
+      return s.sessionId === idleId ? { ...s, state: "idle" } : s;
+    }),
+    false,
+    before.slots
+  );
+  assert.equal(after.slots.get(urgentId), before.slots.get(idleId));
+  for (const [id, slot] of after.slots) {
+    if (id !== urgentId && before.slots.has(id)) assert.equal(slot, before.slots.get(id));
+  }
+});
+
+test("an urgent sub-agent earns its parent a desk", () => {
+  const sessions = [
+    ...makeSessions(20),
+    makeSession({ sessionId: "z-parent", state: "idle" }),
+    makeSession({ sessionId: "z-child", parentSessionId: "z-parent", state: "waiting_approval" }),
+  ];
+  const layout = computeLoftLayout(sessions, false);
+  assert.ok(deskIds(layout).includes("z-parent"));
+  assert.ok(layout.subagentPods.some((p) => p.session.sessionId === "z-child"));
+});
+
+test("working agents keep their desk when others join or leave", () => {
+  const first = computeLoftLayout(makeSessions(3), false);
+  const joined = computeLoftLayout(
+    [makeSession({ sessionId: "a-new" }), ...makeSessions(3)],
+    false,
+    first.slots
+  );
+  for (const [id, slot] of first.slots) assert.equal(joined.slots.get(id), slot);
+  assert.equal(joined.slots.get("a-new"), 3);
+
+  const left = computeLoftLayout(makeSessions(3).slice(1), false, first.slots);
+  assert.equal(left.slots.get("s-02"), 2);
+});
+
+test("idle agents move up when others leave, so that the room can shrink", () => {
+  const first = computeLoftLayout(makeSessions(8), false);
+  const rest = makeSessions(8, { state: "idle" }).slice(6);
+  const layout = computeLoftLayout(rest, false, first.slots);
+  assert.deepEqual([...layout.slots.values()].sort(), [0, 1]);
+  assert.deepEqual(layout.room, BASE_ROOM);
+});
+
+test("sub-agents that do not fit are counted, but never an urgent one", () => {
+  const children = makeSessions(9, { parentSessionId: "parent" });
+  children[8] = { ...children[8], state: "waiting_approval" };
+  const layout = computeLoftLayout([makeSession({ sessionId: "parent" }), ...children], false);
+  assert.equal(layout.subagentPods.length, MAX_PODS_PER_DESK);
+  assert.ok(layout.subagentPods.some((p) => p.session.sessionId === children[8].sessionId));
+  assert.equal(layout.primaryDesks[0].withoutPod.length, 3);
+});
+
+test("a sub-agent of a sub-agent sits at the desk of the main agent", () => {
+  const layout = computeLoftLayout(
+    [
+      makeSession({ sessionId: "main" }),
+      makeSession({ sessionId: "child", parentSessionId: "main" }),
+      makeSession({ sessionId: "grandchild", parentSessionId: "child" }),
+    ],
+    false
+  );
+  assert.deepEqual(deskIds(layout), ["main"]);
+  assert.deepEqual(layout.subagentPods.map((p) => p.session.sessionId), ["child", "grandchild"]);
 });

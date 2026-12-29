@@ -4,12 +4,11 @@ import { AlertToggle } from "./alerts/AlertToggle";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
+import { OverflowMenu } from "./OverflowMenu";
 import { TokenPrompt } from "./TokenPrompt";
 import { LoftScene } from "./scene/LoftScene";
-import {
-  OVERVIEW_CAMERA_POS,
-  computeLoftLayout,
-} from "./scene/layout.ts";
+import { computeLoftLayout, type DeskSlots } from "./scene/layout.ts";
+import { CAMERA_FOV, OVERVIEW_CAMERA_POS } from "./scene/room.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
 
 const TIME_MODES: { id: TimeOfDayMode; label: string }[] = [
@@ -73,10 +72,15 @@ export function App() {
     [sessionsMap]
   );
 
+  // The last slots are an input of the next layout, so that agents keep their desks.
+  const deskSlotsRef = useRef<DeskSlots>(new Map());
   const layout = useMemo(
-    () => computeLoftLayout(sessions, showOffline),
+    () => computeLoftLayout(sessions, showOffline, deskSlotsRef.current),
     [sessions, showOffline]
   );
+  useEffect(() => {
+    deskSlotsRef.current = layout.slots;
+  }, [layout]);
 
   const urgentSessions = useMemo(
     () =>
@@ -120,6 +124,8 @@ export function App() {
     () => [
       ...layout.primaryDesks.map((d) => d.session.sessionId),
       ...layout.subagentPods.map((p) => p.session.sessionId),
+      ...layout.primaryDesks.flatMap((d) => d.withoutPod.map((s) => s.sessionId)),
+      ...layout.withoutDesk.map((a) => a.session.sessionId),
     ],
     [layout]
   );
@@ -266,6 +272,12 @@ export function App() {
             </button>
           )}
 
+          <OverflowMenu
+            agents={layout.withoutDesk}
+            selectedSessionId={selectedSessionId}
+            onSelect={selectSession}
+          />
+
           {selectedSessionId && (
             <button
               type="button"
@@ -302,7 +314,7 @@ export function App() {
         shadows
         dpr={[1, 2]}
         frameloop={hidden ? "demand" : "always"}
-        camera={{ position: OVERVIEW_CAMERA_POS, fov: 42 }}
+        camera={{ position: OVERVIEW_CAMERA_POS, fov: CAMERA_FOV }}
       >
         <LoftScene
           sessions={sessions}

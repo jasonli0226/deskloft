@@ -1,5 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+
+/** Up to this distance the badge keeps its size. Further away it grows, up to the limit. */
+const FULL_SIZE_DISTANCE = 13;
+const MAX_GROWTH = 2;
 
 interface StatusBadge3DProps {
   label: string;
@@ -8,6 +13,8 @@ interface StatusBadge3DProps {
   stateColor: string;
   urgent: boolean;
   position?: [number, number, number];
+  /** Keeps the badge readable from far away. Only for badges with enough space around them. */
+  growWithDistance?: boolean;
 }
 
 function truncateLabel(text: string, maxChars: number): string {
@@ -90,6 +97,7 @@ export function StatusBadge3D({
   stateColor,
   urgent,
   position = [0, 1.88, 0],
+  growWithDistance = false,
 }: StatusBadge3DProps) {
   const hasSubtitle = Boolean(subtitle && subtitle.trim().length > 0);
   const texture = useMemo(() => {
@@ -106,10 +114,25 @@ export function StatusBadge3D({
     };
   }, [texture]);
 
+  const spriteRef = useRef<THREE.Sprite>(null);
+  const worldPosition = useRef(new THREE.Vector3());
+  const [width, height] = hasSubtitle ? [1.46, 0.37] : [1.38, 0.26];
+  useFrame(({ camera }) => {
+    const sprite = spriteRef.current;
+    if (!sprite) return;
+    let growth = 1;
+    if (growWithDistance) {
+      const distance = sprite.getWorldPosition(worldPosition.current).distanceTo(camera.position);
+      growth = THREE.MathUtils.clamp(distance / FULL_SIZE_DISTANCE, 1, MAX_GROWTH);
+    }
+    sprite.scale.set(width * growth, height * growth, 1);
+  });
+
   return (
     <sprite
+      ref={spriteRef}
       position={position}
-      scale={hasSubtitle ? [1.46, 0.37, 1] : [1.38, 0.26, 1]}
+      scale={[width, height, 1]}
       renderOrder={10}
     >
       <spriteMaterial map={texture} transparent depthTest={false} />
