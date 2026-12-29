@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toggleSessionMuted, useSessionMuted } from "../alerts/mutedSessions";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
+import { InspectorOverviewTab } from "./InspectorOverviewTab";
+import { InspectorSubagentsTab } from "./InspectorSubagentsTab";
+import { InspectorTimelineTab } from "./InspectorTimelineTab";
 import {
   AGENT_KIND_LABEL,
   INSPECTOR_WIDE_WIDTH,
   STATE_LABEL,
   clampInspectorWidth,
-  computeStateBreakdown,
   defaultInspectorWidth,
   describeFocusBanner,
-  extractRecentTargets,
   formatDuration,
   formatErrorRate,
-  formatPid,
   formatRelativeTime,
-  shortenSessionId,
 } from "./inspectorData";
 
 type InspectorTab = "overview" | "timeline" | "subagents";
@@ -51,6 +51,7 @@ export interface InspectorPanelProps {
   siblings: AgentSession[];
   stepPosition: { index: number; total: number } | null;
   onSelectSession: (sessionId: string) => void;
+  onFocusDesk: () => void;
   onStep: (delta: -1 | 1) => void;
   onClose: () => void;
 }
@@ -62,6 +63,7 @@ export function InspectorPanel({
   siblings,
   stepPosition,
   onSelectSession,
+  onFocusDesk,
   onStep,
   onClose,
 }: InspectorPanelProps) {
@@ -72,7 +74,10 @@ export function InspectorPanel({
   const widthRef = useRef(width);
   widthRef.current = width;
 
-  const hasSubagentTab = childrenSessions.length > 0 || parent !== null;
+  const isMuted = useSessionMuted(session.sessionId);
+
+  const hasSubagentTab =
+    childrenSessions.length > 0 || parent !== null || siblings.length > 0;
   const activeTab: InspectorTab =
     tab === "subagents" && !hasSubagentTab ? "overview" : tab;
 
@@ -125,21 +130,14 @@ export function InspectorPanel({
   };
 
   const banner = useMemo(() => describeFocusBanner(session), [session]);
-  const breakdown = useMemo(
-    () => computeStateBreakdown(session.recentActivity),
-    [session.recentActivity]
-  );
-  const recentTargets = useMemo(
-    () => extractRecentTargets(session.recentActivity, 8),
-    [session.recentActivity]
-  );
-
   const startedMs = Date.parse(session.startedAt);
   const uptimeText = Number.isNaN(startedMs)
     ? "—"
     : formatDuration(nowMs - startedMs);
   const lastActiveText = formatRelativeTime(session.lastEventAt, nowMs);
   const subagentCount = childrenSessions.length || session.metrics.activeSubagents;
+  const subagentTabCount =
+    childrenSessions.length || siblings.length || (parent ? 1 : 0);
   const errorRate = formatErrorRate(
     session.metrics.toolCalls,
     session.metrics.errors
@@ -220,6 +218,27 @@ export function InspectorPanel({
             <button
               type="button"
               className="toolbar-btn"
+              onClick={onFocusDesk}
+              title="Re-center 3D camera on this agent"
+            >
+              Focus
+            </button>
+            <button
+              type="button"
+              className={`toolbar-btn${isMuted ? " toolbar-btn-muted" : ""}`}
+              aria-pressed={isMuted}
+              onClick={() => toggleSessionMuted(session.sessionId)}
+              title={
+                isMuted
+                  ? "Approval alerts are muted for this session — click to unmute"
+                  : "Mute approval chime & notifications for this session only"
+              }
+            >
+              {isMuted ? "Muted" : "Mute"}
+            </button>
+            <button
+              type="button"
+              className="toolbar-btn"
               onClick={toggleWidthMode}
               title={isWide ? "Switch to compact width" : "Expand to wide view"}
             >
@@ -271,7 +290,11 @@ export function InspectorPanel({
       </section>
 
       {/* Tabs */}
-      <nav className="inspector-tabs" role="tablist" aria-label="Inspector sections">
+      <nav
+        className="inspector-tabs"
+        role="tablist"
+        aria-label="Inspector sections"
+      >
         <button
           type="button"
           role="tab"
@@ -296,13 +319,13 @@ export function InspectorPanel({
             type="button"
             role="tab"
             aria-selected={activeTab === "subagents"}
-            className={`inspector-tab${activeTab === "subagents" ? " active" : ""}`}
+            className={`inspector-tab${
+              activeTab === "subagents" ? " active" : ""
+            }`}
             onClick={() => setTab("subagents")}
           >
             Sub-Agents
-            <span className="tab-count">
-              {childrenSessions.length || siblings.length}
-            </span>
+            <span className="tab-count">{subagentTabCount}</span>
           </button>
         )}
       </nav>
@@ -310,13 +333,12 @@ export function InspectorPanel({
       {/* Tab Body */}
       <div className="inspector-body">
         {activeTab === "overview" && (
-          <OverviewTab
+          <InspectorOverviewTab
+            key={session.sessionId}
             session={session}
             childrenSessions={childrenSessions}
             subagentCount={subagentCount}
             errorRate={errorRate}
-            breakdown={breakdown}
-            recentTargets={recentTargets}
             nowMs={nowMs}
             onSelectSession={onSelectSession}
             onOpenSubagents={() => setTab("subagents")}
@@ -324,14 +346,19 @@ export function InspectorPanel({
         )}
 
         {activeTab === "timeline" && (
-          <TimelineTab session={session} nowMs={nowMs} />
+          <InspectorTimelineTab
+            key={session.sessionId}
+            session={session}
+            nowMs={nowMs}
+          />
         )}
 
         {activeTab === "subagents" && (
-          <SubagentsTab
+          <InspectorSubagentsTab
             parent={parent}
             childrenSessions={childrenSessions}
             siblings={siblings}
+            nowMs={nowMs}
             onSelectSession={onSelectSession}
           />
         )}
@@ -345,329 +372,5 @@ export function InspectorPanel({
         </div>
       )}
     </aside>
-  );
-}
-
-interface OverviewTabProps {
-  session: AgentSession;
-  childrenSessions: AgentSession[];
-  subagentCount: number;
-  errorRate: string;
-  breakdown: ReturnType<typeof computeStateBreakdown>;
-  recentTargets: ReturnType<typeof extractRecentTargets>;
-  nowMs: number;
-  onSelectSession: (sessionId: string) => void;
-  onOpenSubagents: () => void;
-}
-
-function OverviewTab({
-  session,
-  childrenSessions,
-  subagentCount,
-  errorRate,
-  breakdown,
-  recentTargets,
-  nowMs,
-  onSelectSession,
-  onOpenSubagents,
-}: OverviewTabProps) {
-  return (
-    <div className="inspector-stack">
-      {/* KPI Metrics */}
-      <div className="kpi-row">
-        <div className="meta-card">
-          <div className="meta-label">Tool Calls</div>
-          <div className="kpi-value">{session.metrics.toolCalls}</div>
-        </div>
-        <div className="meta-card">
-          <div className="meta-label">Errors</div>
-          <div className="kpi-value">
-            <span
-              style={{
-                color: session.metrics.errors > 0 ? "#f87171" : "#f1f5f9",
-              }}
-            >
-              {session.metrics.errors}
-            </span>
-            <span className="kpi-sub">{errorRate}</span>
-          </div>
-        </div>
-        <div className="meta-card">
-          <div className="meta-label">Sub-Agents</div>
-          <div className="kpi-value">{subagentCount}</div>
-        </div>
-      </div>
-
-      {/* Environment & Runtime */}
-      <section className="inspector-section">
-        <div className="section-heading">Environment &amp; Runtime</div>
-        <div className="env-card">
-          <div className="env-row env-row-full">
-            <span className="meta-label">Workspace</span>
-            <code className="env-value-wrap">{session.workspacePath}</code>
-          </div>
-          <div className="env-grid">
-            <div className="env-row">
-              <span className="meta-label">Branch</span>
-              <span className="env-value-wrap">{session.gitBranch ?? "—"}</span>
-            </div>
-            <div className="env-row">
-              <span className="meta-label">Host</span>
-              <span className="env-value-wrap">{session.hostId}</span>
-            </div>
-            <div className="env-row">
-              <span className="meta-label">PID</span>
-              <code className="env-value-wrap">{formatPid(session.pid)}</code>
-            </div>
-            <div className="env-row">
-              <span className="meta-label">Session ID</span>
-              <code className="env-value-wrap" title={session.sessionId}>
-                {shortenSessionId(session.sessionId)}
-              </code>
-            </div>
-            <div className="env-row">
-              <span className="meta-label">Control</span>
-              <span className="env-value-wrap">{session.controlMode}</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Proportional Activity Breakdown */}
-      <section className="inspector-section">
-        <div className="section-heading">Activity Breakdown</div>
-        {breakdown.length > 0 ? (
-          <div className="breakdown-card">
-            <div className="breakdown-bar" role="img" aria-label="Activity state proportions">
-              {breakdown.map((seg) => (
-                <div
-                  key={seg.state}
-                  className="breakdown-seg"
-                  style={{
-                    flexGrow: seg.count,
-                    background: STATE_COLOR[seg.state],
-                  }}
-                  title={`${STATE_LABEL[seg.state]}: ${seg.count} (${seg.pct}%)`}
-                />
-              ))}
-            </div>
-            <div className="breakdown-legend">
-              {breakdown.map((seg) => (
-                <span key={seg.state} className="breakdown-chip">
-                  <span
-                    className="dot"
-                    style={{ background: STATE_COLOR[seg.state] }}
-                  />
-                  <span>{STATE_LABEL[seg.state]}</span>
-                  <span className="breakdown-pct">{seg.pct}%</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="muted-empty">No recent active tool breakdown yet.</div>
-        )}
-      </section>
-
-      {/* Deduplicated Recent Files & Commands */}
-      <section className="inspector-section">
-        <div className="section-heading">Recent Files &amp; Commands</div>
-        {recentTargets.length > 0 ? (
-          <div className="target-list">
-            {recentTargets.map((item) => (
-              <div className="target-row" key={item.target}>
-                <span
-                  className="dot target-dot"
-                  style={{ background: STATE_COLOR[item.state] }}
-                />
-                <div className="target-main">
-                  <div className="target-text">{item.target}</div>
-                  <div className="target-meta">
-                    <span>{item.toolName ?? STATE_LABEL[item.state]}</span>
-                    <span>·</span>
-                    <span>{formatRelativeTime(item.timestamp, nowMs)}</span>
-                  </div>
-                </div>
-                {item.count > 1 && (
-                  <span className="target-count">×{item.count}</span>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="muted-empty">No redacted targets recorded yet.</div>
-        )}
-      </section>
-
-      {/* Quick Sub-Agent Jump */}
-      {childrenSessions.length > 0 && (
-        <section className="inspector-section">
-          <div className="section-heading-row">
-            <span className="section-heading">
-              Sub-Agents ({childrenSessions.length})
-            </span>
-            <button
-              type="button"
-              className="text-link-btn"
-              onClick={onOpenSubagents}
-            >
-              View all →
-            </button>
-          </div>
-          <div className="subagent-list">
-            {childrenSessions.map((child) => (
-              <button
-                key={child.sessionId}
-                type="button"
-                className="subagent-chip"
-                onClick={() => onSelectSession(child.sessionId)}
-              >
-                <span
-                  className="dot"
-                  style={{ background: STATE_COLOR[child.state] }}
-                />
-                <span>{child.displayName}</span>
-                <span className="subagent-state">
-                  {STATE_LABEL[child.state]}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function TimelineTab({
-  session,
-  nowMs,
-}: {
-  session: AgentSession;
-  nowMs: number;
-}) {
-  const reversed = useMemo(
-    () => [...session.recentActivity].reverse(),
-    [session.recentActivity]
-  );
-
-  if (reversed.length === 0) {
-    return <div className="muted-empty">No recent activity recorded yet.</div>;
-  }
-
-  return (
-    <div className="timeline">
-      {reversed.map((item, idx) => (
-        <div className="timeline-item" key={`${item.timestamp}-${idx}`}>
-          <div className="timeline-item-head">
-            <span
-              className="timeline-item-tool"
-              style={{ color: STATE_COLOR[item.state] }}
-            >
-              <span
-                className="dot"
-                style={{ background: STATE_COLOR[item.state] }}
-              />
-              {item.toolName ?? STATE_LABEL[item.state]}
-            </span>
-            <span className="timeline-item-time">
-              {formatRelativeTime(item.timestamp, nowMs)} ·{" "}
-              {new Date(item.timestamp).toLocaleTimeString()}
-            </span>
-          </div>
-          {item.target && (
-            <div className="timeline-item-target">{item.target}</div>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function SubagentsTab({
-  parent,
-  childrenSessions,
-  siblings,
-  onSelectSession,
-}: {
-  parent: AgentSession | null;
-  childrenSessions: AgentSession[];
-  siblings: AgentSession[];
-  onSelectSession: (sessionId: string) => void;
-}) {
-  return (
-    <div className="inspector-stack">
-      {parent && (
-        <section className="inspector-section">
-          <div className="section-heading">Parent Session</div>
-          <SessionRelationCard
-            session={parent}
-            onClick={() => onSelectSession(parent.sessionId)}
-          />
-        </section>
-      )}
-
-      {childrenSessions.length > 0 && (
-        <section className="inspector-section">
-          <div className="section-heading">
-            Child Sub-Agents ({childrenSessions.length})
-          </div>
-          <div className="relation-list">
-            {childrenSessions.map((child) => (
-              <SessionRelationCard
-                key={child.sessionId}
-                session={child}
-                onClick={() => onSelectSession(child.sessionId)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {siblings.length > 0 && (
-        <section className="inspector-section">
-          <div className="section-heading">
-            Sibling Sub-Agents ({siblings.length})
-          </div>
-          <div className="relation-list">
-            {siblings.map((sibling) => (
-              <SessionRelationCard
-                key={sibling.sessionId}
-                session={sibling}
-                onClick={() => onSelectSession(sibling.sessionId)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function SessionRelationCard({
-  session,
-  onClick,
-}: {
-  session: AgentSession;
-  onClick: () => void;
-}) {
-  const color = STATE_COLOR[session.state];
-  return (
-    <button type="button" className="relation-card" onClick={onClick}>
-      <div className="relation-card-head">
-        <span className="relation-card-name">
-          <span className="dot" style={{ background: color }} />
-          {session.displayName}
-        </span>
-        <span className="relation-card-state" style={{ color }}>
-          {STATE_LABEL[session.state]}
-        </span>
-      </div>
-      {(session.activeTool || session.activeTarget) && (
-        <div className="relation-card-detail">
-          {[session.activeTool, session.activeTarget].filter(Boolean).join(" · ")}
-        </div>
-      )}
-    </button>
   );
 }

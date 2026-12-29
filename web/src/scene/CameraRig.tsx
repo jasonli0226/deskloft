@@ -13,10 +13,15 @@ type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
 
 interface CameraRigProps {
   focusTarget: Vec3 | null;
+  focusNonce: number;
   resetNonce: number;
 }
 
-export function CameraRig({ focusTarget, resetNonce }: CameraRigProps) {
+export function CameraRig({
+  focusTarget,
+  focusNonce,
+  resetNonce,
+}: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsHandle>(null);
   const { camera } = useThree();
 
@@ -31,7 +36,7 @@ export function CameraRig({ focusTarget, resetNonce }: CameraRigProps) {
       desiredTarget.current.set(...framing.target);
       animating.current = true;
     }
-  }, [focusTarget]);
+  }, [focusTarget, focusNonce]);
 
   useEffect(() => {
     if (resetNonce === 0) return;

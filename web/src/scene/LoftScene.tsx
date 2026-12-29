@@ -21,6 +21,7 @@ interface LoftSceneProps {
   onSelectSession: (sessionId: string | null) => void;
   theme: ResolvedTheme;
   showOffline: boolean;
+  cameraFocusNonce: number;
   cameraResetNonce: number;
 }
 
@@ -31,6 +32,7 @@ export function LoftScene({
   onSelectSession,
   theme,
   showOffline,
+  cameraFocusNonce,
   cameraResetNonce,
 }: LoftSceneProps) {
   const palette = LIGHTING_PALETTES[theme];
@@ -202,7 +204,11 @@ export function LoftScene({
         />
       ))}
 
-      <CameraRig focusTarget={focusTarget} resetNonce={cameraResetNonce} />
+      <CameraRig
+        focusTarget={focusTarget}
+        focusNonce={cameraFocusNonce}
+        resetNonce={cameraResetNonce}
+      />
     </>
   );
 }
