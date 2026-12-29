@@ -5,13 +5,14 @@ use super::*;
 const HUB_TOKEN: &str = "hub-token-0123456789";
 
 /// Every control route, with a body that would be valid.
-fn routes() -> [(Method, String, String); 3] {
+fn routes() -> [(Method, String, String); 4] {
     let launch = json!({ "agentKind": "custom", "workspacePath": "/" }).to_string();
     let id = Uuid::new_v4();
     [
         (Method::GET, "/api/v1/control".into(), String::new()),
         (Method::POST, "/api/v1/terminals".into(), launch),
         (Method::DELETE, format!("/api/v1/terminals/{id}"), String::new()),
+        (Method::GET, format!("/ws/terminals/{id}"), String::new()),
     ]
 }
 
@@ -167,6 +168,7 @@ async fn control_wrong_methods_have_a_json_body() {
         ("/api/v1/control", "GET,HEAD"),
         ("/api/v1/terminals", "POST"),
         ("/api/v1/terminals/x", "DELETE"),
+        ("/ws/terminals/x", "GET,HEAD"),
     ] {
         let request = authorized(Method::PUT, uri, "");
         assert_error(&send(&app, request).await, StatusCode::METHOD_NOT_ALLOWED, "");
@@ -199,7 +201,7 @@ async fn telemetry_refusals_stay_empty() {
 #[tokio::test]
 async fn control_paths_look_nonexistent_by_default() {
     let app = app_with(None, None, LabStore::new(false));
-    for uri in ["/api/v1/control", "/api/v1/terminals", "/api/v1/terminals/x", "/nonexistent"] {
+    for uri in ["/api/v1/control", "/api/v1/terminals", "/api/v1/terminals/x", "/ws/terminals/x", "/nonexistent"] {
         for method in [Method::GET, Method::PUT, Method::DELETE] {
             let response = send(&app, authorized(method, uri, "")).await;
             assert_eq!(response, (StatusCode::NOT_FOUND, Value::Null), "{uri}");

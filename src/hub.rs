@@ -14,6 +14,7 @@ use tokio::sync::oneshot;
 use tracing::{info, warn};
 
 use crate::control::{control_token, Control};
+use crate::control_socket::viewers::Viewers;
 use crate::demo::spawn_demo_simulator;
 use crate::server::{build_router, AppState};
 use crate::state::{LabStore, LocalProcesses};
@@ -119,13 +120,26 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
         None => None,
     };
     let auth_token = args.hub_token().map(str::to_string);
+    let viewers = control.as_ref().map(|control| control.viewers.clone());
     let state = AppState { store, auth_token, control };
     let app = build_router(state, args.static_dir.or_else(default_static_dir));
 
     info!(host = %hook::host_name(), %addr, "DeskLoft hub listening");
-    serve_until(listener, app, shutdown_signal(), SHUTDOWN_LIMIT)
-        .await
-        .map_err(|e| format!("the server stopped: {e}"))
+    let stop = {
+        let viewers = viewers.clone();
+        async move {
+            shutdown_signal().await;
+            // Now, so that they do not wait for other open requests.
+            if let Some(viewers) = viewers {
+                viewers.stop();
+            }
+        }
+    };
+    let served = serve_until(listener, app, stop, SHUTDOWN_LIMIT).await;
+    if let Some(viewers) = viewers {
+        close_viewers(&viewers, SHUTDOWN_LIMIT).await;
+    }
+    served.map_err(|e| format!("the server stopped: {e}"))
 }
 
 /// Finds the agents of an earlier hub on this port, and then keeps their state up to date.
@@ -219,6 +233,15 @@ async fn serve_until(
             warn!("closed requests that did not finish in time");
             Ok(())
         }
+    }
+}
+
+/// Closes the terminal sockets, which the server does not count as open requests. Their agents
+/// keep running.
+async fn close_viewers(viewers: &Viewers, limit: Duration) {
+    viewers.stop();
+    if tokio::time::timeout(limit, viewers.all_gone()).await.is_err() {
+        warn!("left terminal sockets open that did not close in time");
     }
 }
 

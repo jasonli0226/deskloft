@@ -1,6 +1,7 @@
 //! Keeps track of the agents that DeskLoft launched. tmux is the source of truth, so a
 //! restarted hub finds its terminals again.
 
+pub mod attach;
 pub mod launch;
 pub mod tmux;
 

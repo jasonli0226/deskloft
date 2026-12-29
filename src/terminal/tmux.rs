@@ -174,8 +174,6 @@ impl Tmux {
     }
 
     /// The command that shows the terminal, to be run in a PTY without `REMOVED_ENV`.
-    // Only the terminal socket will need this; remove the `allow` when it is there.
-    #[allow(dead_code)]
     pub fn attach_argv(&self, terminal_id: Uuid) -> Vec<OsString> {
         let target = session_target(terminal_id);
         // `-u` because the browser terminal always understands UTF-8.

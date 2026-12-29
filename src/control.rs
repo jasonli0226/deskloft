@@ -8,6 +8,8 @@ use std::io;
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -20,6 +22,8 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::auth;
+use crate::control_socket::viewers::{Limits, Viewers};
+use crate::control_socket::{self, PROTOCOL};
 use crate::model::AgentKind;
 use crate::origin::is_loopback;
 use crate::state::LabStore;
@@ -39,12 +43,13 @@ const MAX_RECENT_FOLDERS: usize = 20;
 #[derive(Clone)]
 pub struct Control {
     pub terminals: Terminals,
+    pub viewers: Viewers,
     token: Arc<str>,
 }
 
 impl Control {
     pub fn new(terminals: Terminals, token: String) -> Self {
-        Self { terminals, token: token.into() }
+        Self { terminals, viewers: Viewers::new(Limits::default()), token: token.into() }
     }
 
     fn is_authorized(&self, request: &Request) -> bool {
@@ -99,6 +104,7 @@ pub fn control_router(control: Control, store: LabStore) -> Router {
         .route("/api/v1/control", get(describe))
         .route("/api/v1/terminals", post(launch))
         .route("/api/v1/terminals/{id}", delete(remove))
+        .route("/ws/terminals/{id}", get(open_socket))
         .method_not_allowed_fallback(refuse_method)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         // Like the method fallback, covers only the routes above it. Add new ones at the top.
@@ -260,6 +266,19 @@ async fn remove(
         Ok(StatusCode::NO_CONTENT)
     })
     .await
+}
+
+/// Connects one browser terminal. An unknown ID is reported after the upgrade.
+async fn open_socket(
+    State(ControlState { control, .. }): State<ControlState>,
+    id: Result<Path<Uuid>, PathRejection>,
+    socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response, ApiError> {
+    let refuse = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, message);
+    let socket = socket.map_err(|_| refuse("This address only accepts WebSockets."))?;
+    let terminal_id = id.ok().map(|Path(id)| id);
+    control_socket::upgrade(socket, control.terminals, control.viewers, terminal_id)
+        .ok_or_else(|| refuse(&format!("The client must offer the subprotocol {PROTOCOL}.")))
 }
 
 /// Runs `work` in its own task. A handler is dropped when its client goes away, which would

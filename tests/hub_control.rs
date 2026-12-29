@@ -9,15 +9,23 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+#[path = "hub_control/viewer.rs"]
+mod viewer;
+
 const TOKEN: &str = "control-token-0123456789";
 const TOKEN_LINE: &str = "Control token: ";
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 /// The hub gives blocking work 5 seconds. The hanging tmux would take a minute.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(12);
-/// Hangs once the file `hang` exists, and leaves its PID in `hanging`.
+/// Hangs once the file `hang` exists, and leaves its PID in `hanging`. Has the terminal that the
+/// file `pane` describes. Its attach client echoes, and leaves its PID in `attached`.
 const FAKE_TMUX: &str = r#"#!/bin/sh
 if [ "$1" = -V ]; then echo "tmux 3.6"; exit; fi
 if [ -e "$HOME/hang" ]; then echo $$ > "$HOME/hanging"; exec sleep 60; fi
+case "$*" in
+*list-panes*) if [ -e "$HOME/pane" ]; then exec cat "$HOME/pane"; fi ;;
+*attach-session*) echo $$ > "$HOME/attached"; echo ready; exec cat ;;
+esac
 echo "no server running on /fake" >&2
 exit 1
 "#;
