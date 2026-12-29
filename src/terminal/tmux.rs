@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::model::AgentKind;
 use crate::process::{force_kill, is_running};
+use crate::terminal::bindings::restrict_bindings;
 
 /// Variables that neither tmux nor an agent may inherit from the hub. `DESKLOFT_TOKEN` is
 /// not listed, because agent hooks need it to report to the hub.
@@ -108,7 +109,7 @@ impl Tmux {
         let target = pane_target(meta.terminal_id);
 
         // One invocation, so the options apply even to an agent that exits at once.
-        let mut args = Vec::new();
+        let mut args = restrict_bindings();
         for (name, value) in OPTIONS {
             args.extend(["set-option", "-g", name, value, ";"].map(OsString::from));
         }

@@ -2,6 +2,7 @@
 //! restarted hub finds its terminals again.
 
 pub mod attach;
+mod bindings;
 pub mod launch;
 pub mod tmux;
 

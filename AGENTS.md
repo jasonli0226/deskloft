@@ -15,7 +15,7 @@
 - `src/auth.rs` — Constant-time token checks, shared by the telemetry and control routes.
 - `src/control.rs` — Control API (`/api/v1/control`, `/api/v1/terminals`) behind `--control`: loopback only, with its own token.
 - `src/control_socket.rs` — `/ws/terminals/{id}`: connects one browser terminal to a launched agent; `viewers.rs` limits and closes the sockets.
-- `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
+- `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `bindings.rs` (what the mouse and keys may do in tmux), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
