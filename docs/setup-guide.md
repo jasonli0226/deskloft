@@ -149,7 +149,7 @@ DeskLoft observes Claude Code via native lifecycle and tool hooks.
 **Optional flags & notes:**
 - **Custom hub port:** Pass `--port <PORT>` to both `deskloft hub --port <PORT>` and `deskloft install-hooks --port <PORT> --write`.
 - **Custom settings file:** Pass `--settings /path/to/settings.json`.
-- **Token-protected hub:** Export `DESKLOFT_TOKEN` in the shell that starts Claude Code so hooks authenticate automatically.
+- **Token-protected hub:** Run `deskloft install-hooks --write` with `DESKLOFT_TOKEN` set, or pass `--token <token>`. The token is stored in `~/.config/deskloft/hook-token-<port>` (or under `$XDG_CONFIG_HOME`), which only you can read, and never in the Claude Code settings. Run the command again when the token changes. A `DESKLOFT_TOKEN` in the environment of Claude Code takes precedence. `--remove --write` deletes the stored token; for a custom port, pass the same `--port`.
 - **Uninstall hooks:** Run `deskloft install-hooks --remove --write`.
 - **When the hub is stopped:** Hooks exit silently within a short timeout and never block Claude Code.
 - **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent.
@@ -278,7 +278,7 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 | Symptom | Likely Cause & Fix |
 | :--- | :--- |
 | **`http://127.0.0.1:4517` returns `404`** | The frontend bundle has not been built or `deskloft hub` was started outside the repo. Run `cd web && pnpm build`, then start `deskloft hub --static-dir /path/to/deskloft/web/dist`. |
-| **Claude Code is running, but no desk appears** | 1. Verify hooks are installed: `deskloft install-hooks` should print `Already up to date.`<br>2. Check hub health: `curl http://127.0.0.1:4517/api/v1/health`.<br>3. Test hook delivery with verbose stderr: `echo '{"session_id":"test","hook_event_name":"SessionStart"}' \| deskloft hook --verbose`.<br>4. If using a custom port or `DESKLOFT_TOKEN`, ensure both the hub and hooks match. |
+| **Claude Code is running, but no desk appears** | 1. Verify hooks are installed: `deskloft install-hooks` should print `Settings are already up to date.`<br>2. Check hub health: `curl http://127.0.0.1:4517/api/v1/health`.<br>3. Test hook delivery with verbose stderr: `echo '{"session_id":"test","hook_event_name":"SessionStart"}' \| deskloft hook --verbose`.<br>4. If using a custom port or a token, ensure both the hub and hooks match. Status `401` in step 3 means the token is missing or wrong: run `deskloft install-hooks --token <token> --write`. |
 | **Antigravity, `jas`, or Pi session does not appear** | Make sure `deskloft hub` was started *without* `--demo` and *without* `--no-watch`, and that the conversation had activity within the last 10 minutes. |
 | **`Address already in use` on port `4517`** | Another `deskloft hub` instance is already running. Stop the existing process or choose another port with `deskloft hub --port 4518` (and update Claude hooks via `deskloft install-hooks --port 4518 --write`). |
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |

@@ -7,6 +7,7 @@ mod demo;
 mod follow;
 mod git;
 mod hook;
+mod hook_token;
 mod install;
 mod jas;
 mod model;
@@ -92,6 +93,10 @@ enum Commands {
         /// Settings file (defaults to ~/.claude/settings.json)
         #[arg(long)]
         settings: Option<PathBuf>,
+
+        /// Hub token to store for the hooks in a file only you can read
+        #[arg(long, env = "DESKLOFT_TOKEN", hide_env_values = true)]
+        token: Option<String>,
 
         /// Remove DeskLoft hooks instead of adding them
         #[arg(long)]
@@ -210,10 +215,19 @@ async fn main() {
         Commands::InstallHooks {
             port,
             settings,
+            token,
             remove,
             write,
         } => {
-            if let Err(error) = install::run(settings, port, remove, write) {
+            let options = install::Options {
+                settings,
+                port,
+                token: token.filter(|token| !token.is_empty()),
+                token_file: hook_token::default_path(port),
+                remove,
+                write,
+            };
+            if let Err(error) = install::run(options) {
                 eprintln!("error: {error}");
                 std::process::exit(1);
             }
