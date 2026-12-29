@@ -12,6 +12,7 @@ import {
   extractRecentTargets,
   formatDuration,
   formatErrorRate,
+  formatPid,
   formatRelativeTime,
   shortenSessionId,
   stepSessionId,
@@ -150,4 +151,7 @@ test("formatErrorRate and shortenSessionId format cleanly", () => {
   assert.equal(formatErrorRate(4, 0), "0%");
   assert.equal(shortenSessionId("short-id"), "short-id");
   assert.equal(shortenSessionId("1234567890abcdef123456"), "12345678…123456");
+  assert.equal(formatPid(4210), "4210");
+  assert.equal(formatPid(undefined), "—");
+  assert.equal(formatPid(null), "—");
 });

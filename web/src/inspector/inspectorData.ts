@@ -118,6 +118,10 @@ export function shortenSessionId(sessionId: string): string {
   return `${sessionId.slice(0, 8)}…${sessionId.slice(-6)}`;
 }
 
+export function formatPid(pid: number | null | undefined): string {
+  return pid != null ? String(pid) : "—";
+}
+
 export function computeStateBreakdown(
   activity: ActivityLogItem[]
 ): StateBreakdownSegment[] {
