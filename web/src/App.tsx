@@ -96,7 +96,7 @@ export function App() {
         shadows
         dpr={[1, 2]}
         frameloop={hidden ? "demand" : "always"}
-        camera={{ position: [7.5, 6.8, 8.2], fov: 42 }}
+        camera={{ position: [5.6, 4.9, 7.4], fov: 42 }}
       >
         <LoftScene
           sessions={sessions}

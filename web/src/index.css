@@ -61,17 +61,19 @@ body,
 .alert-btn {
   pointer-events: auto;
   cursor: pointer;
-  border: 1px solid rgba(251, 191, 36, 0.55);
-  background: rgba(251, 191, 36, 0.16);
+  border: 1.5px solid #f59e0b;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(12px);
   color: #fde68a;
-  padding: 6px 12px;
+  padding: 8px 14px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 .alert-btn:hover {
-  background: rgba(251, 191, 36, 0.28);
+  background: rgba(30, 41, 59, 0.95);
 }
 
 .drawer {

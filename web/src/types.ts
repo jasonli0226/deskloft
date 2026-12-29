@@ -56,11 +56,11 @@ export type ServerMessage =
   | { kind: "session_removed"; session_id: string };
 
 export const AGENT_ACCENT: Record<AgentKind, string> = {
-  "claude-code": "#d97757",
-  codex: "#10b981",
-  antigravity: "#3b82f6",
+  "claude-code": "#ff5f45",
+  codex: "#22d39b",
+  antigravity: "#32b8ff",
   "pi-agent": "#a855f7",
-  custom: "#14b8a6",
+  custom: "#fbbf24",
 };
 
 export const STATE_COLOR: Record<ActivityState, string> = {

@@ -1,4 +1,4 @@
-import { OrbitControls, Grid } from "@react-three/drei";
+import { ContactShadows, Grid, OrbitControls, RoundedBox } from "@react-three/drei";
 import { DeskStation } from "./DeskStation";
 import type { AgentSession } from "../types";
 
@@ -12,8 +12,8 @@ function deskPositionForIndex(index: number): [number, number, number] {
   const cols = 2;
   const col = index % cols;
   const row = Math.floor(index / cols);
-  const x = (col - 0.5) * 3.4 - 0.9;
-  const z = (row - 0.5) * 3.1;
+  const x = (col - 0.5) * 3.6 - 0.8;
+  const z = (row - 0.5) * 3.3;
   return [x, 0, z];
 }
 
@@ -24,15 +24,16 @@ export function LoftScene({
 }: LoftSceneProps) {
   return (
     <>
-      <color attach="background" args={["#0b1120"]} />
-      <fog attach="fog" args={["#0b1120", 18, 36]} />
+      {/* Clean Daylight Toy-Studio Sky Backdrop */}
+      <color attach="background" args={["#dce8f5"]} />
+      <fog attach="fog" args={["#dce8f5", 20, 42]} />
 
-      {/* Studio & Loft Lighting */}
-      <ambientLight intensity={0.95} />
-      <hemisphereLight args={["#e0f2fe", "#334155", 0.85]} />
+      {/* Bright Soft Studio Lighting */}
+      <ambientLight intensity={0.9} />
+      <hemisphereLight args={["#ffffff", "#cbd5e1", 0.9]} />
       <directionalLight
-        position={[7, 12, 8]}
-        intensity={1.65}
+        position={[6, 12, 9]}
+        intensity={1.35}
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -43,75 +44,116 @@ export function LoftScene({
         shadow-camera-top={10}
         shadow-camera-bottom={-10}
       />
+      <directionalLight position={[-8, 6, -4]} intensity={0.45} color="#bae6fd" />
 
-      {/* Architectural Loft Floor */}
+      {/* Clean Bright Tiled Studio Floor (inspired by reference) */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
         receiveShadow
         onClick={() => onSelectSession(null)}
       >
-        <planeGeometry args={[14, 11]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.82} />
+        <planeGeometry args={[16, 12]} />
+        <meshStandardMaterial color="#eef2f6" roughness={0.7} />
       </mesh>
 
       <Grid
         position={[0, 0.005, 0]}
-        args={[14, 11]}
-        cellSize={1}
-        cellThickness={0.5}
-        cellColor="#26344d"
-        sectionSize={4}
-        sectionThickness={1}
-        sectionColor="#334155"
-        fadeDistance={24}
+        args={[16, 12]}
+        cellSize={0.9}
+        cellThickness={0.65}
+        cellColor="#cbd5e1"
+        sectionSize={3.6}
+        sectionThickness={1.1}
+        sectionColor="#94a3b8"
+        fadeDistance={26}
       />
 
-      {/* Back Loft Wall & Glass Partition */}
-      <mesh position={[0, 1.9, -5.5]} receiveShadow>
-        <boxGeometry args={[14, 3.8, 0.18]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.9} />
-      </mesh>
+      <ContactShadows
+        position={[0, 0.008, 0]}
+        opacity={0.28}
+        scale={16}
+        blur={2.1}
+        far={4}
+      />
 
-      {/* Telemetry Status Wall Panel */}
-      <mesh position={[-1.2, 2.2, -5.36]}>
-        <boxGeometry args={[4.6, 1.35, 0.06]} />
+      {/* Soft Matte Studio Back Wall */}
+      <RoundedBox
+        args={[16, 3.8, 0.24]}
+        radius={0.08}
+        smoothness={4}
+        position={[0, 1.9, -5.8]}
+        receiveShadow
+      >
+        <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
+      </RoundedBox>
+
+      {/* Studio Telemetry Wall Board */}
+      <RoundedBox
+        args={[4.6, 1.35, 0.08]}
+        radius={0.06}
+        smoothness={3}
+        position={[-1.0, 2.25, -5.64]}
+      >
         <meshStandardMaterial
-          color="#0f172a"
-          emissive="#1d4ed8"
-          emissiveIntensity={0.28}
+          color="#1e293b"
+          emissive="#38bdf8"
+          emissiveIntensity={0.22}
+          roughness={0.35}
         />
-      </mesh>
+      </RoundedBox>
 
-      {/* Lounge Nook (Right side of Loft) */}
-      <group position={[4.5, 0, -1.6]}>
-        {/* Coffee Counter */}
-        <mesh position={[0, 0.48, -1.2]} castShadow receiveShadow>
-          <boxGeometry args={[2.2, 0.96, 0.72]} />
-          <meshStandardMaterial color="#2b374b" roughness={0.75} />
+      {/* Cozy Lounge Nook (Right side of Loft) */}
+      <group position={[4.8, 0, -1.2]}>
+        {/* Coffee Bar */}
+        <RoundedBox
+          args={[2.2, 0.92, 0.72]}
+          radius={0.06}
+          smoothness={4}
+          position={[0, 0.46, -1.3]}
+          castShadow
+          receiveShadow
+        >
+          <meshStandardMaterial color="#f8fafc" roughness={0.6} />
+        </RoundedBox>
+        {/* Cute Rounded Espresso Machine */}
+        <RoundedBox
+          args={[0.42, 0.42, 0.34]}
+          radius={0.07}
+          smoothness={4}
+          position={[-0.45, 1.12, -1.3]}
+          castShadow
+        >
+          <meshStandardMaterial color="#38bdf8" roughness={0.35} />
+        </RoundedBox>
+        {/* Cozy Pillowy Lounge Sofa */}
+        <RoundedBox
+          args={[2.1, 0.42, 0.86]}
+          radius={0.12}
+          smoothness={4}
+          position={[0.1, 0.28, 1.3]}
+          castShadow
+          receiveShadow
+        >
+          <meshStandardMaterial color="#94a3b8" roughness={0.8} />
+        </RoundedBox>
+        <RoundedBox
+          args={[2.1, 0.52, 0.24]}
+          radius={0.1}
+          smoothness={4}
+          position={[0.1, 0.64, 1.62]}
+          castShadow
+        >
+          <meshStandardMaterial color="#94a3b8" roughness={0.8} />
+        </RoundedBox>
+        {/* Soft Rounded Potted Plant */}
+        <mesh position={[1.38, 0.26, -1.25]} castShadow>
+          <cylinderGeometry args={[0.22, 0.17, 0.52, 16]} />
+          <meshStandardMaterial color="#f97316" roughness={0.65} />
         </mesh>
-        {/* Espresso Machine */}
-        <mesh position={[-0.45, 1.15, -1.2]} castShadow>
-          <boxGeometry args={[0.38, 0.38, 0.32]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.6} roughness={0.3} />
-        </mesh>
-        {/* Lounge Sofa */}
-        <mesh position={[0.1, 0.32, 1.2]} castShadow receiveShadow>
-          <boxGeometry args={[2.0, 0.4, 0.82]} />
-          <meshStandardMaterial color="#334155" roughness={0.85} />
-        </mesh>
-        <mesh position={[0.1, 0.68, 1.54]} castShadow>
-          <boxGeometry args={[2.0, 0.48, 0.16]} />
-          <meshStandardMaterial color="#334155" roughness={0.85} />
-        </mesh>
-        {/* Low-Poly Plant */}
-        <mesh position={[1.35, 0.25, -1.2]} castShadow>
-          <cylinderGeometry args={[0.2, 0.16, 0.5, 8]} />
-          <meshStandardMaterial color="#7c2d12" roughness={0.8} />
-        </mesh>
-        <mesh position={[1.35, 0.78, -1.2]} castShadow>
-          <dodecahedronGeometry args={[0.36, 0]} />
-          <meshStandardMaterial color="#15803d" roughness={0.85} />
+        <mesh position={[1.38, 0.78, -1.25]} castShadow>
+          <sphereGeometry args={[0.34, 20, 16]} />
+          <meshStandardMaterial color="#22c55e" roughness={0.7} />
         </mesh>
       </group>
 
@@ -133,7 +175,7 @@ export function LoftScene({
         minDistance={5}
         maxDistance={22}
         maxPolarAngle={Math.PI / 2.18}
-        target={[0.2, 0.6, 0]}
+        target={[0.1, 0.7, 0.2]}
       />
     </>
   );
