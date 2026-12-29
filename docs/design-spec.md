@@ -116,8 +116,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
 - **Header:** Agent kind badge (`Claude Code`, `Codex CLI`, `Antigravity`, `Pi Agent`, `Custom`), display name, live status pill, session uptime (`startedAt`), live-ticking last activity (`lastEventAt`), prev/next arrows, expand, and close.
 - **Live Focus Banner:** Prominent callout showing `activeTool` + full wrapped `activeTarget`. Highlights in amber on `waiting_approval` and red on `error` so the user immediately sees why attention is required.
 - **Environment & Runtime:** Full wrapped `workspacePath`, `gitBranch`, `hostId`, `pid`, copyable short `sessionId`, and `controlMode`.
-- **Activity Summary:** Tool calls, error count and error rate, active sub-agents, a proportional state-breakdown bar (`Reading / Coding / Terminal / Browsing / Thinking`), and a deduplicated **Recent Files & Commands** list derived from redacted activity events.
-- **Improved Timeline:** Filter pills (`All`, `Coding`, `Terminal`, `Reading`, `Errors`, `Approvals`), elapsed duration between steps, collapsible consecutive duplicate states, and full wrapped target text.
+- **Activity Summary:** Tool calls, error count and error rate, active sub-agents, a proportional state-breakdown bar (`Reading / Coding / Terminal / Browsing / Thinking`), and a deduplicated **Recent Files & Commands** list derived from redacted activity events. Clicking any target row expands all recent calls touching that target with tool, status, description, and timestamp.
+- **Improved Timeline:** Filter pills (`All`, `Coding`, `Terminal`, `Reading`, `Errors`, `Approvals`), elapsed duration between steps, collapsible consecutive duplicate states, and clickable rows that expand full item details (agent description, wrapped redacted command/target detail with Copy, exact timestamp, duration, and exit code).
 
 ### Actions & Controls
 - **Immediate (Web-only):**
@@ -126,7 +126,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - Per-session local alert mute/snooze (overrides global approval chime/notification for a single agent).
   - Export recent activity log (copy Markdown summary or download JSON).
 - **Hub-Enriched (Phase 2):**
-  - Deeper activity ring buffer (`150` entries, up from `30`) with per-tool `durationMs`.
+  - Rich safe activity metadata: redacted agent-authored `description` (`Bash`/`Agent` description, `run_command` `toolSummary`, `invoke_subagent` role, `Read` line range), loopback-only redacted command `detail` (automatically stripped by the hub when `--lan` is enabled), per-tool `durationMs`, `exitCode`, and improved multi-segment command summarization (handling `git -C <dir>` flags and chained `&&` segments).
+  - Deeper activity ring buffer (`150` entries, up from `30`).
   - Manual desk dismissal via `DELETE /api/v1/sessions/:id` so stuck or finished desks can be cleared immediately.
   - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `lastError` / `approvalDetail`.
 - **Bi-Directional Control (Phase 3, managed sessions only):**
