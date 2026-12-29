@@ -297,7 +297,7 @@ fn attaches_to_the_exact_session() {
     );
     assert_eq!(
         tmux.attach_hint(id),
-        format!("tmux -L deskloft-1 attach -t '={}'", &target[1..])
+        format!("tmux -L deskloft-1 -f /dev/null attach -t '{target}'")
     );
 
     // Without a terminal, tmux gets as far as opening one only if the session is found.

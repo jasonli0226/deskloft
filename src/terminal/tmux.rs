@@ -187,10 +187,12 @@ impl Tmux {
     }
 
     /// The attach command for a user's shell. The target is quoted because zsh expands
-    /// words that start with `=`.
+    /// words that start with `=`. Without `-f`, attaching when no server runs would start one
+    /// with the user's configuration.
     pub fn attach_hint(&self, terminal_id: Uuid) -> String {
         let target = session_target(terminal_id);
-        format!("{PROGRAM} -L {} attach -t '{target}'", self.socket)
+        let server = self.server_args().join(" ");
+        format!("{PROGRAM} {server} attach -t '{target}'")
     }
 
     /// Selects the private server and ignores the user's tmux configuration.
