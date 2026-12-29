@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
-import { AGENT_ACCENT, type AgentSession } from "../types";
+import type { AgentSession } from "../types";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
+import { WallBoard } from "./WallBoard";
 
 function createSkyWindowTexture(theme: ResolvedTheme): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -109,104 +110,6 @@ function createSkyWindowTexture(theme: ResolvedTheme): THREE.CanvasTexture {
         }
       });
     }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createWallBoardTexture(sessions: AgentSession[]): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 640;
-  canvas.height = 240;
-  const ctx = canvas.getContext("2d");
-
-  const activeCount = sessions.filter(
-    (s) => s.state !== "offline" && s.state !== "idle"
-  ).length;
-  const hostCount = new Set(sessions.map((s) => s.hostId)).size;
-  const hasAlert = sessions.some(
-    (s) => s.state === "waiting_approval" || s.state === "error"
-  );
-
-  if (ctx) {
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(0, 0, 640, 240);
-
-    // Subtle dashboard grid
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.1)";
-    ctx.lineWidth = 1;
-    for (let x = 32; x < 640; x += 32) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 240);
-      ctx.stroke();
-    }
-
-    // Header bar
-    ctx.fillStyle = "#1e293b";
-    ctx.fillRect(0, 0, 640, 42);
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "700 19px Inter, system-ui, sans-serif";
-    ctx.fillText("DESKLOFT // LIVE LAB TELEMETRY", 22, 27);
-
-    // Live KPI Cards
-    const cards = [
-      {
-        label: "ACTIVE AGENTS",
-        val: `${activeCount} / ${sessions.length}`,
-        color: "#22d39b",
-      },
-      {
-        label: "HOSTS ONLINE",
-        val: `${hostCount} ${hostCount === 1 ? "HOST" : "HOSTS"}`,
-        color: "#38bdf8",
-      },
-      {
-        label: "CLUSTER STATUS",
-        val: hasAlert ? "ATTENTION" : "HEALTHY",
-        color: hasAlert ? "#fbbf24" : "#a855f7",
-      },
-    ];
-    cards.forEach((c, idx) => {
-      const x = 22 + idx * 202;
-      ctx.fillStyle = "#162235";
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-      ctx.lineWidth = 2;
-      ctx.fillRect(x, 56, 188, 76);
-      ctx.strokeRect(x, 56, 188, 76);
-
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "600 11px Inter, system-ui, sans-serif";
-      ctx.fillText(c.label, x + 14, 78);
-
-      ctx.fillStyle = c.color;
-      ctx.font = "700 24px Inter, system-ui, sans-serif";
-      ctx.fillText(c.val, x + 14, 114);
-    });
-
-    // Live Per-Agent Tool Call Bars
-    const maxCalls = Math.max(4, ...sessions.map((s) => s.metrics.toolCalls));
-    const slotW = sessions.length > 0 ? Math.min(144, 588 / sessions.length) : 144;
-    sessions.slice(0, 6).forEach((s, i) => {
-      const x = 26 + i * slotW;
-      const barW = slotW - 20;
-      const ratio = Math.min(1, (s.metrics.toolCalls + 1) / (maxCalls + 1));
-      const barH = Math.max(12, Math.round(ratio * 56));
-      const color = AGENT_ACCENT[s.agentKind];
-
-      ctx.fillStyle = "rgba(30, 41, 59, 0.7)";
-      ctx.fillRect(x, 148, barW, 56);
-
-      ctx.fillStyle = color;
-      ctx.fillRect(x, 204 - barH, barW, barH);
-
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = "600 11px Inter, system-ui, sans-serif";
-      ctx.fillText(`${s.displayName} (${s.metrics.toolCalls})`, x, 224);
-    });
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -472,15 +375,8 @@ export function LoftArchitecture({
   theme: ResolvedTheme;
 }) {
   const palette = LIGHTING_PALETTES[theme];
-  const boardTex = useMemo(() => createWallBoardTexture(sessions), [sessions]);
   const whiteboardTex = useMemo(() => createWhiteboardTexture(), []);
   const skyTex = useMemo(() => createSkyWindowTexture(theme), [theme]);
-
-  useEffect(() => {
-    return () => {
-      boardTex.dispose();
-    };
-  }, [boardTex]);
 
   useEffect(() => {
     return () => {
@@ -523,22 +419,7 @@ export function LoftArchitecture({
         ))}
       </group>
 
-      {/* Live Data-Driven Telemetry Wall Display */}
-      <group position={[-1.4, 2.35, -5.38]}>
-        <RoundedBox args={[4.4, 1.65, 0.1]} radius={0.05} smoothness={3} castShadow>
-          <meshStandardMaterial color="#1e293b" roughness={0.4} />
-        </RoundedBox>
-        <mesh position={[0, 0, 0.056]}>
-          <planeGeometry args={[4.18, 1.48]} />
-          <meshStandardMaterial
-            map={boardTex}
-            emissiveMap={boardTex}
-            emissive="#ffffff"
-            emissiveIntensity={theme === "evening" ? 0.8 : 0.45}
-            roughness={0.3}
-          />
-        </mesh>
-      </group>
+      <WallBoard position={[-1.4, 2.35, -5.38]} sessions={sessions} theme={theme} />
 
       {/* Sticky-Note Sprint Whiteboard */}
       <group position={[3.35, 2.25, -5.38]}>

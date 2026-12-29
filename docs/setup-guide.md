@@ -260,6 +260,14 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
   - Browser notifications require `localhost` or HTTPS; over plain HTTP on a LAN, only the audio chime plays.
 - **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Toggle this button to inspect recently exited sessions.
 
+### Wall Screen
+The screen on the back wall shows who needs you right now, most urgent first:
+
+- **Header:** How many main agents need approval, failed, are working or are idle. It turns amber when an agent needs approval, and red when there are only errors.
+- **Rows:** Up to 4 main agents with name, workspace folder and state. `+N more` counts the rest.
+- **Right column:** Time since the last event for agents that need approval or failed (`4m`), or the number of active sub-agents for working ones (`+2`).
+- A sub-agent that needs approval or failed moves its parent's row up. Offline agents are not shown.
+
 ### Agent Inspector Panel
 - **Layout & Navigation:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a **Wide / Compact** toggle). Use `‹` / `›` (`[` / `]`) to step between visible agents, **Focus** to re-center the 3D camera on the selected desk, and **Mute** to silence approval chimes and desktop notifications for that single session.
 - **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`.
