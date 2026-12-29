@@ -243,6 +243,7 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
 | :--- | :--- |
 | `Space` | Jump to the next agent needing attention (`waiting_approval` or `error`) |
 | `1` – `9` | Focus primary desk #1–#9 |
+| `[` / `]` | Step to previous / next visible agent in the inspector |
 | `Esc` or `0` | Close inspector and reset camera to Overview |
 | `H` | Hide / restore HUD overlays (approval alerts remain active while hidden) |
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { AlertToggle } from "./alerts/AlertToggle";
+import { InspectorPanel } from "./inspector/InspectorPanel";
+import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
 import { LoftScene } from "./scene/LoftScene";
 import {
@@ -8,7 +10,6 @@ import {
   computeLoftLayout,
 } from "./scene/layout.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
-import { AGENT_ACCENT, STATE_COLOR } from "./types";
 
 const TIME_MODES: { id: TimeOfDayMode; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -105,7 +106,23 @@ export function App() {
     selectSession(next.sessionId);
   }, [urgentSessions, selectSession]);
 
-  // Global keyboard shortcuts (Space: next alert, 1-9: desk, Esc/0: reset, H: HUD)
+  const visibleSessionIds = useMemo(
+    () => [
+      ...layout.primaryDesks.map((d) => d.session.sessionId),
+      ...layout.subagentPods.map((p) => p.session.sessionId),
+    ],
+    [layout]
+  );
+
+  const stepSelected = useCallback(
+    (delta: -1 | 1) => {
+      const next = stepSessionId(visibleSessionIds, selectedSessionId, delta);
+      if (next) selectSession(next);
+    },
+    [visibleSessionIds, selectedSessionId, selectSession]
+  );
+
+  // Global keyboard shortcuts (Space: next alert, 1-9: desk, [/]: step, Esc/0: reset, H: HUD)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -128,6 +145,14 @@ export function App() {
         toggleHud();
         return;
       }
+      if (e.key === "[") {
+        stepSelected(-1);
+        return;
+      }
+      if (e.key === "]") {
+        stepSelected(1);
+        return;
+      }
       if (e.key >= "1" && e.key <= "9") {
         const idx = Number(e.key) - 1;
         const desk = layout.primaryDesks[idx];
@@ -144,6 +169,7 @@ export function App() {
     jumpToNextUrgent,
     resetCamera,
     toggleHud,
+    stepSelected,
     layout.primaryDesks,
     selectSession,
   ]);
@@ -158,6 +184,23 @@ export function App() {
   );
   const selectedParent =
     selected?.parentSessionId ? sessionsMap[selected.parentSessionId] : null;
+  const selectedSiblings = useMemo(
+    () =>
+      selected?.parentSessionId
+        ? sessions.filter(
+            (s) =>
+              s.parentSessionId === selected.parentSessionId &&
+              s.sessionId !== selected.sessionId
+          )
+        : [],
+    [selected, sessions]
+  );
+  const selectedStepPosition = useMemo(() => {
+    if (!selectedSessionId || visibleSessionIds.length === 0) return null;
+    const idx = visibleSessionIds.indexOf(selectedSessionId);
+    if (idx === -1) return null;
+    return { index: idx, total: visibleSessionIds.length };
+  }, [selectedSessionId, visibleSessionIds]);
 
   const copyInstallCmd = () => {
     const cmd = "deskloft install-hooks --write";
@@ -292,6 +335,10 @@ export function App() {
             <kbd>1-9</kbd> Desk
           </span>
           <span>
+            <kbd>[</kbd>
+            <kbd>]</kbd> Prev/Next
+          </span>
+          <span>
             <kbd>Esc</kbd> Overview
           </span>
           <span>
@@ -300,139 +347,18 @@ export function App() {
         </div>
       )}
 
-      {/* Right-Side Desk Inspector Drawer */}
+      {/* Right-Side Resizable Agent Inspector Panel */}
       {hudVisible && selected && (
-        <aside className="drawer">
-          <div className="drawer-header">
-            <div>
-              <h2 className="drawer-title">
-                <span
-                  className="dot"
-                  style={{
-                    background: AGENT_ACCENT[selected.agentKind],
-                    marginRight: 8,
-                  }}
-                />
-                {selected.displayName}
-              </h2>
-              <div className="drawer-sub">
-                {selected.hostId} · {selected.workspacePath}
-              </div>
-              {selectedParent && (
-                <button
-                  type="button"
-                  className="link-chip"
-                  onClick={() => selectSession(selectedParent.sessionId)}
-                >
-                  ↑ Parent: {selectedParent.displayName}
-                </button>
-              )}
-            </div>
-            <button className="close-btn" onClick={resetCamera}>
-              ✕
-            </button>
-          </div>
-
-          <div className="meta-grid">
-            <div className="meta-card">
-              <div className="meta-label">State</div>
-              <div
-                className="meta-value"
-                style={{ color: STATE_COLOR[selected.state] }}
-              >
-                {selected.state.replace("_", " ")}
-              </div>
-            </div>
-            <div className="meta-card">
-              <div className="meta-label">Branch</div>
-              <div className="meta-value">{selected.gitBranch ?? "—"}</div>
-            </div>
-            <div className="meta-card">
-              <div className="meta-label">Tool Calls / Errors</div>
-              <div className="meta-value">
-                {selected.metrics.toolCalls} / {selected.metrics.errors}
-              </div>
-            </div>
-            <div className="meta-card">
-              <div className="meta-label">Control Mode</div>
-              <div className="meta-value">{selected.controlMode}</div>
-            </div>
-          </div>
-
-          {selectedChildren.length > 0 && (
-            <div>
-              <div
-                style={{
-                  fontSize: 11,
-                  color: "#94a3b8",
-                  fontWeight: 600,
-                  marginBottom: 6,
-                }}
-              >
-                SUB-AGENTS ({selectedChildren.length})
-              </div>
-              <div className="subagent-list">
-                {selectedChildren.map((child) => (
-                  <button
-                    key={child.sessionId}
-                    type="button"
-                    className="subagent-chip"
-                    onClick={() => selectSession(child.sessionId)}
-                  >
-                    <span
-                      className="dot"
-                      style={{ background: STATE_COLOR[child.state] }}
-                    />
-                    <span>{child.displayName}</span>
-                    <span style={{ color: "#94a3b8" }}>
-                      {child.state.replace("_", " ")}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600 }}>
-            RECENT ACTIVITY (REDACTED)
-          </div>
-          <div className="timeline">
-            {[...selected.recentActivity].reverse().map((item, idx) => (
-              <div className="timeline-item" key={idx}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontWeight: 600,
-                    color: STATE_COLOR[item.state],
-                  }}
-                >
-                  <span>{item.toolName ?? item.state}</span>
-                  <span style={{ color: "#64748b", fontWeight: 400 }}>
-                    {new Date(item.timestamp).toLocaleTimeString()}
-                  </span>
-                </div>
-                {item.target && (
-                  <div style={{ color: "#cbd5e1", marginTop: 2 }}>
-                    {item.target}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div className="cmd-box">
-            <input
-              className="cmd-input"
-              disabled
-              placeholder={
-                selected.controlMode === "readonly"
-                  ? "Read-only desk (launch with `deskloft run` for input)"
-                  : "Command plane lands in Phase 3 (PTY / tmux / RPC)"
-              }
-            />
-          </div>
-        </aside>
+        <InspectorPanel
+          session={selected}
+          parent={selectedParent}
+          childrenSessions={selectedChildren}
+          siblings={selectedSiblings}
+          stepPosition={selectedStepPosition}
+          onSelectSession={selectSession}
+          onStep={stepSelected}
+          onClose={resetCamera}
+        />
       )}
     </>
   );
