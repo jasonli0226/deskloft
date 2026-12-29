@@ -1,6 +1,9 @@
-import { ContactShadows, Grid, OrbitControls, RoundedBox } from "@react-three/drei";
+import { useMemo } from "react";
+import { ContactShadows, Grid, RoundedBox } from "@react-three/drei";
 import { AgentAvatar } from "./AgentAvatar";
-import { DeskStation } from "./DeskStation";
+import { CameraRig } from "./CameraRig";
+import { DeskStation, EmptyDeskStation } from "./DeskStation";
+import { computeLoftLayout, type Vec3 } from "./layout.ts";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 import {
   LOUNGE_ORIGIN,
@@ -8,6 +11,7 @@ import {
   LoftArchitecture,
   LoungeArea,
 } from "./OfficeProps";
+import { SubagentPod } from "./SubagentPod";
 import type { AgentSession } from "../types";
 
 interface LoftSceneProps {
@@ -15,16 +19,8 @@ interface LoftSceneProps {
   selectedSessionId: string | null;
   onSelectSession: (sessionId: string | null) => void;
   theme: ResolvedTheme;
-}
-
-function deskPositionForIndex(index: number): [number, number, number] {
-  const cols = 2;
-  const col = index % cols;
-  const row = Math.floor(index / cols);
-  const staggerX = row % 2 === 1 ? 0.35 : 0;
-  const x = (col - 0.5) * 3.55 - 1.65 + staggerX;
-  const z = (row - 0.5) * 3.45 - 0.1;
-  return [x, 0, z];
+  showOffline: boolean;
+  cameraResetNonce: number;
 }
 
 export function LoftScene({
@@ -32,16 +28,49 @@ export function LoftScene({
   selectedSessionId,
   onSelectSession,
   theme,
+  showOffline,
+  cameraResetNonce,
 }: LoftSceneProps) {
   const palette = LIGHTING_PALETTES[theme];
 
-  const idleOrder = new Map<string, number>();
-  let idleCounter = 0;
-  for (const s of sessions) {
-    if (s.state === "idle") {
-      idleOrder.set(s.sessionId, idleCounter++);
+  const layout = useMemo(
+    () => computeLoftLayout(sessions, showOffline),
+    [sessions, showOffline]
+  );
+
+  // Assign idle primary sessions in order so the first two idle buddies sit on the sofa cushions
+  const idleOrder = useMemo(() => {
+    const map = new Map<string, number>();
+    let counter = 0;
+    for (const desk of layout.primaryDesks) {
+      if (desk.session.state === "idle") {
+        map.set(desk.session.sessionId, counter++);
+      }
     }
-  }
+    return map;
+  }, [layout.primaryDesks]);
+
+  // Resolve 3D world point of currently selected session (desk, lounge sofa, or sub-agent pod)
+  const focusTarget = useMemo<Vec3 | null>(() => {
+    if (!selectedSessionId) return null;
+
+    const primaryIdx = layout.primaryDesks.findIndex(
+      (d) => d.session.sessionId === selectedSessionId
+    );
+    if (primaryIdx !== -1) {
+      const desk = layout.primaryDesks[primaryIdx];
+      if (desk.session.state === "idle") {
+        const spotIndex = idleOrder.get(desk.session.sessionId) ?? primaryIdx;
+        return LOUNGE_SPOTS[spotIndex % LOUNGE_SPOTS.length].position;
+      }
+      return desk.position;
+    }
+
+    const pod = layout.subagentPods.find(
+      (p) => p.session.sessionId === selectedSessionId
+    );
+    return pod ? pod.podPosition : null;
+  }, [selectedSessionId, layout, idleOrder]);
 
   return (
     <>
@@ -72,7 +101,6 @@ export function LoftScene({
         color={palette.fillColor}
       />
 
-      {/* Warm overhead work-zone pendant glow in Evening mode */}
       {theme === "evening" && (
         <pointLight
           position={[-1.4, 3.6, 0.3]}
@@ -128,42 +156,51 @@ export function LoftScene({
       {/* L-Shaped Office Architecture */}
       <LoftArchitecture sessions={sessions} theme={theme} />
 
-      {/* Right-Side Pantry & Lounge Zone with Evening Floor Lamp */}
+      {/* Right-Side Pantry & Lounge Zone */}
       <LoungeArea position={LOUNGE_ORIGIN} theme={theme} />
 
-      {/* Agent Desks + Independent Walking Chibi Buddies */}
-      {sessions.map((session, idx) => {
-        const deskPos = deskPositionForIndex(idx);
-        const spotIndex = idleOrder.get(session.sessionId) ?? idx;
+      {/* Standby Empty Desks when no live agents are running */}
+      {layout.emptyDeskPositions.map((pos, idx) => (
+        <EmptyDeskStation key={`standby-${idx}`} position={pos} />
+      ))}
+
+      {/* Primary Agent Desks + Independent Walking Chibi Buddies */}
+      {layout.primaryDesks.map((desk, idx) => {
+        const spotIndex = idleOrder.get(desk.session.sessionId) ?? idx;
         const loungeSpot = LOUNGE_SPOTS[spotIndex % LOUNGE_SPOTS.length];
         return (
-          <group key={session.sessionId}>
+          <group key={desk.session.sessionId}>
             <DeskStation
-              session={session}
-              position={deskPos}
-              selected={session.sessionId === selectedSessionId}
+              session={desk.session}
+              position={desk.position}
+              selected={desk.session.sessionId === selectedSessionId}
               screenBoost={palette.screenBoost}
-              onSelect={() => onSelectSession(session.sessionId)}
+              onSelect={() => onSelectSession(desk.session.sessionId)}
             />
             <AgentAvatar
-              session={session}
-              deskPosition={deskPos}
+              session={desk.session}
+              deskPosition={desk.position}
               loungeSpot={loungeSpot}
-              onSelect={() => onSelectSession(session.sessionId)}
+              onSelect={() => onSelectSession(desk.session.sessionId)}
             />
           </group>
         );
       })}
 
-      <OrbitControls
-        makeDefault
-        enableDamping
-        dampingFactor={0.08}
-        minDistance={5}
-        maxDistance={24}
-        maxPolarAngle={Math.PI / 2.15}
-        target={[0.25, 0.8, -0.25]}
-      />
+      {/* Compact Sub-Agent Hot-Desk Pods linked by glowing tether arcs */}
+      {layout.subagentPods.map((pod) => (
+        <SubagentPod
+          key={pod.session.sessionId}
+          session={pod.session}
+          parentPosition={pod.parentPosition}
+          podPosition={pod.podPosition}
+          selected={pod.session.sessionId === selectedSessionId}
+          screenBoost={palette.screenBoost}
+          onSelect={() => onSelectSession(pod.session.sessionId)}
+        />
+      ))}
+
+      <CameraRig focusTarget={focusTarget} resetNonce={cameraResetNonce} />
     </>
   );
 }
