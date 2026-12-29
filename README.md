@@ -1,36 +1,66 @@
-# DeskLoft
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="DeskLoft — Real-time 3D virtual office loft for your AI coding agents" width="100%" />
+</p>
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust&logoColor=white)](Cargo.toml)
-[![Three.js / R3F](https://img.shields.io/badge/3D-React%20Three%20Fiber-111111.svg?logo=threedotjs&logoColor=white)](web/package.json)
-[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg)](docs/setup-guide.md)
-[![Local-First](https://img.shields.io/badge/architecture-local--first-2ea44f.svg)](#security-defaults)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust&logoColor=white" alt="Rust" /></a>
+  <a href="web/package.json"><img src="https://img.shields.io/badge/3D-React%20Three%20Fiber-111111.svg?logo=threedotjs&logoColor=white" alt="Three.js / R3F" /></a>
+  <a href="docs/setup-guide.md"><img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg" alt="Platforms" /></a>
+  <a href="#security-defaults"><img src="https://img.shields.io/badge/architecture-local--first-2ea44f.svg" alt="Local-First" /></a>
+</p>
 
 <!-- Dynamic badges to enable once the repository is public and CI/Release workflows are added:
 [![CI](https://github.com/jasonli0226/deskloft/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonli0226/deskloft/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/jasonli0226/deskloft)](https://github.com/jasonli0226/deskloft/releases)
-[![GitHub Stars](https://img.shields.io/github/stars/jasonli0226/deskloft?style=social)](https://github.com/jasonli0226/deskloft/stargazers)
+[![GitHub Stars](https://github.com/jasonli0226/deskloft/stargazers)](https://github.com/jasonli0226/deskloft/stargazers)
 -->
 
 Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **`jas`**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
 
+<p align="center">
+  <img src="docs/assets/deskloft-demo.gif" alt="DeskLoft 3D Loft live demo showing Day overview, Agent Inspector panel with Timeline, and Evening lighting" width="100%" />
+  <br />
+  <em>Live demo (<code>deskloft hub --demo</code>): Day overview &rarr; smooth camera focus + resizable Agent Inspector (Overview &amp; filterable Timeline) &rarr; Evening loft glow.</em>
+</p>
+
+## Highlights
+
+- **Procedural 3D office loft:** Low-poly chibi avatars animate per activity (`thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`), walk to the lounge sofa when `idle`, spawn tethered sub-agent hot-desk pods, and surface urgent sessions on the back-wall status screen — with zero external `.glb` assets.
+- **Auto / Day / Evening lighting:** Smoothly adapts to local time of day or manual toggle, persisted in `localStorage`.
+- **Agent Inspector Panel:** Resizable right-side drawer (`Overview`, filterable `Timeline` with click-to-expand details, and `Sub-Agents` jump list), one-click copy (`cd <workspace>`, resume CLI, session ID, PID), Markdown/JSON activity export, and per-session alert mute.
+- **High-signal approval alerts:** Pulsing amber 3D desk beacons plus opt-in chime and desktop notifications when an agent waits for approval for more than `1.5s`.
+- **Zero-setup local watchers & strict redaction:** Automatically tails Codex, Antigravity, `jas`, and Pi logs read-only, summarizes shell commands without arguments, and scrubs secrets and home paths before state ingestion.
+
 ## Supported Agents
 
-| Agent | Integration | Setup |
-| :--- | :--- | :--- |
-| **Claude Code** | Lifecycle & tool hooks (`deskloft hook`) | One-time `deskloft install-hooks --write` |
-| **Codex CLI** | Read-only `~/.codex/sessions` watcher | Zero setup |
-| **Google Antigravity** | Read-only `~/.gemini/` transcript & summary DB watcher | Zero setup |
-| **`jas` (`jas-agent`)** | Read-only `~/.jas/sessions` event watcher | Zero setup |
-| **Pi Agent (`pi`)** | Read-only `~/.pi/agent/sessions` watcher | Zero setup |
-| **Custom / Any Agent** | Canonical HTTP webhook (`POST /api/v1/events`) | Push JSON events |
+| Agent | Integration | Approval Detection | Setup |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | Lifecycle & tool hooks (`deskloft hook`) | Native (`PermissionRequest`) | One-time `deskloft install-hooks --write` |
+| **Codex CLI** | Read-only `~/.codex/sessions` watcher | Escalated sandbox calls (`3s`) + `request_user_input` | Zero setup |
+| **Google Antigravity** | Read-only `~/.gemini/` transcript & summary DB watcher | Explicit agent questions (`ask_question`) | Zero setup |
+| **`jas` (`jas-agent`)** | Read-only `~/.jas/sessions` event watcher | Inferred (~`2s` when requested tool stalls) | Zero setup |
+| **Pi Agent (`pi`)** | Read-only `~/.pi/agent/sessions` watcher | Activity & error states | Zero setup |
+| **Custom / Any Agent** | Canonical HTTP webhook (`POST /api/v1/events`) | Explicit `approval_requested` event | Push JSON events |
 
 ## Architecture
 
-- **Rust Hub / Node daemon (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, redacts sensitive strings, reduces events into canonical desk states, and broadcasts deltas over WebSockets.
-- **3D Web App (`web/`)**: React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) rendering a procedural low-poly 3D office loft with zero external `.glb` dependencies.
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="DeskLoft System Architecture — Agents, Privacy Boundary, Rust Hub, and 3D Web Client" width="100%" />
+</p>
 
-See [docs/setup-guide.md](docs/setup-guide.md) for the full setup & user manual (installation, all agent setups, UI controls, LAN mode, and troubleshooting), and [docs/design-spec.md](docs/design-spec.md) for the architecture and phased roadmap.
+- **Rust Hub / Node daemon (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, summarizes commands, redacts sensitive strings, reduces events into canonical desk states, and broadcasts WebSocket deltas (`deskloft.v1`).
+- **3D Web App (`web/`)**: React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) rendering the interactive 3D office loft and Agent Inspector.
+
+See [docs/setup-guide.md](docs/setup-guide.md) for the full setup & user manual (installation, all agent setups, UI controls, LAN/Tailscale mode, and troubleshooting), and [docs/design-spec.md](docs/design-spec.md) for the detailed architecture, protocol diagrams, and phased roadmap.
+
+## Activity Lifecycle & State Machine
+
+<p align="center">
+  <img src="docs/assets/state-machine.svg" alt="DeskLoft Canonical Activity State Machine and 3D Loft Lifecycle" width="100%" />
+</p>
+
+Every adapter emits normalized events into 9 canonical states. Rapid tool changes pass through an `800ms` dwell window (delayed, never dropped) to prevent flicker, while `waiting_approval`, `error`, `idle`, and `offline` transition immediately.
 
 ## Quickstart (Demo Mode)
 
@@ -50,7 +80,9 @@ pnpm dev
 
 Open `http://localhost:5173` to watch simulated Claude Code, Codex, Antigravity, and Pi Agent workers animate across the 3D loft.
 
-## Watching Real Claude Code Sessions
+## Watching Real Agents
+
+### Claude Code
 
 ```bash
 cargo install --path .
@@ -59,33 +91,30 @@ deskloft install-hooks            # preview the settings change
 deskloft install-hooks --write    # apply it (existing hooks are kept)
 ```
 
-Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks do nothing. If the hub uses a token, add `--token <token>` (or set `DESKLOFT_TOKEN`) when you run `install-hooks --write`.
+Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks exit silently without blocking. If the hub uses a token, add `--token <token>` (or set `DESKLOFT_TOKEN`) when running `install-hooks --write`.
 
 Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent.
 
-## Watching Antigravity
+### Zero-Setup Local Watchers (Antigravity, Codex, `jas`, Pi)
 
-Nothing to set up. `deskloft hub` reads local Antigravity transcripts under `~/.gemini/` and never changes them. Conversations active in the last 10 minutes appear on start. Use `--no-watch` to turn this off.
+Nothing to set up — `deskloft hub` tails local session logs read-only and never modifies them (pass `--no-watch` to disable all automatic watchers):
 
-Antigravity does not log permission prompts, so a command waiting for permission looks like a running command. Questions the agent asks do show as waiting for approval.
+- **Google Antigravity:** Reads `~/.gemini/antigravity*/brain/` transcripts and `conversation_summaries.db`. Conversations active in the last 10 minutes appear on start. Antigravity does not log command-execution permission prompts (they look like a running command), while explicit questions show as `waiting_approval`.
+- **Codex CLI:** Reads `~/.codex/sessions` (or `$CODEX_HOME/sessions`). Sub-agents appear next to their parent. Escalated commands without a result after 3 seconds and `request_user_input` prompts show as `waiting_approval`.
+- **`jas` (`jas-agent`):** Reads `~/.jas/sessions` (or `$JAS_HOME/sessions`). Chats waiting for approval are detected within ~2 seconds.
+- **Pi Agent (`pi`):** Reads `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions`). Pi does not log exits, so desks go offline 10 minutes after last activity.
 
-## Watching Codex
+## Approval Alerts & Shortcuts
 
-Nothing to set up. `deskloft hub` reads the session logs in `~/.codex/sessions` (or `$CODEX_HOME/sessions`) and never changes them. Sub-agents appear next to their parent. `--no-watch` turns this off too.
+Click **Alerts off** in the top bar to enable approval alerts. When an agent waits for approval for more than `1.5s`, DeskLoft plays a chime and, if the tab is unfocused, shows a browser notification that focuses that desk when clicked (you can also mute individual sessions in the Inspector). Notifications require `localhost` or HTTPS; over plain HTTP on a LAN only the chime works.
 
-Codex does not log permission prompts. A command that asks to run outside the sandbox and has no result after 3 seconds is shown as waiting for approval, so a slow command you already approved looks the same until it finishes. Other prompts look like a running tool.
-
-## Watching jas
-
-Nothing to set up. `deskloft hub` reads the event logs in `~/.jas/sessions` (or `$JAS_HOME/sessions`) and never changes them. Chats waiting for your approval are detected within about two seconds. `--no-watch` turns this off too.
-
-## Watching Pi
-
-Nothing to set up. `deskloft hub` reads the session logs in `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions`) and never changes them. Pi does not log when it exits, so its desk goes offline 10 minutes after the last activity. `--no-watch` turns this off too.
-
-## Approval Alerts
-
-Click **Alerts off** in the top bar to turn alerts on. When an agent waits for approval for more than 1.5 seconds, DeskLoft plays a chime and, if its tab is not focused, shows a browser notification. Clicking the notification selects that desk. The tab must stay open. Notifications need `localhost` or HTTPS; over plain HTTP on a LAN only the chime works.
+| Key | Action |
+| :--- | :--- |
+| `Space` | Jump to the next agent needing attention (`waiting_approval` or `error`) |
+| `1` – `9` | Focus primary desk #1–#9 and open the Agent Inspector |
+| `[` / `]` | Step to previous / next visible agent |
+| `Esc` / `0` | Close inspector and return camera to Overview |
+| `H` | Hide / restore HUD overlays (approval alerts stay active) |
 
 ## Running Tests
 
@@ -97,15 +126,15 @@ cd web && pnpm test && pnpm build
 ## Security Defaults
 
 - `deskloft hub` binds strictly to `127.0.0.1:4517` by default.
-- Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page asks for it; it does not belong in the URL.
-- The redactor scrubs home paths, API keys, bearer tokens, and `.env` assignments before events enter state or leave the host.
+- Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page prompts for the token and sends it via the `deskloft.token.<hex>` WebSocket subprotocol — never in the URL.
+- The redactor scrubs home paths, API keys, bearer tokens, private key headers, and `.env` assignments before events enter state or leave the host.
 
 See [SECURITY.md](SECURITY.md) for the full security model and vulnerability reporting process.
 
 ## Documentation & Community
 
-- [Setup & User Manual](docs/setup-guide.md) — installation, agent setups, LAN/Tailscale mode, UI controls, and troubleshooting
-- [Design Specification & Roadmap](docs/design-spec.md) — architecture, canonical state machine, inspector spec, and phased roadmap
+- [Setup & User Manual](docs/setup-guide.md) — installation, agent setups, LAN/Tailscale topology, UI controls, and troubleshooting
+- [Design Specification & Roadmap](docs/design-spec.md) — architecture, privacy pipeline, canonical state machine, inspector spec, and phased roadmap
 - [Contributing Guide](CONTRIBUTING.md) — development setup, testing requirements, PR workflow, and adding new agent adapters
 - [Security Policy](SECURITY.md) — privacy boundaries, network defaults, and responsible disclosure
 

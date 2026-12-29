@@ -7,7 +7,7 @@ Checklist for flipping `jasonli0226/deskloft` from **private** to **public** and
 ## 1. Pre-Public Audit
 
 - [ ] **Git history check:** Scan commit history for accidental secrets, tokens, personal paths, or internal hostnames.
-- [ ] **Visual preview:** Capture a screenshot or short GIF of the 3D loft (`deskloft hub --demo`) and embed it near the top of `README.md`.
+- [x] **Visual preview:** Capture a screenshot or short GIF of the 3D loft (`deskloft hub --demo`) and embed it near the top of `README.md`. (`docs/assets/deskloft-demo.gif`, plus hero & architecture SVGs in `docs/assets/`.)
 - [ ] **CI workflow:** Add `.github/workflows/ci.yml` running:
   - `cargo test`
   - `cd web && pnpm install --frozen-lockfile && pnpm test && pnpm build`
