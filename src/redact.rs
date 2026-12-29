@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -111,6 +112,17 @@ pub fn redact_text_with_limit(input: &str, max_len: usize) -> String {
     }
 }
 
+/// The path as `redact_text` shows it, or `None` if it does more than shorten the home folder.
+/// Then other paths can look the same.
+pub fn exact_path_text(path: &Path) -> Option<String> {
+    let path = path.to_str()?;
+    let whole = match home_dir_prefix() {
+        Some(home) => path.replace(&home, "~"),
+        None => path.to_string(),
+    };
+    (redact_text(path) == whole).then_some(whole)
+}
+
 fn redact_non_empty(input: &str, max_len: usize) -> Option<String> {
     let cleaned = redact_text_with_limit(input, max_len);
     (!cleaned.is_empty()).then_some(cleaned)
@@ -167,6 +179,7 @@ pub fn redact_event(event: &AgentEvent) -> AgentEvent {
         .and_then(|s| redact_non_empty(s, MAX_DETAIL_LEN));
     next.payload.error_message = next.payload.error_message.as_deref().and_then(redact_error);
     next.payload.workspace_path = next.payload.workspace_path.as_deref().map(redact_text);
+    next.payload.session_folder = next.payload.session_folder.as_deref().map(redact_text);
     next.payload.tool_name = next.payload.tool_name.as_deref().map(redact_text);
     next
 }

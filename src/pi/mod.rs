@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
+use serde_json::Value;
 
 use self::log::Translator;
-use crate::follow::{read_header, Follower, Identity, RECENT};
+use crate::follow::{parse_time, read_header, Follower, Identity, RECENT};
 use crate::model::{AgentEvent, AgentKind};
 use crate::watch::{modified_since, Source};
 
@@ -27,6 +28,7 @@ pub struct PiLogs {
 struct Header {
     id: String,
     cwd: Option<PathBuf>,
+    timestamp: Value,
 }
 
 /// `$PI_CODING_AGENT_DIR/sessions`, or `~/.pi/agent/sessions`.
@@ -85,6 +87,7 @@ impl PiLogs {
             display_name: None,
             parent_session_id: None,
             root: header.cwd,
+            started_at: parse_time(&header.timestamp),
         };
         Follower::open(path.to_path_buf(), Translator::default(), identity, now).map(Some)
     }
@@ -103,6 +106,19 @@ mod tests {
     use crate::model::AgentKind;
     use chrono::Duration;
     use std::fs;
+
+    #[test]
+    fn reports_the_start_time() {
+        let base = std::env::temp_dir().join(format!("deskloft-{}", uuid::Uuid::new_v4()));
+        let folder = base.join("sessions/--w--");
+        fs::create_dir_all(&folder).unwrap();
+        let line = r#"{"type":"session","id":"u1","timestamp":"2026-01-01T00:00:00Z","cwd":"/work"}"#;
+        fs::write(folder.join("2026_u1.jsonl"), format!("{line}\n")).unwrap();
+        let events = PiLogs::new(base.join("sessions"), "h1".into()).poll(Utc::now());
+        fs::remove_dir_all(&base).unwrap();
+        let expected = "2026-01-01T00:00:00Z".parse().unwrap();
+        assert_eq!(events[0].payload.session_started_at, Some(expected));
+    }
 
     #[test]
     fn follows_recent_sessions() {

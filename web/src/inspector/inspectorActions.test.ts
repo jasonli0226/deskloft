@@ -94,6 +94,13 @@ test("buildResumeCommand supports Claude Code and Codex top-level sessions only"
   assert.equal(buildResumeCommand(makeSession({ agentKind: "jas" })), null);
 });
 
+test("buildResumeCommand has no command for desks without a session yet", () => {
+  for (const agentKind of ["claude-code", "codex"] as const) {
+    const session = makeSession({ agentKind, sessionId: "launch:0f7c1f0e" });
+    assert.equal(buildResumeCommand(session), null);
+  }
+});
+
 test("formatActivityMarkdown renders metadata and newest-first activity lines", () => {
   const md = formatActivityMarkdown(makeSession());
   assert.match(md, /# Claude Code \(Claude Code\)/);

@@ -142,15 +142,24 @@ impl Terminals {
     pub async fn refresh(&self) -> Vec<Terminal> {
         let mut last_failure = self.inner.operation.lock().await;
         self.update(&mut last_failure).await;
+        self.all().await
+    }
+
+    /// The terminals as last seen, oldest first. Does not wait for tmux.
+    pub async fn all(&self) -> Vec<Terminal> {
         let mut terminals: Vec<_> = self.inner.known.read().await.values().cloned().collect();
         terminals.sort_by_key(|terminal| (terminal.meta.launched_at, terminal.meta.terminal_id));
         terminals
     }
 
-    /// Starts an agent in `folder`. If this times out but the agent did start, the next
-    /// refresh finds it.
-    pub async fn launch(&self, kind: AgentKind, folder: &str) -> Result<Terminal, LaunchError> {
-        let id = Uuid::new_v4();
+    /// Starts an agent in `folder` as the terminal `id`, which must be new. If this times out
+    /// but the agent did start, the next refresh finds it.
+    pub async fn launch_as(
+        &self,
+        id: Uuid,
+        kind: AgentKind,
+        folder: &str,
+    ) -> Result<Terminal, LaunchError> {
         let environment = self.inner.environment.clone();
         let folder = folder.to_owned();
         let (spec, workspace) =
@@ -311,7 +320,7 @@ fn timed_out() -> io::Error {
 
 /// Runs blocking work on its own thread. After `limit` the caller gets an error, but the
 /// work itself cannot be stopped and may still finish.
-async fn run_blocking<T: Send + 'static>(
+pub(crate) async fn run_blocking<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> io::Result<T> {

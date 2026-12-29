@@ -114,15 +114,20 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
     if args.demo {
         info!("starting synthetic multi-agent demo simulator");
         spawn_demo_simulator(store.clone());
-    } else if !args.no_watch {
-        spawn_watchers(&store);
     }
     tokio::spawn(sweep_periodically(store.clone()));
 
     let control = match control_token {
-        Some(token) => Some(start_control(args.port, token).await),
+        Some(token) => {
+            let terminals = Terminals::new(Tmux::new(format!("deskloft-{}", args.port)));
+            Some(start_control(terminals, &store, token).await)
+        }
         None => None,
     };
+    if !args.demo && !args.no_watch {
+        // After the launched agents are known. A quiet one may send no second event for a link.
+        spawn_watchers(&store);
+    }
     let auth_token = args.hub_token().map(str::to_string);
     let viewers = control.as_ref().map(|control| control.viewers.clone());
     let state = AppState { store, auth_token, control };
@@ -146,15 +151,20 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
     served.map_err(|e| format!("the server stopped: {e}"))
 }
 
-/// Finds the agents of an earlier hub on this port, and then keeps their state up to date.
-async fn start_control(port: u16, (token, generated): ControlToken) -> Control {
-    let terminals = Terminals::new(Tmux::new(format!("deskloft-{port}")));
+/// Finds the agents of an earlier hub on this port and gives them desks. Then keeps both up
+/// to date.
+async fn start_control(
+    terminals: Terminals,
+    store: &LabStore,
+    (token, generated): ControlToken,
+) -> Control {
     let options = terminals.launch_options(Vec::new(), 0).await;
     if !options.is_ok_and(|options| options.tmux) {
         warn!("--control needs tmux 3.2 or newer; agents cannot be launched without it");
     }
     terminals.refresh().await;
-    tokio::spawn(refresh_periodically(terminals.clone()));
+    store.sync_desks(&terminals).await;
+    tokio::spawn(refresh_periodically(store.clone(), terminals.clone()));
     if generated {
         // Not logged, because logs are kept and shared. They go to stderr.
         println!("Control token: {token}");
@@ -162,10 +172,11 @@ async fn start_control(port: u16, (token, generated): ControlToken) -> Control {
     Control::new(terminals, token)
 }
 
-async fn refresh_periodically(terminals: Terminals) {
+async fn refresh_periodically(store: LabStore, terminals: Terminals) {
     loop {
         tokio::time::sleep(REFRESH_INTERVAL).await;
         terminals.refresh().await;
+        store.sync_desks(&terminals).await;
     }
 }
 
@@ -260,6 +271,8 @@ mod tests {
     use tokio::io::AsyncWriteExt;
 
     use super::*;
+    use crate::model::{ActivityState, AgentKind};
+    use crate::terminal::tests::{registry, setup};
     use crate::{Cli, Commands};
 
     const CONTROL_TOKEN: &str = "control-token-0123456789";
@@ -340,5 +353,36 @@ mod tests {
 
         let served = tokio::time::timeout(Duration::from_secs(5), served).await;
         served.expect("still waiting").unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_restarted_hub_has_desks_before_it_serves_and_keeps_them_current() {
+        let Some((server, terminals)) = setup() else {
+            return;
+        };
+        let running = terminals.launch(AgentKind::Jas, "~").await.unwrap();
+        let store = LabStore::with_lan(false, false);
+
+        let restarted = registry(&server, server.tmux.clone());
+        let token = (CONTROL_TOKEN.to_string(), false);
+        let control = start_control(restarted, &store, token).await;
+
+        let desks = store.snapshot().await;
+        assert_eq!(desks.len(), 1);
+        assert_eq!(desks[0].terminal_id, Some(running.meta.terminal_id.to_string()));
+        assert_eq!(desks[0].pid, running.pid);
+
+        // Behind the back of the API, so only the periodic task can notice.
+        control.terminals.launch(AgentKind::Codex, "~").await.unwrap();
+        server.query(&["kill-server"]);
+        let deadline = tokio::time::Instant::now() + 5 * REFRESH_INTERVAL;
+        loop {
+            let desks = store.snapshot().await;
+            if desks.len() == 2 && desks.iter().all(|d| d.state == ActivityState::Offline) {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "{desks:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 }

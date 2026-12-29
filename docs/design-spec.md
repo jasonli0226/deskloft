@@ -187,7 +187,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - Rich safe activity metadata: redacted agent-authored `description` (`Bash`/`Agent` description, `run_command` `toolSummary`, `invoke_subagent` role, `Read` line range), loopback-only redacted command `detail` (automatically stripped by the hub when `--lan` is enabled), per-tool `durationMs`, `exitCode`, and improved multi-segment command summarization (handling `git -C <dir>` flags and chained `&&` segments).
   - Failure reasons: a redacted `errorMessage` (at most 400 characters, keeping the start and the end) on `error` events from the Claude Code, Antigravity, Codex, `jas`, and Pi adapters. It can quote command output, so it is loopback-only like `detail`.
   - Deeper activity ring buffer (`150` entries, up from `30`).
-  - Manual desk dismissal via `DELETE /api/v1/sessions/:id` so stuck or finished desks can be cleared immediately.
+  - Manual desk dismissal via `DELETE /api/v1/sessions/:id` so stuck or finished desks can be cleared immediately. Desks of launched agents answer `409`; they follow their terminal and go when it is removed.
   - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `approvalDetail`.
 - **Bi-Directional Control (Phase 3, managed sessions only):**
   - **New agent** button that launches an agent in a project folder, inside a tmux session owned by the hub.

@@ -35,9 +35,7 @@ pub async fn watch(store: LabStore, mut source: impl Source) {
                 return;
             }
         };
-        for event in events {
-            store.ingest(event).await;
-        }
+        store.ingest_all(events).await;
     }
 }
 

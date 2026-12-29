@@ -23,6 +23,11 @@ impl JsonlTail {
         })
     }
 
+    /// Whether the next line is the first one of the file.
+    pub fn is_at_start(&self) -> bool {
+        self.offset == 0 && !self.skip_first_line
+    }
+
     /// Returns the complete lines added since the last call.
     pub fn read_new(&mut self) -> io::Result<Vec<String>> {
         let mut file = File::open(&self.path)?;

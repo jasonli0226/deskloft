@@ -14,7 +14,7 @@ use crate::auth;
 use crate::control::{control_router, Control};
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
 use crate::origin::guard_origin;
-use crate::state::LabStore;
+use crate::state::{Dismissal, LabStore};
 
 /// Events carry short summaries only, so real ones stay far below this.
 const MAX_EVENT_BYTES: usize = 256 * 1024;
@@ -106,21 +106,25 @@ async fn delete_session_handler(
     if !is_authorized(state.auth_token.as_deref(), &headers) {
         return StatusCode::UNAUTHORIZED;
     }
-    if state.store.remove_session(&session_id).await {
-        StatusCode::NO_CONTENT
-    } else {
-        StatusCode::NOT_FOUND
+    match state.store.remove_session(&session_id).await {
+        Dismissal::Removed => StatusCode::NO_CONTENT,
+        Dismissal::NotFound => StatusCode::NOT_FOUND,
+        // This route needs only the hub token, so it must not hide a running agent.
+        Dismissal::HasTerminal => StatusCode::CONFLICT,
     }
 }
 
+/// Answers with the session, or `null` if the event was ignored.
 async fn ingest_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(event): Json<AgentEvent>,
-) -> Result<(StatusCode, Json<AgentSession>), StatusCode> {
+    Json(mut event): Json<AgentEvent>,
+) -> Result<(StatusCode, Json<Option<AgentSession>>), StatusCode> {
     if !is_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }
+    // Only the hub decides which sessions it can control.
+    event.payload.control_mode = None;
     let session = state.store.ingest(event).await;
     Ok((StatusCode::ACCEPTED, Json(session)))
 }

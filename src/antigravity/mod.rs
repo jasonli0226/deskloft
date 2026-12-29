@@ -20,6 +20,8 @@ use crate::tail::JsonlTail;
 use crate::watch::{modified_since, Source};
 
 const TRANSCRIPT: &str = ".system_generated/logs/transcript.jsonl";
+/// Data folder of `agy`, the only Antigravity program that DeskLoft launches.
+const CLI_FOLDER: &str = "antigravity-cli";
 /// Conversations quiet for longer than this are not picked up.
 const RECENT: Duration = Duration::minutes(10);
 /// How far back to read a conversation that was already going on.
@@ -42,6 +44,12 @@ struct Conversation {
     tail: JsonlTail,
     translator: Translator,
     workspace: Option<PathBuf>,
+    /// Whether this can be a launched agent. Others report no start, so they are never linked.
+    is_cli: bool,
+    /// Time of the first step, if the transcript was read from its beginning.
+    started_at: Option<DateTime<Utc>>,
+    /// Whether an event was sent with the details of the summary.
+    described: bool,
     backfilled: bool,
     last_step_at: DateTime<Utc>,
     /// Time of the last event sent, if any.
@@ -53,7 +61,7 @@ pub fn data_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return Vec::new();
     };
-    ["antigravity", "antigravity-cli", "antigravity-ide"]
+    ["antigravity", CLI_FOLDER, "antigravity-ide"]
         .iter()
         .map(|name| home.join(".gemini").join(name))
         .collect()
@@ -76,6 +84,7 @@ impl Watcher {
         let Ok(entries) = fs::read_dir(self.root.join("brain")) else {
             return;
         };
+        let is_cli = self.root.ends_with(CLI_FOLDER);
         for entry in entries.flatten() {
             let id = entry.file_name().to_string_lossy().into_owned();
             let path = entry.path().join(TRANSCRIPT);
@@ -84,7 +93,7 @@ impl Watcher {
             }
             match JsonlTail::open(path, BACKFILL_BYTES) {
                 Ok(tail) => {
-                    self.conversations.insert(id, Conversation::new(tail, now));
+                    self.conversations.insert(id, Conversation::new(tail, is_cli, now));
                 }
                 Err(error) => tracing::warn!(%error, "cannot open Antigravity transcript"),
             }
@@ -113,8 +122,7 @@ impl Source for Watcher {
 
         let mut events = Vec::new();
         for (id, conversation) in &mut self.conversations {
-            let summary = self.summaries.get(id).cloned().unwrap_or_default();
-            for (timestamp, kind, payload) in conversation.poll(now, &summary) {
+            for (timestamp, kind, payload) in conversation.poll(now, self.summaries.get(id)) {
                 events.push(redact_event(&AgentEvent {
                     event_id: Uuid::new_v4().to_string(),
                     session_id: id.clone(),
@@ -133,37 +141,49 @@ impl Source for Watcher {
 type TimedEvent = (DateTime<Utc>, EventKind, EventPayload);
 
 impl Conversation {
-    fn new(tail: JsonlTail, now: DateTime<Utc>) -> Self {
+    fn new(tail: JsonlTail, is_cli: bool, now: DateTime<Utc>) -> Self {
         Self {
             tail,
             translator: Translator::default(),
             workspace: None,
+            is_cli,
+            started_at: None,
+            described: false,
             backfilled: false,
             last_step_at: now,
             last_event_at: None,
         }
     }
 
-    fn poll(&mut self, now: DateTime<Utc>, summary: &Summary) -> Vec<TimedEvent> {
+    /// `row` is missing until Antigravity has written the summary and it was read.
+    fn poll(&mut self, now: DateTime<Utc>, row: Option<&Summary>) -> Vec<TimedEvent> {
+        let summary = &row.cloned().unwrap_or_default();
         let mut events = self.read_steps(now, summary);
         if !std::mem::replace(&mut self.backfilled, true) && events.len() > BACKFILL_EVENTS {
             events.drain(..events.len() - BACKFILL_EVENTS);
         }
-        if events.is_empty() && self.needs_heartbeat(now, summary) {
+        // The parent and the folder must not wait for the next step of a quiet agent.
+        let has_news = row.is_some() && !self.described && self.last_event_at.is_some();
+        if events.is_empty() && (has_news || self.needs_heartbeat(now, summary)) {
             // Without a state, this only refreshes the time of the last event.
             events.push((now, EventKind::StateChange, self.describe(EventPayload::default(), summary)));
         }
         if !events.is_empty() {
             self.last_event_at = Some(now);
+            self.described |= row.is_some();
         }
         events
     }
 
     fn read_steps(&mut self, now: DateTime<Utc>, summary: &Summary) -> Vec<TimedEvent> {
+        let at_start = self.tail.is_at_start();
         let lines = self.tail.read_new().unwrap_or_else(|error| {
             tracing::debug!(%error, "cannot read Antigravity transcript");
             Vec::new()
         });
+        if let Some(first) = lines.first().filter(|_| at_start && self.is_cli) {
+            self.started_at = serde_json::from_str::<Step>(first).ok().map(|step| step.created_at);
+        }
         let mut events: Vec<TimedEvent> = Vec::new();
         for step in lines.iter().filter_map(|line| serde_json::from_str::<Step>(line).ok()) {
             self.last_step_at = now;
@@ -182,7 +202,9 @@ impl Conversation {
             } else {
                 previous.map_or(step.created_at, |at| at.max(step.created_at))
             };
-            for (kind, payload) in self.translator.translate(step) {
+            let logged_at = Some(step.created_at);
+            for (kind, mut payload) in self.translator.translate(step) {
+                payload.logged_at = logged_at;
                 events.push((timestamp, kind, self.describe(payload, summary)));
             }
         }
@@ -213,123 +235,12 @@ impl Conversation {
         }
         payload.display_name = summary.agent_name.clone();
         payload.parent_session_id = summary.parent_id.clone();
+        payload.session_started_at = self.started_at;
+        // Not `workspace`, which follows the files that the agent touches.
+        payload.session_folder = summary.workspace.clone();
         payload
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::{ActivityState, EventKind};
-    use chrono::Duration;
-    use std::fs::{self, OpenOptions};
-    use std::io::Write;
-
-    struct Fixture {
-        root: PathBuf,
-        repo: PathBuf,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            let base = std::env::temp_dir().join(format!("deskloft-{}", uuid::Uuid::new_v4()));
-            let fixture = Self { root: base.join("antigravity"), repo: base.join("repo") };
-            fs::create_dir_all(fixture.root.join("brain")).unwrap();
-            fs::create_dir_all(fixture.repo.join(".git")).unwrap();
-            fs::write(fixture.repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-            fixture
-        }
-
-        fn write(&self, id: &str, kind: &str, extra: &str) {
-            let dir = self.root.join("brain").join(id).join(".system_generated/logs");
-            fs::create_dir_all(&dir).unwrap();
-            let path = dir.join("transcript.jsonl");
-            let mut file = OpenOptions::new().create(true).append(true).open(path).unwrap();
-            writeln!(
-                file,
-                r#"{{"type":"{kind}","status":"DONE","created_at":"2026-01-01T00:00:00Z"{extra}}}"#
-            )
-            .unwrap();
-        }
-
-        fn read_call(&self) -> String {
-            let path = self.repo.join("src/a.rs").display().to_string();
-            format!(r#","tool_calls":[{{"name":"read_file","args":{{"Path":"{path}"}}}}]"#)
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(self.root.parent().unwrap());
-        }
-    }
-
-    #[test]
-    fn reports_backfill_with_old_times_and_live_steps_with_current_time() {
-        let fixture = Fixture::new();
-        fixture.write("c1", "PLANNER_RESPONSE", &fixture.read_call());
-        let mut watcher = Watcher::new(fixture.root.clone(), "h1".into());
-        let now = Utc::now();
-
-        let first = watcher.poll(now);
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].session_id, "c1");
-        assert_eq!(first[0].host_id, "h1");
-        assert!(first[0].timestamp < now);
-        assert_eq!(first[0].payload.target.as_deref(), Some("src/a.rs"));
-        assert_eq!(first[0].payload.git_branch.as_deref(), Some("main"));
-        assert!(first[0].payload.workspace_path.as_deref().unwrap().ends_with("/repo"));
-
-        assert!(watcher.poll(now).is_empty());
-        fixture.write("c1", "GENERIC", "");
-        let live = watcher.poll(now);
-        assert_eq!(live[0].kind, EventKind::ToolEnd);
-        assert_eq!(live[0].timestamp, now);
-        assert!(live[0].payload.workspace_path.is_some());
-    }
-
-    #[test]
-    fn skips_conversations_that_are_not_recent() {
-        let fixture = Fixture::new();
-        fixture.write("c1", "USER_INPUT", "");
-        let mut watcher = Watcher::new(fixture.root.clone(), "h1".into());
-        assert!(watcher.poll(Utc::now() + Duration::hours(1)).is_empty());
-    }
-
-    #[test]
-    fn links_subagents_to_their_parent() {
-        let fixture = Fixture::new();
-        index::tests::create_database(
-            &fixture.root.join("conversation_summaries.db"),
-            "('c1', '', 'browser', 'p1', 0, '2026')",
-        );
-        fixture.write("c1", "USER_INPUT", "");
-        let events = Watcher::new(fixture.root.clone(), "h1".into()).poll(Utc::now());
-        assert_eq!(events[0].payload.parent_session_id.as_deref(), Some("p1"));
-        assert_eq!(events[0].payload.display_name.as_deref(), Some("browser"));
-    }
-
-    #[test]
-    fn sends_heartbeats_during_long_steps_only_while_running() {
-        for (running, expected) in [(1, 1), (0, 0)] {
-            let fixture = Fixture::new();
-            index::tests::create_database(
-                &fixture.root.join("conversation_summaries.db"),
-                &format!("('c1', '', '', '', {running}, '2026')"),
-            );
-            fixture.write("c1", "USER_INPUT", "");
-            let mut watcher = Watcher::new(fixture.root.clone(), "h1".into());
-            let now = Utc::now();
-            watcher.poll(now);
-            assert!(watcher.poll(now + Duration::seconds(5)).is_empty());
-            let beats = watcher.poll(now + Duration::seconds(20));
-            assert_eq!(beats.len(), expected);
-            if let Some(beat) = beats.first() {
-                assert_eq!(beat.kind, EventKind::StateChange);
-                assert_eq!(beat.payload.state, None::<ActivityState>);
-            }
-            // The running flag can be stale after a crash, so heartbeats stop eventually.
-            assert!(watcher.poll(now + Duration::hours(1)).is_empty());
-        }
-    }
-}
+mod tests;

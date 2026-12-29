@@ -3,6 +3,8 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::terminal::TerminalStatus;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AgentKind {
@@ -100,6 +102,12 @@ pub struct AgentSession {
     pub last_event_at: DateTime<Utc>,
     pub metrics: SessionMetrics,
     pub recent_activity: Vec<ActivityLogItem>,
+    /// The launched agent behind this desk. Only the hub sets this, never an event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_id: Option<String>,
+    /// Set together with `terminal_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_status: Option<TerminalStatus>,
     /// State held back by the dwell window, applied once the window has passed.
     #[serde(skip)]
     pub pending_state: Option<ActivityState>,
@@ -112,6 +120,15 @@ pub struct AgentSession {
     /// Start timestamp of the currently running tool, used to compute duration on completion.
     #[serde(skip)]
     pub active_tool_started_at: Option<DateTime<Utc>>,
+    /// The start according to the agent's own log; `None` if unknown, or if the session ended.
+    #[serde(skip)]
+    pub session_started_at: Option<DateTime<Utc>>,
+    /// See `EventPayload::session_folder`. `None` while it is not known.
+    #[serde(skip)]
+    pub session_folder: Option<String>,
+    /// PID of the launched agent that left this session for another one.
+    #[serde(skip)]
+    pub replaced_in: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +167,16 @@ pub struct EventPayload {
     pub workspace_path: Option<String>,
     pub git_branch: Option<String>,
     pub pid: Option<u32>,
+    /// When the agent started this session, from its own log. Outside clients cannot set it.
+    #[serde(skip)]
+    pub session_started_at: Option<DateTime<Utc>>,
+    /// The folder the session was started in, from the agent's own data. Used to find its
+    /// terminal; `workspace_path` can follow the files that the agent works on.
+    #[serde(skip)]
+    pub session_folder: Option<String>,
+    /// Time in the log line behind this event. `None` for heartbeats and other guesses.
+    #[serde(skip)]
+    pub logged_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
