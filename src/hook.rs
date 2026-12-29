@@ -13,7 +13,7 @@ use std::time::Duration;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::claude::{map_hook, HookInput};
+use crate::claude::{map_hooks, HookInput};
 use crate::model::{AgentEvent, AgentKind};
 use crate::process::claude_ancestor_pid;
 use crate::redact::redact_event;
@@ -35,32 +35,45 @@ fn forward_stdin(port: u16, token: Option<&str>) -> Result<(), String> {
     io::stdin()
         .read_to_string(&mut raw)
         .map_err(|e| format!("cannot read stdin: {e}"))?;
-    let mut event = build_event(&raw).ok_or("payload ignored")?;
+    let mut events = build_events(&raw);
 
     // Process lookup spawns `ps`, so do it once per session or prompt, not per tool call.
-    if event.payload.tool_name.is_none() {
-        event.payload.pid = claude_ancestor_pid();
+    if events.iter().any(|event| event.payload.tool_name.is_none()) {
+        let pid = claude_ancestor_pid();
+        for event in &mut events {
+            event.payload.pid = pid;
+        }
     }
-    post_event(port, token, &event)
+    events.iter().try_for_each(|event| post_event(port, token, event))
 }
 
-pub fn build_event(raw: &str) -> Option<AgentEvent> {
-    let input: HookInput = serde_json::from_str(raw).ok()?;
+pub fn build_events(raw: &str) -> Vec<AgentEvent> {
+    let Ok(input) = serde_json::from_str::<HookInput>(raw) else {
+        return Vec::new();
+    };
     if input.session_id.is_empty() {
-        return None;
+        return Vec::new();
     }
-    let (kind, mut payload) = map_hook(&input)?;
-    payload.git_branch = input.cwd.as_deref().and_then(|cwd| git_branch(Path::new(cwd)));
+    let git_branch = input.cwd.as_deref().and_then(|cwd| git_branch(Path::new(cwd)));
+    let host_id = host_name();
+    let timestamp = Utc::now();
 
-    Some(redact_event(&AgentEvent {
-        event_id: Uuid::new_v4().to_string(),
-        session_id: input.session_id,
-        host_id: host_name(),
-        agent_kind: AgentKind::ClaudeCode,
-        timestamp: Utc::now(),
-        kind,
-        payload,
-    }))
+    map_hooks(&input)
+        .into_iter()
+        .map(|mapped| {
+            let mut payload = mapped.payload;
+            payload.git_branch = git_branch.clone();
+            redact_event(&AgentEvent {
+                event_id: Uuid::new_v4().to_string(),
+                session_id: mapped.session_id,
+                host_id: host_id.clone(),
+                agent_kind: AgentKind::ClaudeCode,
+                timestamp,
+                kind: mapped.kind,
+                payload,
+            })
+        })
+        .collect()
 }
 
 pub fn host_name() -> String {
@@ -128,7 +141,7 @@ mod tests {
 
     #[test]
     fn builds_event_without_arguments() {
-        let event = build_event(RAW).unwrap();
+        let event = build_events(RAW).remove(0);
         assert_eq!(event.session_id, "s1");
         assert_eq!(event.payload.target.as_deref(), Some("cargo test"));
         assert!(!serde_json::to_string(&event).unwrap().contains("hunter2"));
@@ -136,8 +149,8 @@ mod tests {
 
     #[test]
     fn ignores_malformed_or_anonymous_input() {
-        assert!(build_event("not json").is_none());
-        assert!(build_event(r#"{"hook_event_name":"Stop"}"#).is_none());
+        assert!(build_events("not json").is_empty());
+        assert!(build_events(r#"{"hook_event_name":"Stop"}"#).is_empty());
     }
 
     #[test]
@@ -167,7 +180,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(listener, app).await });
 
-        let event = build_event(RAW).unwrap();
+        let event = build_events(RAW).remove(0);
         let (ok, denied) = tokio::task::spawn_blocking(move || {
             (post_event(port, Some("t0k"), &event), post_event(port, None, &event))
         })

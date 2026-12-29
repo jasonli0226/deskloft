@@ -16,6 +16,8 @@ const BUSY_IDLE_AFTER_SECS: i64 = 900;
 const OFFLINE_AFTER_SECS: i64 = 600;
 /// Measured from the last event, so decayed sessions stay visible as offline for 5 minutes.
 const REMOVE_AFTER_SECS: i64 = 900;
+/// Sub-agents are short-lived, so their desks are cleared soon after they finish.
+const REMOVE_CHILD_AFTER_SECS: i64 = 30;
 const MAX_RECENT_ACTIVITY: usize = 30;
 
 /// Maps raw agent tool names into canonical DeskLoft activity states.
@@ -150,19 +152,37 @@ impl LabStore {
             let mut guard = self.sessions.write().await;
             guard.retain(|session_id, session| {
                 let elapsed = now.signed_duration_since(session.last_event_at);
+                let limit = match session.parent_session_id {
+                    Some(_) => REMOVE_CHILD_AFTER_SECS,
+                    None => REMOVE_AFTER_SECS,
+                };
                 let expired = session.state == ActivityState::Offline
-                    && elapsed >= Duration::seconds(REMOVE_AFTER_SECS);
+                    && elapsed >= Duration::seconds(limit);
                 if expired {
                     removed.push(session_id.clone());
                 }
                 !expired
             });
+            let ended: HashSet<String> = guard
+                .values()
+                .filter(|s| s.state == ActivityState::Offline)
+                .map(|s| s.session_id.clone())
+                .collect();
             for session in guard.values_mut() {
                 let elapsed = now.signed_duration_since(session.last_event_at);
-                let next_state = decayed_state(session, elapsed, local);
+                let parent_ended = session
+                    .parent_session_id
+                    .as_ref()
+                    .is_some_and(|parent| ended.contains(parent));
+                let next_state = if parent_ended {
+                    ActivityState::Offline
+                } else {
+                    decayed_state(session, elapsed, local)
+                };
 
                 if next_state != session.state {
                     session.state = next_state;
+                    session.pending_state = None;
                     if matches!(next_state, ActivityState::Idle | ActivityState::Offline) {
                         session.active_tool = None;
                     }
@@ -203,9 +223,11 @@ fn decayed_state(
     if alive == Some(false) {
         return ActivityState::Offline;
     }
+    // Sub-agents share the parent's process, so it says nothing about an idle one.
+    let kept_alive = alive == Some(true) && session.parent_session_id.is_none();
     match session.state {
         ActivityState::Idle
-            if alive.is_none() && elapsed >= Duration::seconds(OFFLINE_AFTER_SECS) =>
+            if !kept_alive && elapsed >= Duration::seconds(OFFLINE_AFTER_SECS) =>
         {
             ActivityState::Offline
         }
@@ -531,5 +553,59 @@ mod tests {
 
         tokio::time::sleep(MIN_STATE_DWELL + std::time::Duration::from_millis(200)).await;
         assert_eq!(store.snapshot().await[0].state, ActivityState::Terminal);
+    }
+
+    fn child_event(kind: EventKind, state: Option<ActivityState>, ts: DateTime<Utc>) -> AgentEvent {
+        let mut event = sample_event("s1:a1", kind, None, ts);
+        event.payload.parent_session_id = Some("s1".into());
+        event.payload.pid = Some(42);
+        event.payload.state = state;
+        event
+    }
+
+    fn alive_42() -> LocalProcesses {
+        LocalProcesses {
+            host_id: "ubuntu-dev".into(),
+            live: HashSet::from([42]),
+        }
+    }
+
+    #[tokio::test]
+    async fn child_goes_offline_with_its_parent_but_survives_parent_idle() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        let mut idle = sample_event("s1", EventKind::StateChange, None, t0);
+        idle.payload.state = Some(ActivityState::Idle);
+        store.ingest(idle).await;
+        store.ingest(child_event(EventKind::SessionStart, None, t0)).await;
+        store.sweep_stale(t0, Some(&alive_42())).await;
+        assert_eq!(store.snapshot().await[1].state, ActivityState::Thinking);
+
+        store.ingest(sample_event("s1", EventKind::SessionEnd, None, t0)).await;
+        store.sweep_stale(t0, Some(&alive_42())).await;
+        assert_eq!(store.snapshot().await[1].state, ActivityState::Offline);
+    }
+
+    #[tokio::test]
+    async fn idle_child_times_out_even_if_the_shared_process_lives() {
+        let event = child_event(EventKind::StateChange, Some(ActivityState::Idle), Utc::now());
+        assert_eq!(
+            state_after_sweep(event, OFFLINE_AFTER_SECS, Some(&alive_42())).await,
+            ActivityState::Offline
+        );
+    }
+
+    #[tokio::test]
+    async fn finished_child_is_removed_quickly() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        store.ingest(sample_event("s1", EventKind::SessionEnd, None, t0)).await;
+        store.ingest(child_event(EventKind::SessionEnd, None, t0)).await;
+        store.sweep_stale(t0 + Duration::seconds(29), None).await;
+        assert_eq!(store.snapshot().await.len(), 2);
+        store.sweep_stale(t0 + Duration::seconds(30), None).await;
+        let left = store.snapshot().await;
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].session_id, "s1");
     }
 }

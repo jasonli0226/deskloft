@@ -20,7 +20,16 @@ pub struct HookInput {
     pub tool_name: Option<String>,
     pub tool_input: Value,
     pub is_interrupt: bool,
+    pub agent_id: Option<String>,
     pub agent_type: Option<String>,
+}
+
+/// One canonical event and the session it belongs to.
+#[derive(Debug, PartialEq)]
+pub struct MappedEvent {
+    pub session_id: String,
+    pub kind: EventKind,
+    pub payload: EventPayload,
 }
 
 /// Hook events DeskLoft subscribes to; `install-hooks` registers exactly these.
@@ -42,8 +51,51 @@ pub const HOOK_EVENTS: &[&str] = &[
     "SessionEnd",
 ];
 
+/// Maps one hook to events; empty when the hook carries no activity signal.
+/// Hooks fired inside a sub-agent go to its own child session, not to the parent.
+pub fn map_hooks(input: &HookInput) -> Vec<MappedEvent> {
+    let Some((kind, payload)) = map_hook(input) else {
+        return Vec::new();
+    };
+    let parent_id = &input.session_id;
+    let Some(agent_id) = input.agent_id.as_deref().filter(|id| !id.is_empty()) else {
+        return vec![MappedEvent { session_id: parent_id.clone(), kind, payload }];
+    };
+    // Claude Code's internal agents have no type and are not worth a desk.
+    let Some(agent_type) = input.agent_type.clone().filter(|name| !name.is_empty()) else {
+        return Vec::new();
+    };
+
+    let parent = MappedEvent {
+        session_id: parent_id.clone(),
+        kind,
+        payload: payload.clone(),
+    };
+    let child = |kind, state| MappedEvent {
+        session_id: format!("{parent_id}:{agent_id}"),
+        kind,
+        payload: EventPayload {
+            state,
+            display_name: Some(agent_type),
+            parent_session_id: Some(parent_id.clone()),
+            ..payload
+        },
+    };
+    match kind {
+        EventKind::SubagentSpawn => {
+            let started = child(EventKind::SessionStart, Some(ActivityState::Thinking));
+            vec![parent, started]
+        }
+        EventKind::SubagentEnd => vec![child(EventKind::SessionEnd, None), parent],
+        _ => {
+            let state = parent.payload.state;
+            vec![child(kind, state)]
+        }
+    }
+}
+
 /// Returns the event kind and payload, or `None` when the hook carries no activity signal.
-pub fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
+fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
     use ActivityState::{Idle, Thinking};
 
     let (kind, state) = match input.hook_event_name.as_str() {
@@ -189,6 +241,78 @@ mod tests {
         // Internal agents stop without a matching start.
         assert!(map(json!({"hook_event_name": "SubagentStop", "agent_type": ""})).is_none());
         assert!(map(json!({"hook_event_name": "SomethingNew"})).is_none());
+    }
+
+    fn mapped(value: Value) -> Vec<MappedEvent> {
+        map_hooks(&serde_json::from_value(value).unwrap())
+    }
+
+    #[test]
+    fn subagent_lifecycle_updates_parent_and_child() {
+        let hook = |event: &str| {
+            mapped(json!({
+                "session_id": "s1", "hook_event_name": event, "cwd": "/work",
+                "agent_id": "a1", "agent_type": "Explore",
+            }))
+        };
+        let summary = |events: &[MappedEvent]| -> Vec<(String, EventKind)> {
+            events.iter().map(|e| (e.session_id.clone(), e.kind)).collect()
+        };
+
+        let start = hook("SubagentStart");
+        assert_eq!(
+            summary(&start),
+            [
+                ("s1".into(), EventKind::SubagentSpawn),
+                ("s1:a1".into(), EventKind::SessionStart)
+            ]
+        );
+        let child = &start[1].payload;
+        assert_eq!(child.parent_session_id.as_deref(), Some("s1"));
+        assert_eq!(child.display_name.as_deref(), Some("Explore"));
+        assert_eq!(child.state, Some(ActivityState::Thinking));
+        assert_eq!(child.workspace_path.as_deref(), Some("/work"));
+        assert_eq!(start[0].payload.display_name, None);
+
+        assert_eq!(
+            summary(&hook("SubagentStop")),
+            [
+                ("s1:a1".into(), EventKind::SessionEnd),
+                ("s1".into(), EventKind::SubagentEnd)
+            ]
+        );
+    }
+
+    #[test]
+    fn subagent_tools_belong_to_the_child_only() {
+        let events = mapped(json!({
+            "session_id": "s1", "hook_event_name": "PreToolUse", "agent_id": "a1",
+            "agent_type": "Explore", "tool_name": "Bash",
+            "tool_input": {"command": "cargo test hunter2"},
+        }));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].session_id, "s1:a1");
+        assert_eq!(events[0].payload.parent_session_id.as_deref(), Some("s1"));
+        assert_eq!(events[0].payload.target.as_deref(), Some("cargo test"));
+    }
+
+    #[test]
+    fn main_session_started_with_an_agent_type_is_not_a_child() {
+        let events = mapped(json!({
+            "session_id": "s1", "hook_event_name": "PreToolUse", "agent_type": "reviewer",
+        }));
+        assert_eq!(events[0].session_id, "s1");
+        assert_eq!(events[0].payload.parent_session_id, None);
+    }
+
+    #[test]
+    fn internal_agents_are_ignored() {
+        for event in ["SubagentStart", "PreToolUse", "SubagentStop"] {
+            let events = mapped(json!({
+                "session_id": "s1", "hook_event_name": event, "agent_id": "a1", "agent_type": "",
+            }));
+            assert!(events.is_empty(), "{event}");
+        }
     }
 
     #[test]
