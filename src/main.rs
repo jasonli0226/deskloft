@@ -148,7 +148,7 @@ async fn main() {
             let bind_ip = if lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
             let addr = SocketAddr::from((bind_ip, port));
 
-            let store = LabStore::new(demo);
+            let store = LabStore::with_lan(demo, lan);
             if demo {
                 info!("starting synthetic multi-agent demo simulator");
                 spawn_demo_simulator(store.clone());
