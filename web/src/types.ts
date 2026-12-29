@@ -30,6 +30,10 @@ export interface ActivityLogItem {
   state: ActivityState;
   toolName?: string;
   target?: string;
+  description?: string;
+  detail?: string;
+  durationMs?: number;
+  exitCode?: number;
 }
 
 export interface AgentSession {

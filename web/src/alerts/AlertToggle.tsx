@@ -9,6 +9,7 @@ import {
   unlockAudio,
 } from "./alertEffects";
 import { createAttentionTracker } from "./attention";
+import { isSessionMuted } from "./mutedSessions";
 
 const ALERTS_KEY = "deskloft.alerts";
 
@@ -44,6 +45,7 @@ export function AlertToggle() {
         showNotification(session, useLabStore.getState().selectSession);
       },
       onResolved: closeNotification,
+      isMuted: isSessionMuted,
     });
     const unsubscribe = useLabStore.subscribe((state, previous) => {
       if (state.sessions !== previous.sessions) tracker.update(state.sessions);
