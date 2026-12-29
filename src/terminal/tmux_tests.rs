@@ -3,37 +3,17 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use super::test_server::{words, TestServer};
+use super::test_server::{read_when_written, wait_until, words, TestServer};
 use super::*;
-use crate::process::live_pids;
+use crate::process::is_running;
 
-const WAIT_LIMIT: Duration = Duration::from_secs(5);
-const POLL_INTERVAL: Duration = Duration::from_millis(20);
-/// Set for the copy of the test binary that runs with secrets in its environment.
-const SECRETS_CHILD: &str = "DESKLOFT_TEST_SECRETS_CHILD";
 /// Writes atomically, so a reader never sees a partial file.
 const SAVE_PWD: &str = r#"pwd -P > "$0.tmp" && mv "$0.tmp" "$0"; exec cat"#;
-const SAVE_ENV: &str = r#"env > "$0.tmp" && mv "$0.tmp" "$0"; exec cat"#;
+/// Reports when the trap is set. Outlives its terminal, but not the test's folder.
+const IGNORE_HANGUP: &str = r#"trap '' HUP; : > "$0"; while [ -e "$0" ]; do sleep 0.1; done"#;
 const SAVE_ARGS: &str = r#"printf '%s\n' "$@" > "$0.tmp" && mv "$0.tmp" "$0"; exec cat"#;
-
-fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
-    let deadline = Instant::now() + WAIT_LIMIT;
-    while !ready() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(POLL_INTERVAL);
-    }
-}
-
-fn read_when_written(file: &Path) -> String {
-    wait_until("the agent's output", || file.exists());
-    fs::read_to_string(file).unwrap()
-}
-
-fn is_alive(pid: u32) -> bool {
-    live_pids(&[pid]).unwrap().contains(&pid)
-}
 
 fn contains_file(dir: &Path, name: &str) -> bool {
     fs::read_dir(dir).unwrap().any(|entry| {
@@ -55,7 +35,7 @@ fn launch_is_listed_with_its_metadata() {
     assert_eq!(panes.len(), 1);
     assert_eq!(panes[0].meta, meta);
     assert!(!panes[0].dead);
-    assert!(is_alive(panes[0].pid));
+    assert_eq!(is_running(panes[0].pid), Some(true));
 }
 
 #[test]
@@ -149,55 +129,6 @@ fn refuses_programs_it_cannot_run_directly() {
 }
 
 #[test]
-fn hides_the_control_token() {
-    if std::env::var_os(SECRETS_CHILD).is_some() {
-        return check_agent_environment();
-    }
-    // Skips or fails here when tmux is missing.
-    let Some(_server) = TestServer::new() else {
-        return;
-    };
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "terminal::tmux::tests::hides_the_control_token",
-            "--nocapture",
-        ])
-        .env(SECRETS_CHILD, "1")
-        .env("DESKLOFT_TOKEN", "telemetry-value")
-        .env("DESKLOFT_CONTROL_TOKEN", "control-value")
-        .env("CLAUDECODE", "1")
-        .env("TMUX", "/nowhere,1,0")
-        .env("TMUX_PANE", "%987")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stdout}{stderr}");
-    assert!(stdout.contains("1 passed"), "{stdout}");
-}
-
-/// Runs in a child process, so that no other test sees these variables.
-fn check_agent_environment() {
-    let server = TestServer::new().unwrap();
-    let out = server.launch_script(&server.meta(), SAVE_ENV, &[]);
-    let agent = read_when_written(&out);
-    let global = server.query(&["show-environment", "-g"]);
-    for env in [&agent, &global] {
-        assert!(env.contains("DESKLOFT_TOKEN=telemetry-value"));
-        for hidden in [
-            "DESKLOFT_CONTROL_TOKEN",
-            "control-value",
-            "CLAUDECODE",
-            "/nowhere",
-            "%987",
-        ] {
-            assert!(!env.contains(hidden), "{hidden}");
-        }
-    }
-}
-
-#[test]
 fn ctrl_b_is_not_a_prefix() {
     let Some(server) = TestServer::new() else {
         return;
@@ -221,14 +152,48 @@ fn kill_ends_the_agent() {
     let other = server.launch(&["/bin/cat"]);
     let pid = server.pane(&meta).pid;
 
+    let start = Instant::now();
     server.tmux.kill(meta.terminal_id).unwrap();
 
-    wait_until("the agent is gone", || !is_alive(pid));
+    assert!(start.elapsed() < EXIT_GRACE, "{:?}", start.elapsed());
+    assert_eq!(is_running(pid), Some(false));
     server.tmux.kill(meta.terminal_id).unwrap();
     let left = server.panes();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].meta, other);
-    assert!(is_alive(left[0].pid));
+    assert_eq!(is_running(left[0].pid), Some(true));
+}
+
+#[test]
+fn kill_ends_an_agent_that_ignores_hangup() {
+    let Some(server) = TestServer::new() else {
+        return;
+    };
+    let meta = server.meta();
+    let ready = server.launch_script(&meta, IGNORE_HANGUP, &[]);
+    read_when_written(&ready);
+    let pid = server.pane(&meta).pid;
+
+    server.tmux.kill(meta.terminal_id).unwrap();
+
+    assert_eq!(is_running(pid), Some(false));
+}
+
+#[test]
+fn never_signals_the_old_pid_of_an_exited_agent() {
+    let Some(server) = TestServer::new() else {
+        return;
+    };
+    let running = server.launch(&["/bin/cat"]);
+    let exited = server.launch(&["/bin/sh", "-c", "exit 3"]);
+    wait_until("the pane is dead", || server.pane(&exited).dead);
+
+    let pid = |meta: &TerminalMeta| server.tmux.running_pid(meta.terminal_id).unwrap();
+    assert_eq!(pid(&running), Some(server.pane(&running).pid));
+    assert_eq!(pid(&exited), None);
+
+    server.tmux.kill(exited.terminal_id).unwrap();
+    assert_eq!(server.panes().len(), 1);
 }
 
 #[test]

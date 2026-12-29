@@ -1,8 +1,12 @@
 //! A private tmux server for tests.
 
 use std::fs;
+use std::time::Instant;
 
 use super::*;
+
+const WAIT_LIMIT: Duration = Duration::from_secs(5);
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// A private tmux server and a temporary folder, both removed on drop.
 pub struct TestServer {
@@ -89,4 +93,17 @@ impl Drop for TestServer {
 
 pub fn words(args: &[&str]) -> Vec<OsString> {
     args.iter().map(OsString::from).collect()
+}
+
+pub fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(POLL_INTERVAL);
+    }
+}
+
+pub fn read_when_written(file: &Path) -> String {
+    wait_until("the agent's output", || file.exists());
+    fs::read_to_string(file).unwrap()
 }

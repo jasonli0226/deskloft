@@ -7,13 +7,14 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::model::AgentKind;
+use crate::process::{force_kill, is_running};
 
 /// Variables that neither tmux nor an agent may inherit from the hub. `DESKLOFT_TOKEN` is
 /// not listed, because agent hooks need it to report to the hub.
@@ -27,7 +28,7 @@ const ENV_PROGRAM: &str = "/usr/bin/env";
 /// Set on the agent's own pane, so panes that are split from it are not listed.
 const META_OPTION: &str = "@deskloft_meta";
 const LIST_FORMAT: &str = "#{session_name}|#{pane_pid}|#{pane_dead}|#{@deskloft_meta}";
-const OPTIONS: [(&str, &str); 9] = [
+const OPTIONS: [(&str, &str); 10] = [
     ("remain-on-exit", "on"),
     ("status", "off"),
     ("mouse", "on"),
@@ -37,10 +38,16 @@ const OPTIONS: [(&str, &str); 9] = [
     ("prefix", "None"),
     ("prefix2", "None"),
     ("default-terminal", "tmux-256color"),
+    // The server keeps the environment of the first launch. This refreshes the token for
+    // each new session. The index leaves tmux's defaults, such as SSH_AUTH_SOCK, in place.
+    ("update-environment[100]", "DESKLOFT_TOKEN"),
 ];
 /// How often, and how long apart, to retry when the server exits during a command.
 const EXIT_RETRIES: u32 = 10;
 const EXIT_RETRY_DELAY: Duration = Duration::from_millis(20);
+/// How long an agent may take to end after a hangup, and again after SIGKILL.
+const EXIT_GRACE: Duration = Duration::from_secs(2);
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// A private tmux server, named by its socket.
 #[derive(Clone)]
@@ -92,7 +99,8 @@ impl Tmux {
     }
 
     /// Starts `argv` in a new session, in the folder `meta.workspace`. The program must be
-    /// an absolute path.
+    /// an absolute path. Check `version_ok` first: a missing tmux and a missing folder both
+    /// give `NotFound`.
     pub fn launch(&self, meta: &TerminalMeta, argv: &[OsString]) -> io::Result<()> {
         let agent = agent_command(argv)?;
         let encoded = to_hex(&serde_json::to_vec(meta)?);
@@ -139,13 +147,30 @@ impl Tmux {
         }
     }
 
-    /// Ends the session and hangs up its agent. A session that is already gone is fine.
+    /// Ends the session and its agent, by force if the agent ignores the hangup. A session
+    /// that is already gone is fine. Fails if the agent still runs afterwards.
     pub fn kill(&self, terminal_id: Uuid) -> io::Result<()> {
+        let agent = self.running_pid(terminal_id)?;
         let args = ["kill-session", "-t", &session_target(terminal_id)].map(OsString::from);
         match self.run(&args, None)? {
-            Reply::Refused(reason) if !means_no_session(&reason) => Err(io::Error::other(reason)),
-            _ => Ok(()),
+            Reply::Refused(reason) if !means_no_session(&reason) => {
+                return Err(io::Error::other(reason));
+            }
+            _ => {}
         }
+        agent.map_or(Ok(()), end_process)
+    }
+
+    /// The agent's process, or `None` if it has exited. The PID of a dead pane is never
+    /// returned, because another process may have it by now.
+    fn running_pid(&self, terminal_id: Uuid) -> io::Result<Option<u32>> {
+        let Listing::Panes(panes) = self.list()? else {
+            return Ok(None);
+        };
+        let mut running = panes.iter().filter(|pane| !pane.dead);
+        Ok(running
+            .find(|pane| pane.meta.terminal_id == terminal_id)
+            .map(|pane| pane.pid))
     }
 
     /// The command that shows the terminal, to be run in a PTY without `REMOVED_ENV`.
@@ -212,6 +237,30 @@ fn tmux_command() -> Command {
         command.env_remove(name);
     }
     command
+}
+
+/// Waits for a process that was hung up, and kills it if it does not end.
+fn end_process(pid: u32) -> io::Result<()> {
+    if ends_in_time(pid)? {
+        return Ok(());
+    }
+    force_kill(pid)?;
+    if ends_in_time(pid)? {
+        return Ok(());
+    }
+    Err(io::Error::other(format!("process {pid} survived SIGKILL")))
+}
+
+fn ends_in_time(pid: u32) -> io::Result<bool> {
+    let deadline = Instant::now() + EXIT_GRACE;
+    loop {
+        match is_running(pid) {
+            Some(false) => return Ok(true),
+            Some(true) if Instant::now() >= deadline => return Ok(false),
+            Some(true) => thread::sleep(EXIT_POLL_INTERVAL),
+            None => return Err(io::Error::other(format!("cannot check process {pid}"))),
+        }
+    }
 }
 
 fn session_name(terminal_id: Uuid) -> String {
@@ -310,6 +359,9 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+#[cfg(test)]
+#[path = "tmux_env_tests.rs"]
+mod env_tests;
 #[cfg(test)]
 #[path = "tmux_test_server.rs"]
 mod test_server;
