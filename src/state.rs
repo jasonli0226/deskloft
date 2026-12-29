@@ -358,6 +358,10 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     }
 
     session.last_event_at = event.timestamp;
+    let is_heartbeat = event.kind == EventKind::StateChange && event.payload.state.is_none();
+    if is_heartbeat && existing.is_some() {
+        return session;
+    }
     session.recent_activity.push(ActivityLogItem {
         timestamp: event.timestamp,
         state: desired_state,
@@ -607,5 +611,18 @@ mod tests {
         let left = store.snapshot().await;
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].session_id, "s1");
+    }
+
+    #[tokio::test]
+    async fn heartbeat_extends_activity_without_logging_it() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+        store.ingest(sample_event("s1", EventKind::ToolEnd, None, t0)).await;
+        let beat = sample_event("s1", EventKind::StateChange, None, t0 + Duration::seconds(25));
+        store.ingest(beat).await;
+        store.sweep_stale(t0 + Duration::seconds(40), None).await;
+        let session = &store.snapshot().await[0];
+        assert_eq!(session.state, ActivityState::Thinking);
+        assert_eq!(session.recent_activity.len(), 1);
     }
 }

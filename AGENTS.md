@@ -12,6 +12,9 @@
 - `src/origin.rs` — Host/Origin guard applied to every HTTP and WebSocket request.
 - `src/state.rs` — State store, tool-to-activity classification, debounce/TTL rules, and broadcast channel.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
+- `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
+- `src/tail.rs` — Incremental JSONL reader shared by transcript adapters.
+- `src/git.rs` — Repository root and branch lookup without spawning `git`.
 - `src/command_summary.rs` — Reduces shell commands to program + subcommand; arguments never leave the hook.
 - `src/hook.rs` — `deskloft hook`: forwards one payload to the local hub; must stay fast, silent and non-blocking.
 - `src/install.rs` — `deskloft install-hooks`: edits Claude Code settings (dry run by default).

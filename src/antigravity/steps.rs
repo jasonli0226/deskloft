@@ -1,0 +1,215 @@
+//! Translates Antigravity transcript steps to canonical events.
+//! Message text, thinking, tool output and file contents are never copied.
+
+use std::collections::VecDeque;
+
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use crate::command_summary::summarize_command;
+use crate::model::{ActivityState, EventKind, EventPayload};
+
+#[derive(Debug, Deserialize)]
+pub struct Step {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub exit_code: Option<i64>,
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCall>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ToolCall {
+    pub name: String,
+    #[serde(default)]
+    pub args: Map<String, Value>,
+}
+
+/// Follows one conversation. Tool calls are listed together but run one after another.
+#[derive(Default)]
+pub struct Translator {
+    queue: VecDeque<ToolCall>,
+}
+
+impl Translator {
+    pub fn translate(&mut self, step: Step) -> Vec<(EventKind, EventPayload)> {
+        match step.kind.as_str() {
+            "USER_INPUT" => {
+                self.queue.clear();
+                vec![state_change(ActivityState::Thinking)]
+            }
+            "PLANNER_RESPONSE" if step.tool_calls.is_empty() => {
+                self.queue.clear();
+                vec![state_change(ActivityState::Idle)]
+            }
+            "PLANNER_RESPONSE" => {
+                self.queue = step.tool_calls.into();
+                self.start_next().into_iter().collect()
+            }
+            "ERROR_MESSAGE" => vec![(EventKind::Error, EventPayload::default())],
+            "GENERIC" => self.finish_tool(step.status == "ERROR" || step.exit_code.unwrap_or(0) != 0),
+            _ => Vec::new(),
+        }
+    }
+
+    fn finish_tool(&mut self, failed: bool) -> Vec<(EventKind, EventPayload)> {
+        let Some(finished) = self.queue.pop_front() else {
+            return Vec::new();
+        };
+        let next = self.start_next();
+        if failed {
+            let payload = EventPayload {
+                target: finished.safe_target(),
+                tool_name: Some(finished.name),
+                ..Default::default()
+            };
+            return std::iter::once((EventKind::Error, payload)).chain(next).collect();
+        }
+        if next.is_none() && !is_bookkeeping(&finished.name) {
+            return vec![(EventKind::ToolEnd, EventPayload::default())];
+        }
+        next.into_iter().collect()
+    }
+
+    /// Starts the call at the front of the queue, which stays there until its result arrives.
+    fn start_next(&self) -> Option<(EventKind, EventPayload)> {
+        let call = self.queue.front().filter(|call| !is_bookkeeping(&call.name))?;
+        let payload = EventPayload {
+            tool_name: Some(call.name.clone()),
+            target: call.safe_target(),
+            ..Default::default()
+        };
+        Some((EventKind::ToolStart, payload))
+    }
+}
+
+/// Progress notes the agent writes to its own UI, not work worth showing.
+fn is_bookkeeping(tool: &str) -> bool {
+    matches!(tool, "update_focus" | "update_steps")
+}
+
+fn state_change(state: ActivityState) -> (EventKind, EventPayload) {
+    let payload = EventPayload { state: Some(state), ..Default::default() };
+    (EventKind::StateChange, payload)
+}
+
+impl ToolCall {
+    /// Absolute path of the file this call touches.
+    pub fn path(&self) -> Option<String> {
+        matches!(self.name.as_str(), "read_file" | "write_file" | "edit_file")
+            .then(|| self.arg("Path"))
+            .flatten()
+    }
+
+    /// Allowlist of displayable arguments; anything unknown yields `None`.
+    fn safe_target(&self) -> Option<String> {
+        match self.name.as_str() {
+            "run_command" => summarize_command(&self.arg("CommandLine")?),
+            "invoke_subagent" => self.arg("TypeName"),
+            _ => self.path(),
+        }
+    }
+
+    /// Values are JSON-encoded strings, except in some older transcripts.
+    fn arg(&self, name: &str) -> Option<String> {
+        let raw = self.args.get(name)?.as_str()?;
+        Some(serde_json::from_str(raw).unwrap_or_else(|_| raw.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn step(kind: &str, extra: Value) -> Step {
+        let mut value = json!({
+            "type": kind, "status": "DONE", "created_at": "2026-01-01T00:00:00Z",
+            "content": "hunter2",
+        });
+        value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn calls(list: Value) -> Step {
+        step("PLANNER_RESPONSE", json!({ "tool_calls": list }))
+    }
+
+    type Row = (EventKind, Option<ActivityState>, Option<String>, Option<String>);
+
+    fn run(translator: &mut Translator, step: Step) -> Vec<Row> {
+        translator
+            .translate(step)
+            .into_iter()
+            .map(|(kind, p)| (kind, p.state, p.tool_name, p.target))
+            .collect()
+    }
+
+    fn tool(name: &str, target: Option<&str>) -> Row {
+        (EventKind::ToolStart, None, Some(name.into()), target.map(Into::into))
+    }
+
+    #[test]
+    fn turns_start_thinking_and_end_idle() {
+        let mut t = Translator::default();
+        assert_eq!(
+            run(&mut t, step("USER_INPUT", json!({}))),
+            [(EventKind::StateChange, Some(ActivityState::Thinking), None, None)]
+        );
+        assert_eq!(
+            run(&mut t, calls(json!([]))),
+            [(EventKind::StateChange, Some(ActivityState::Idle), None, None)]
+        );
+        assert!(run(&mut t, step("SYSTEM_MESSAGE", json!({}))).is_empty());
+    }
+
+    #[test]
+    fn listed_tools_run_one_after_another() {
+        let mut t = Translator::default();
+        // Argument values are JSON-encoded strings.
+        let planned = calls(json!([
+            {"name": "update_focus", "args": {"focus": "\"hunter2\""}},
+            {"name": "run_command", "args": {"CommandLine": "\"cargo test hunter2\""}},
+            {"name": "edit_file", "args": {"Path": "\"/w/a.rs\"", "Replacement": "\"hunter2\""}},
+        ]));
+        assert!(run(&mut t, planned).is_empty());
+        let ok = || step("GENERIC", json!({}));
+        assert_eq!(run(&mut t, ok()), [tool("run_command", Some("cargo test"))]);
+        assert_eq!(
+            run(&mut t, ok()),
+            [tool("edit_file", Some("/w/a.rs"))]
+        );
+        assert_eq!(run(&mut t, ok()), [(EventKind::ToolEnd, None, None, None)]);
+        assert!(run(&mut t, ok()).is_empty());
+    }
+
+    #[test]
+    fn failures_are_errors() {
+        for extra in [json!({"status": "ERROR"}), json!({"exit_code": 1})] {
+            let mut t = Translator::default();
+            run(&mut t, calls(json!([{"name": "run_command", "args": {}}])));
+            assert_eq!(run(&mut t, step("GENERIC", extra))[0].0, EventKind::Error);
+        }
+        let mut t = Translator::default();
+        assert_eq!(run(&mut t, step("ERROR_MESSAGE", json!({})))[0].0, EventKind::Error);
+    }
+
+    #[test]
+    fn only_safe_targets_are_exposed() {
+        for (name, args, target) in [
+            ("search_web", json!({"query": "\"hunter2\""}), None),
+            ("ask_question", json!({"questions": "[\"hunter2\"]"}), None),
+            ("send_message", json!({"Message": "\"hunter2\""}), None),
+            ("invoke_subagent", json!({"TypeName": "\"browser\"", "Prompt": "\"hunter2\""}), Some("browser")),
+            ("read_file", json!({"Path": "/w/raw.rs"}), Some("/w/raw.rs")),
+        ] {
+            let mut t = Translator::default();
+            let rows = run(&mut t, calls(json!([{"name": name, "args": args}])));
+            assert_eq!(rows, [tool(name, target)]);
+        }
+    }
+}

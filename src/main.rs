@@ -1,6 +1,8 @@
+mod antigravity;
 mod claude;
 mod command_summary;
 mod demo;
+mod git;
 mod hook;
 mod install;
 mod model;
@@ -9,6 +11,7 @@ mod process;
 mod redact;
 mod server;
 mod state;
+mod tail;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -51,6 +54,10 @@ enum Commands {
         /// Spawn 4 simulated coding agents (Claude Code, Codex, Antigravity, Pi Agent)
         #[arg(long, default_value_t = false)]
         demo: bool,
+
+        /// Do not read local agent transcripts (Antigravity)
+        #[arg(long, default_value_t = false)]
+        no_watch: bool,
 
         /// Optional directory of built web assets (defaults to ./web/dist if present)
         #[arg(long)]
@@ -117,6 +124,7 @@ async fn main() {
             lan,
             token,
             demo,
+            no_watch,
             static_dir,
         } => {
             if lan && token.as_deref().unwrap_or("").is_empty() {
@@ -133,6 +141,12 @@ async fn main() {
             if demo {
                 info!("starting synthetic multi-agent demo simulator");
                 spawn_demo_simulator(store.clone());
+            }
+
+            if !demo && !no_watch {
+                for root in antigravity::data_dirs() {
+                    tokio::spawn(antigravity::watch(store.clone(), root, hook::host_name()));
+                }
             }
 
             // Periodic stale session sweeper
