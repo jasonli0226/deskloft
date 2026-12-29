@@ -1,6 +1,6 @@
 # Command Plane: Launch and Control Agents from the Loft
 
-Status: draft, awaiting approval. Issue: #9.
+Status: approved on 2026-12-30. Issue: #9.
 
 ## Intent
 
