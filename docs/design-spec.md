@@ -2,7 +2,7 @@
 
 ## 1. Vision & Scope
 
-**DeskLoft** (`deskloft`) is a local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **Pi Agent**, and custom harnesses) sit together at desks and work in real time.
+**DeskLoft** (`deskloft`) is a local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **`jas`**, **Pi Agent**, and custom harnesses) sit together at desks and work in real time.
 
 When an agent is running on your Ubuntu or macOS machine (or another PC on your network), its avatar sits at its desk and animates based on live activity (`thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`). When idle, it steps over to the lounge; when stopped, its desk powers down. For managed sessions (PTY/`tmux`/RPC), you can also send prompts, approve tool calls, or interrupt agents directly from the web UI.
 
@@ -95,7 +95,8 @@ Claude Code sub-agents are separate sessions (`<session>:<agent>`) linked by `pa
 | **Codex CLI** | Incremental `~/.codex/sessions/**/rollout-*.jsonl` tail (no `notify` hook needed: it only reports turn ends, which the logs cover). Prompts are not logged, so approval is inferred from escalated calls without a result | `parent_thread_id` in the first log line | `deskloft run codex` (PTY), `tmux send-keys`, or `codex exec` |
 | **Google Antigravity** | Incremental `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` tail + read-only `conversation_summaries.db`. Hooks are avoided: a `PreToolUse` hook that states no decision allows the tool | `parent_conversation_id` in the summary database | Antigravity local conversations HTTP API / `agy` CLI |
 | **Pi Agent (`pi`)** | Incremental `~/.pi/agent/sessions/*/*.jsonl` tail (no extension needed: the logs cover tool starts, results, errors, and turn ends) | Sub-process / extension correlation | `deskloft run pi` (PTY), `tmux`, or Pi RPC/extension socket |
-| **Generic / Custom** (`jas-agent`, OpenCode, etc.) | `POST /api/v1/events` webhook or configured JSONL glob + process watcher | Optional `parentSessionId` | `deskloft run <cmd>` (PTY) or `tmux` target |
+| **`jas` (`jas-agent`)** | Incremental `~/.jas/sessions` event log tail; infers `waiting_approval` when a requested tool does not start | Optional `parentSessionId` | `deskloft run jas` (PTY) or `tmux` target |
+| **Generic / Custom** (OpenCode, custom scripts, etc.) | `POST /api/v1/events` webhook or configured JSONL glob + process watcher | Optional `parentSessionId` | `deskloft run <cmd>` (PTY) or `tmux` target |
 
 ---
 
@@ -155,9 +156,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
    - Procedural 3D chibi office loft (`web/`) with Day/Evening/Auto lighting, lounge walk-over for idle agents, sub-agent hot-desk pods, smooth camera rig, HUD shortcuts, offline desk toggle, and approval chime/browser notifications.
    - First real adapters: **Claude Code** (`deskloft hook`, `deskloft install-hooks`, native sub-agent child sessions) and **Google Antigravity** (`transcript.jsonl` tailer + `conversation_summaries.db` sub-agent correlation).
 2. **Phase 2 — Inspector, Multi-Agent & Multi-PC LAN (In Progress):**
-   - **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, filters, copy/export/mute actions) + hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost).
-   - **Multi-Agent Adapters:** **Codex CLI**, **Pi Agent**, and generic webhook/JSONL watcher (`jas-agent`, OpenCode, custom).
-   - **Multi-PC LAN (`deskloft node`):** Authenticated `deskloft node --hub <url>` remote host streaming across Ubuntu & macOS with host badges/filtering in the loft.
+   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1 foundation** (wide resizable panel, Live Focus Banner, Overview/Timeline/Sub-Agents tabs, and `[`/`]` agent stepping); hardened hub API/origin/token handling.
+   - **Remaining:** Inspector V1 timeline filters, quick copy/export/mute actions, and click-for-details; hub telemetry enrichment (`150`-entry history, `durationMs`, `DELETE /api/v1/sessions/:id`, optional `model`/context/cost); configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
 3. **Phase 3 — Bi-Directional Command Plane & Packaging:**
    - `deskloft run <agent>` PTY wrapper + `tmux` bridge + Inspector Control tab (Approve/Deny, prompt input, interrupt).
    - Repo-grouped office islands, single-binary embedded `web/dist` (`rust-embed`), and GitHub Actions release binaries for Ubuntu and macOS.

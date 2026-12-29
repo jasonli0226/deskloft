@@ -260,6 +260,12 @@ All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`
   - Browser notifications require `localhost` or HTTPS; over plain HTTP on a LAN, only the audio chime plays.
 - **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Toggle this button to inspect recently exited sessions.
 
+### Agent Inspector Panel
+- **Resizable drawer:** Clicking any desk or sub-agent pod (or pressing `1`–`9` / `Space`) opens the right-side Inspector Panel (`380px`–`780px` draggable left edge, persisted in `localStorage`, plus a `Compact / Wide` toggle).
+- **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`.
+- **Tabs:** Switch between **Overview** (uptime, last activity, workspace/branch/host/PID metadata, proportional state-breakdown bar, and recent files/commands), **Timeline** (chronological event log), and **Sub-Agents** (shown whenever a session has child or sibling sub-agents, with one-click jump navigation).
+- **Quick stepping:** Use the header `‹` / `›` buttons (or `[` / `]`) to move across visible agents without leaving the inspector.
+
 ### Agent Lifecycle in the Loft
 - **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.
 - **Idle:** Buddy walks over to the lounge sofa while keeping any still-running sub-agent pods visible at its desk.

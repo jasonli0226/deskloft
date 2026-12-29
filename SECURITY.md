@@ -1,0 +1,36 @@
+# Security Policy
+
+## Security Model & Defaults
+
+DeskLoft is designed to run locally on a developer workstation or across a private LAN/Tailscale network without exposing sensitive agent data:
+
+- **Loopback by default:** `deskloft hub` binds strictly to `127.0.0.1:4517` unless `--lan` is passed explicitly.
+- **Required authentication for LAN:** `--lan` refuses to start unless a bearer token is configured via `--token` or `DESKLOFT_TOKEN`.
+- **No tokens in URLs:** The web client stores the hub token in browser `sessionStorage` and authenticates WebSockets via the `deskloft.token.<hex>` subprotocol rather than query strings.
+- **Host & Origin protection:** HTTP and WebSocket endpoints validate `Host` and `Origin` headers (honoring `X-Forwarded-Proto` behind a TLS reverse proxy) to guard against cross-site WebSocket hijacking and DNS rebinding.
+- **Read-only local watchers:** Built-in transcript adapters (Antigravity, Codex, `jas`, Pi) only read local session logs and never modify them.
+- **Redaction before ingestion:** Home directory paths, API keys, bearer tokens, private key headers, and `.env` assignments are scrubbed before events enter hub state. Hooks and adapters do not forward raw file contents, full prompts, or command arguments.
+- **Bounded ingestion:** HTTP event payloads are capped at 256 KiB and live hub sessions at 500.
+
+## Supported Versions
+
+| Version | Supported |
+| :--- | :--- |
+| `0.1.x` / `main` | Yes |
+
+## Reporting a Vulnerability
+
+**Please do not report security vulnerabilities through public GitHub issues.**
+
+Instead, report them privately via:
+
+- **GitHub Security Advisories:** <https://github.com/jasonli0226/deskloft/security/advisories/new> (available once the repository is public)
+- Or contact the repository maintainer (`@jasonli0226`) directly.
+
+Please include:
+
+- A clear description of the vulnerability and its potential impact.
+- Minimal reproduction steps or a proof of concept.
+- Affected files, endpoints, or versions.
+
+We will acknowledge reports as soon as possible and coordinate a fix before public disclosure.
