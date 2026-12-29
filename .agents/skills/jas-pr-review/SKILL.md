@@ -70,7 +70,7 @@ Otherwise:
    gh pr merge <pr-number> --squash --match-head-commit <head>
    ```
 
-3. Confirm that `gh pr view <pr-number> --json state` shows `MERGED`, then clean up the worktree and branch as `AGENTS.md` describes.
+3. Confirm that `gh pr view <pr-number> --json state` shows `MERGED`, then remove the worktree and delete the local and remote branch as `AGENTS.md` describes.
 
 If GitHub refuses the merge, tell the user why. Do not use `--admin`.
 

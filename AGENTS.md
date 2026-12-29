@@ -55,7 +55,7 @@ Multiple coding agents (Claude Code, Antigravity, Codex, `jas`, etc.) work on th
      git fetch origin main
      git worktree add ../deskloft-<short-topic> -b feat/<short-topic> origin/main
      ```
-   - After the PR merges, remove the worktree (`git worktree remove ../deskloft-<short-topic>`) and delete the local branch.
+   - After the PR merges, remove the worktree (`git worktree remove ../deskloft-<short-topic>`), then delete the branch locally (`git branch -D <branch>`) and on GitHub (`git push origin --delete <branch>`).
 2. **GitHub Issue Intake & Claiming:**
    - Track all planned features, adapters, bugs, and follow-up work as **GitHub Issues** (`jasonli0226/deskloft`).
    - Before picking up a task, inspect open issues (`gh issue list`), open PRs (`gh pr list`), and active worktrees (`git worktree list`) to avoid duplicate work or overlapping edits.
