@@ -363,3 +363,9 @@ async fn a_slow_call_is_an_error() {
     finish.send(()).unwrap();
     assert_eq!(run_blocking(WAIT_LIMIT, || 5).await.unwrap(), 5);
 }
+
+#[test]
+fn a_timeout_of_the_checks_tells_that_nothing_was_started() {
+    assert_eq!(checks_failure(timed_out()), LaunchError::ChecksTimedOut);
+    assert_eq!(launch_failure(timed_out()), LaunchError::TmuxFailed("no answer in time".into()));
+}

@@ -29,8 +29,11 @@ const TOKEN_PROTOCOL_PREFIX = "deskloft.control.";
 const UNREACHABLE_MESSAGE = "Could not reach DeskLoft hub";
 const MAY_HAVE_STARTED =
   "The agent may have started anyway. Look for its desk before you try again.";
-/** The only server error that means that nothing was started: tmux is missing. */
-const TMUX_MISSING = 503;
+/**
+ * The only server error that means that nothing was started: tmux is missing, or the checks before
+ * the launch took too long.
+ */
+const NOTHING_STARTED = 503;
 
 /** How long the hub waits for one tmux call; see `TIME_LIMIT` in `src/terminal/mod.rs`. */
 const HUB_TMUX_LIMIT_MS = 10_000;
@@ -193,7 +196,7 @@ export function launchAgent(kind: AgentKind, folder: string): Promise<LaunchedTe
     if (!response.ok) {
       const error = await failure(response, "launch the agent");
       // The hub also starts agents after its own time limit, and then answers with a 500.
-      const isRefusal = response.status < 500 || response.status === TMUX_MISSING;
+      const isRefusal = response.status < 500 || response.status === NOTHING_STARTED;
       throw isRefusal ? error : new UncertainLaunchError(error.message);
     }
     const launched = parseTerminal(await readBody(response));

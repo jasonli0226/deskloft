@@ -363,9 +363,12 @@ impl From<LaunchError> for ApiError {
         let status = match error {
             LaunchError::UnknownAgent
             | LaunchError::FolderNotFound
+            | LaunchError::FolderNotAccessible
             | LaunchError::NotADirectory => StatusCode::BAD_REQUEST,
             LaunchError::TooManyTerminals => StatusCode::CONFLICT,
-            LaunchError::TmuxMissing => StatusCode::SERVICE_UNAVAILABLE,
+            LaunchError::TmuxMissing | LaunchError::ChecksTimedOut => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             LaunchError::TmuxFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self { status, message: error.to_string() }
