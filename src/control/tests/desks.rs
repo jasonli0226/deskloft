@@ -9,6 +9,8 @@ use crate::launch_key;
 use crate::model::{ActivityState, ControlMode};
 use crate::terminal::tests::forget;
 
+mod forged;
+
 const HUB_TOKEN: &str = "hub-token-0123456789";
 
 /// The hub, with a hub token, and its store.

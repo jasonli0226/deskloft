@@ -78,7 +78,7 @@ impl Launch {
         expected.is_none_or(|hash| event.payload.launch_proof.as_ref() == Some(hash))
     }
 
-    fn needs_proof(&self) -> bool {
+    fn needs_key(&self) -> bool {
         self.is_running() && self.terminal.meta.key_hash.is_some()
     }
 
@@ -170,27 +170,34 @@ fn terminal_of_pid<'a>(
     Some((launch, holder))
 }
 
-/// Whether `event` is about a running agent with a launch key, or one of its sub-agents, but does
-/// not come from inside a launched agent. It could hide an approval, for example.
+/// Whether `event` is about a running launched agent, or one of its sub-agents, but does not come
+/// from it. It could hide an approval, for example.
 pub(super) fn is_unproven(event: &AgentEvent, sessions: &Sessions, launches: &[Launch]) -> bool {
-    let mut keyed = launches.iter().filter(|launch| launch.needs_proof()).peekable();
-    if keyed.peek().is_none() {
-        return false;
-    }
     // Another launched agent may resume the session.
-    let (proven, unproven): (Vec<_>, Vec<_>) = keyed.partition(|launch| launch.is_proven_by(event));
-    if !proven.is_empty() {
+    let has_key = launches.iter().any(|launch| launch.needs_key() && launch.is_proven_by(event));
+    let guarded: Vec<&Launch> = launches
+        .iter()
+        .filter(|launch| match launch.terminal.meta.agent_kind {
+            AgentKind::ClaudeCode => launch.needs_key() && !has_key,
+            _ => launch.is_running() && event.payload.from_client,
+        })
+        .collect();
+    if guarded.is_empty() {
         return false;
     }
-    let desks: Vec<String> = unproven.iter().map(|launch| launch.id().to_string()).collect();
     let is_held = |session: &AgentSession| {
-        session.terminal_id.as_ref().is_some_and(|id| desks.contains(id))
+        let has_terminal = |launch: &&Launch| session.terminal_id == Some(launch.id().to_string());
+        guarded.iter().any(has_terminal)
+    };
+    // The hub chose the ID at the launch, and others can guess it before the agent uses it.
+    let is_reserved = |session_id: &String| {
+        let mut reserved = guarded.iter().map(|l| l.terminal.meta.agent_session_id.as_ref());
+        reserved.any(|reserved| reserved == Some(session_id))
     };
     let named_parent = event.payload.parent_session_id.as_ref();
-    [Some(&event.session_id), named_parent]
-        .into_iter()
-        .flatten()
-        .any(|session_id| with_ancestors(sessions, session_id).into_iter().any(is_held))
+    [Some(&event.session_id), named_parent].into_iter().flatten().any(|session_id| {
+        is_reserved(session_id) || with_ancestors(sessions, session_id).into_iter().any(is_held)
+    })
 }
 
 /// The session and those above it. Ends also if the parents form a circle.
