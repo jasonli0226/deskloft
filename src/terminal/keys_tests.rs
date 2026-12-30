@@ -80,7 +80,7 @@ fn agents_find_no_reason_to_advise_a_change_of_the_configuration() {
     assert!(["", "csi-u"].contains(&option("extended-keys-format").as_str()));
 }
 
-/// The web client sends the same for Enter and Shift+Enter.
+/// Programs that do not ask for extended keys never receive raw CSI u bytes for Shift+Enter.
 #[tokio::test]
 async fn ordinary_keys_arrive_unchanged() {
     let Some(server) = TestServer::new() else {
@@ -94,9 +94,13 @@ async fn ordinary_keys_arrive_unchanged() {
     ] {
         typing.expect(keys, &[keys]).await;
     }
+    let received = typing.send("\x1b[13;2u").await;
+    assert!(["", "\r"].contains(&received.as_str()), "unexpected Shift+Enter reply: {received:?}");
+    typing.expect("x", &["x"]).await;
 }
 
-/// Newer versions of tmux send Ctrl+C in the longer form, but only to an agent that asks for it.
+/// Newer versions of tmux send Ctrl+C and Shift+Enter in the longer form, but only to an agent
+/// that asks for it.
 #[tokio::test]
 async fn keys_arrive_at_an_agent_that_asks_for_extended_keys() {
     let Some(server) = TestServer::new() else {
@@ -109,6 +113,7 @@ async fn keys_arrive_at_an_agent_that_asks_for_extended_keys() {
         typing.expect(keys, &[keys]).await;
     }
     typing.expect("\x03", &["\x03", "\x1b[99;5u"]).await;
+    typing.expect("\x1b[13;2u", &["\x1b[13;2u", "\x1b[27;2;13~"]).await;
 }
 
 #[tokio::test]

@@ -404,7 +404,7 @@ The hub keeps up to 32 terminals. Agents that have ended count until you remove 
 
 **Keys:** While the terminal has the focus, all keys go to the agent, also `Esc`, `Tab` and the loft shortcuts. The frame around it is then blue. Press **`Ctrl+Shift+Enter`** to leave the terminal, or click outside it. Then the loft shortcuts work again. After `Ctrl+Shift+Enter`, `Shift+Tab` goes to the buttons and `Tab` goes back into the terminal. The browser keeps a few keys for itself, such as `Ctrl+W` and `Ctrl+T`.
 
-- **New line:** `Shift+Enter` does the same as `Enter`. Many agents accept `Alt+Enter` or `Ctrl+J` for a new line.
+- **New line:** `Shift+Enter` inserts a new line in agents that support extended keys (such as Claude Code, Pi and jas); programs that do not ask for extended keys ignore it. `Ctrl+J` also inserts a new line in many agents.
 - **Paste:** `Ctrl+Shift+V`, or `Cmd+V` on macOS. Several lines arrive as one paste if the agent supports that. Control characters are removed.
 - **Copy:** Hold `Shift` (macOS: `Option`) and drag to select. Then press `Ctrl+Insert` (macOS: `Cmd+C`).
 - **Scroll back:** Use the mouse wheel. While you are scrolled back, the agent does not get what you type, also not an approval. A yellow hint below the terminal tells you so. Press `q` or scroll down to the end, and then type. This applies to all viewers of the same terminal.

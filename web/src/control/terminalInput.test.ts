@@ -4,14 +4,25 @@ import {
   bindInput,
   createReplyGate,
   createVersionReply,
+  handleTerminalKey,
   isLeaveKey,
   isScrolledBack,
+  isShiftEnter,
+  SHIFT_ENTER,
   withoutControls,
 } from "./terminalInput.ts";
 
 const LEAVE = {
   key: "Enter",
   ctrlKey: true,
+  shiftKey: true,
+  altKey: false,
+  metaKey: false,
+};
+
+const SHIFT_ENTER_KEY = {
+  key: "Enter",
+  ctrlKey: false,
   shiftKey: true,
   altKey: false,
   metaKey: false,
@@ -28,6 +39,69 @@ test("only Ctrl+Shift+Enter leaves the terminal", () => {
     { key: "Tab" },
   ];
   for (const change of others) assert.equal(isLeaveKey({ ...LEAVE, ...change }), false);
+});
+
+test("Shift+Enter sends CSI u once on keydown and suppresses xterm.js Enter", () => {
+  assert.equal(isShiftEnter(SHIFT_ENTER_KEY), true);
+  for (const change of [
+    { shiftKey: false },
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { key: "a" },
+  ]) {
+    assert.equal(isShiftEnter({ ...SHIFT_ENTER_KEY, ...change }), false);
+  }
+
+  const sent: string[] = [];
+  let left = 0;
+  const actions = {
+    onLeave: () => (left += 1),
+    onSend: (data: string) => sent.push(data),
+  };
+
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    let prevented = false;
+    const pass = handleTerminalKey(
+      { ...SHIFT_ENTER_KEY, type, preventDefault: () => (prevented = true) },
+      actions
+    );
+    assert.equal(pass, false, type);
+    assert.equal(prevented, true, type);
+  }
+  assert.deepEqual(sent, [SHIFT_ENTER]);
+  assert.equal(left, 0);
+
+  // Do not intercept during IME composition or for plain Enter.
+  let prevented = false;
+  assert.equal(
+    handleTerminalKey(
+      { ...SHIFT_ENTER_KEY, type: "keydown", isComposing: true, preventDefault: () => (prevented = true) },
+      actions
+    ),
+    true
+  );
+  assert.equal(
+    handleTerminalKey(
+      { ...SHIFT_ENTER_KEY, shiftKey: false, type: "keydown", preventDefault: () => (prevented = true) },
+      actions
+    ),
+    true
+  );
+  assert.equal(prevented, false);
+  assert.deepEqual(sent, [SHIFT_ENTER]);
+
+  // Ctrl+Shift+Enter still leaves the terminal instead of sending Shift+Enter.
+  assert.equal(
+    handleTerminalKey(
+      { ...LEAVE, type: "keydown", preventDefault: () => (prevented = true) },
+      actions
+    ),
+    false
+  );
+  assert.equal(prevented, true);
+  assert.equal(left, 1);
+  assert.deepEqual(sent, [SHIFT_ENTER]);
 });
 
 test("pasted text cannot end the paste or press keys", () => {
