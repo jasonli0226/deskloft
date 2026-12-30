@@ -19,4 +19,24 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    // Three.js core alone is ~690 kB minified; app and other vendor chunks stay well under 500 kB.
+    chunkSizeWarningLimit: 750,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (id.includes("/three/")) return "three";
+          if (id.includes("/@react-three/")) return "r3f";
+          if (
+            id.includes("/react/") ||
+            id.includes("/react-dom/") ||
+            id.includes("/scheduler/")
+          ) {
+            return "react";
+          }
+        },
+      },
+    },
+  },
 });
