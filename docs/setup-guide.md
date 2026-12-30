@@ -245,7 +245,7 @@ DeskLoft observes Claude Code via native lifecycle and tool hooks.
 - **Token-protected hub:** Run `deskloft install-hooks --write` with `DESKLOFT_TOKEN` set, or pass `--token <token>`. The token is stored in `~/.config/deskloft/hook-token-<port>` (or under `$XDG_CONFIG_HOME`), which only you can read, and never in the Claude Code settings. Run the command again when the token changes. A `DESKLOFT_TOKEN` in the environment of Claude Code takes precedence. `--remove --write` deletes the stored token; for a custom port, pass the same `--port`.
 - **Uninstall hooks:** Run `deskloft install-hooks --remove --write`.
 - **When the hub is stopped:** Hooks exit silently within a short timeout and never block Claude Code.
-- **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent. A failed tool or turn also sends a short error message (`errorMessage`, at most 400 characters), which can quote command output. It is redacted inside the hook, and the hub drops it when `--lan` is enabled.
+- **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent. A failed tool or turn also sends a short error message (`errorMessage`, at most 400 characters), which can quote command output. It is redacted inside the hook, and the hub drops it when `--lan` is enabled. Redaction only covers known patterns, so the message can still contain other printed values, such as a bare password.
 
 ---
 
@@ -324,7 +324,7 @@ Use a new `eventId` for every event: the hub ignores an ID it has already seen f
 - `type`: `session_start`, `state_change`, `tool_start`, `tool_end`, `subagent_spawn`, `subagent_end`, `approval_requested`, `error`, `session_end`
 - `payload.state` (optional): `offline`, `idle`, `thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`
 
-All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`, `description`, `detail`, `errorMessage`) pass through the hub's redaction pipeline before entering state; `detail` and `errorMessage` are stripped automatically whenever `--lan` is enabled. To dismiss a desk manually, call `DELETE /api/v1/sessions/<sessionId>` (same origin/token rules; returns `204` or `404`). The desk of an [agent that DeskLoft launched](#desks-of-launched-agents) answers `409`: remove its terminal instead. `controlMode` in an event is ignored, because only the hub sets it.
+All user-facing strings (`displayName`, `workspacePath`, `gitBranch`, `toolName`, `target`, `description`, `detail`, `errorMessage`) pass through the hub's redaction pipeline before entering state; `detail` and `errorMessage` are stripped automatically whenever `--lan` is enabled. Redaction only covers known patterns, such as API keys, bearer tokens and `NAME=value` secrets. Error messages can still contain other printed values, so check exports before you share them. To dismiss a desk manually, call `DELETE /api/v1/sessions/<sessionId>` (same origin/token rules; returns `204` or `404`). The desk of an [agent that DeskLoft launched](#desks-of-launched-agents) answers `409`: remove its terminal instead. `controlMode` in an event is ignored, because only the hub sets it.
 
 ---
 
