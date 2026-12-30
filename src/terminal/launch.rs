@@ -4,6 +4,7 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -33,9 +34,12 @@ pub struct LaunchSpec {
 pub enum LaunchError {
     UnknownAgent,
     FolderNotFound,
+    FolderNotAccessible,
     NotADirectory,
     TooManyTerminals,
     TmuxMissing,
+    /// The checks took too long, so nothing was started.
+    ChecksTimedOut,
     TmuxFailed(String),
 }
 
@@ -46,11 +50,17 @@ impl fmt::Display for LaunchError {
             Self::FolderNotFound => {
                 f.write_str("Folder not found. Enter a full path or one starting with ~/.")
             }
+            Self::FolderNotAccessible => {
+                f.write_str("That folder cannot be opened. Check its permissions.")
+            }
             Self::NotADirectory => f.write_str("That path is a file. Choose a folder."),
             Self::TooManyTerminals => {
                 f.write_str("Too many terminals are open. Close one and try again.")
             }
             Self::TmuxMissing => f.write_str("tmux 3.2 or newer is needed. Install it and try again."),
+            Self::ChecksTimedOut => f.write_str(
+                "The checks before the launch took too long. Nothing was started. Try again.",
+            ),
             Self::TmuxFailed(detail) => write!(f, "tmux failed: {detail}"),
         }
     }
@@ -125,13 +135,20 @@ pub fn resolve_folder(input: &str, home: &Path) -> Result<PathBuf, LaunchError> 
     if !folder.is_absolute() {
         return Err(LaunchError::FolderNotFound);
     }
-    let folder = folder
-        .canonicalize()
-        .map_err(|_| LaunchError::FolderNotFound)?;
+    let folder = folder.canonicalize().map_err(folder_error)?;
     if !folder.is_dir() {
         return Err(LaunchError::NotADirectory);
     }
+    // Looking up `.` needs the same permission as working in the folder.
+    fs::metadata(folder.join(".")).map_err(folder_error)?;
     Ok(folder)
+}
+
+fn folder_error(error: io::Error) -> LaunchError {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => LaunchError::FolderNotAccessible,
+        _ => LaunchError::FolderNotFound,
+    }
 }
 
 #[cfg(test)]
@@ -177,6 +194,20 @@ mod tests {
         let found = available_agents(bin.0.as_os_str());
 
         assert_eq!(found, [AgentKind::ClaudeCode, AgentKind::PiAgent]);
+    }
+
+    #[test]
+    fn the_first_path_entry_wins_and_links_are_kept() {
+        let (first, second) = (TempDir::new(), TempDir::new());
+        let real = second.file("claude-1.2", 0o755);
+        second.file("claude", 0o755);
+        let link = first.0.join("claude");
+        symlink(real, &link).unwrap();
+        let path = std::env::join_paths([&first.0, &second.0]).unwrap();
+
+        let spec = launch_spec(AgentKind::ClaudeCode, Uuid::new_v4(), &path).unwrap();
+
+        assert_eq!(spec.argv, [link.into_os_string()]);
     }
 
     #[test]
@@ -258,6 +289,31 @@ mod tests {
         assert_eq!(resolve_folder("~/repo", &home.0), Ok(repo.clone()));
         assert_eq!(resolve_folder("~//repo", &home.0), Ok(repo.clone()));
         assert_eq!(resolve_folder(link.to_str().unwrap(), &home.0), Ok(repo));
+    }
+
+    #[test]
+    fn refuses_folders_that_cannot_be_entered() {
+        let home = TempDir::new();
+        let locked = home.0.join("locked");
+        let inner = locked.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        let set_mode =
+            |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+        let check = |folder: &Path| resolve_folder(folder.to_str().unwrap(), &home.0);
+
+        set_mode(0o600);
+        // Root may enter every folder.
+        let is_root = fs::metadata(&inner).is_ok();
+        let results = [check(&locked), check(&inner)];
+        // An agent can work in a folder that it cannot list.
+        set_mode(0o100);
+        let unlisted = check(&locked);
+        set_mode(0o700);
+
+        if !is_root {
+            assert_eq!(results, [const { Err(LaunchError::FolderNotAccessible) }; 2]);
+        }
+        assert_eq!(unlisted, Ok(locked));
     }
 
     #[test]

@@ -178,7 +178,7 @@ impl Terminals {
         let folder = folder.to_owned();
         run_blocking(TIME_LIMIT, move || prepare(&environment, kind, &folder, id))
             .await
-            .map_err(launch_failure)?
+            .map_err(checks_failure)?
     }
 
     /// Starts the agent. If this times out but the agent did start, the next refresh finds it.
@@ -327,6 +327,14 @@ fn describe_failure(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::NotFound => LaunchError::TmuxMissing.to_string(),
         _ => error.to_string(),
+    }
+}
+
+/// For the checks before a launch, which start nothing.
+fn checks_failure(error: io::Error) -> LaunchError {
+    match error.kind() {
+        io::ErrorKind::TimedOut => LaunchError::ChecksTimedOut,
+        _ => launch_failure(error),
     }
 }
 

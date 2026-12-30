@@ -615,7 +615,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 | **Approval alerts show `Sound only`** | Browser notifications are blocked or unavailable (e.g., plain HTTP on a LAN IP). Allow notifications in browser site settings on `localhost`, or serve behind HTTPS/Tailscale Serve. |
 | **The page keeps asking for a token** | The token does not match the one the hub was started with (`--token` or `DESKLOFT_TOKEN`). |
 | **`--lan` exits immediately with an error** | Non-loopback binding requires authentication. Set `DESKLOFT_TOKEN` or pass `--token <secret>` alongside `--lan`. |
-| **The hub says `--control needs tmux 3.2 or newer`, the New agent dialog asks for tmux, or a launch answers `503`** | tmux is missing or too old. Check with `tmux -V` and [install it](#tmux-optional). |
+| **The hub says `--control needs tmux 3.2 or newer`, the New agent dialog asks for tmux, or a launch answers `503`** | tmux is missing or too old, or the checks before the launch took too long; the message tells which. Nothing was started. Check tmux with `tmux -V` and [install it](#tmux-optional). |
 | **Control requests answer `401`** | The control token is missing or wrong. A generated token changes at each start. The hub token does not work here. |
 | **Control requests answer `403`** | The request came through a proxy that adds forwarding headers, from another website, or with an address that is not local. Use `http://127.0.0.1:<port>` on the machine that runs the hub. |
 | **The Control tab or the New agent dialog says that the hub cannot be reached, or refuses control** | The hub does not run, or the page came through a proxy. Start the hub, and open `http://127.0.0.1:<port>` on the same machine. |
