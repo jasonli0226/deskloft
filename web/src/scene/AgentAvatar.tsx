@@ -10,6 +10,7 @@ import {
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
 import {
   computeIdlePose,
+  handheldPhoneTiltX,
   hashSessionSeed,
   idleBadgeText,
   idleCycleDurationMs,
@@ -374,7 +375,7 @@ export function AgentAvatar({
         }
         if (phoneRef.current) {
           phoneRef.current.position.y = 0.72 + Math.sin(t * 1.8 + seedOffset) * 0.012;
-          phoneRef.current.rotation.x = -0.78 - pose.phoneTap * 0.05;
+          phoneRef.current.rotation.x = handheldPhoneTiltX(pose.phoneTap);
         }
         if (pose.isYawning !== wasYawningRef.current) {
           wasYawningRef.current = pose.isYawning;

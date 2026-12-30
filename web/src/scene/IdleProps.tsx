@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
+import { HANDHELD_PHONE_BASE_TILT_X } from "./idleActivity";
 
 const spriteTextureCache = new Map<string, THREE.CanvasTexture>();
 let phoneScreenTexture: THREE.CanvasTexture | null = null;
@@ -195,25 +196,30 @@ export function HandheldPhone({
   const screenTex = useMemo(() => getPhoneScreenTexture(), []);
 
   return (
-    <group ref={phoneRef} position={[0, 0.72, 0.32]} rotation={[-0.78, 0, 0]}>
+    <group
+      ref={phoneRef}
+      position={[0, 0.72, 0.32]}
+      rotation={[HANDHELD_PHONE_BASE_TILT_X, 0, 0]}
+    >
       {/* Sleek dark bezel body */}
       <RoundedBox args={[0.17, 0.26, 0.022]} radius={0.018} smoothness={3} castShadow>
         <meshStandardMaterial color="#0f172a" roughness={0.3} metalness={0.55} />
       </RoundedBox>
-      {/* Glowing screen facing the buddy & overhead camera */}
-      <mesh position={[0, 0, -0.012]} rotation={[0, Math.PI, 0]}>
-        <planeGeometry args={[0.146, 0.23]} />
-        <meshBasicMaterial map={screenTex} toneMapped={false} />
-      </mesh>
-      {/* Subtle luminous screen rim glow visible from side angles */}
-      <mesh position={[0, 0, -0.013]} rotation={[0, Math.PI, 0]}>
+      {/* Subtle luminous screen rim glow sitting between bezel (-0.011) and screen */}
+      <mesh position={[0, 0, -0.0118]} rotation={[0, Math.PI, 0]}>
         <planeGeometry args={[0.156, 0.24]} />
         <meshBasicMaterial
           color="#38bdf8"
           transparent
           opacity={0.26}
+          depthWrite={false}
           toneMapped={false}
         />
+      </mesh>
+      {/* Glowing screen facing the buddy & overhead camera */}
+      <mesh position={[0, 0, -0.0126]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[0.146, 0.23]} />
+        <meshBasicMaterial map={screenTex} toneMapped={false} />
       </mesh>
       {/* Soft screen illumination onto the buddy's face and chest */}
       <pointLight

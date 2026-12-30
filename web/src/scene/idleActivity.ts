@@ -86,6 +86,18 @@ export interface IdlePose {
 const MIN_CYCLE_MS = 18_000;
 const CYCLE_SPREAD_MS = 10_000;
 
+/**
+ * Base X rotation (radians) for HandheldPhone. Because the screen lies on the
+ * phone's local -Z face, a positive X rotation maps its normal to
+ * (0, sin θ, -cos θ), aiming the screen upward (+Y) and back (-Z) toward the
+ * avatar's eyes instead of toward the floor.
+ */
+export const HANDHELD_PHONE_BASE_TILT_X = 0.78;
+
+export function handheldPhoneTiltX(phoneTap: number): number {
+  return HANDHELD_PHONE_BASE_TILT_X + phoneTap * 0.05;
+}
+
 export function allowedIdleActivities(seated: boolean): readonly IdleActivity[] {
   if (seated) return IDLE_ACTIVITIES;
   return IDLE_ACTIVITIES.filter((id) => !IDLE_ACTIVITY_META[id].requiresSeat);
