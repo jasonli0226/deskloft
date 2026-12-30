@@ -15,6 +15,7 @@ import { LoftScene } from "./scene/LoftScene";
 import { computeLoftLayout, visibleSessions, type DeskSlots } from "./scene/layout.ts";
 import { CAMERA_FOV, OVERVIEW_CAMERA_POS } from "./scene/room.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
+import { handleLoftShortcut } from "./shortcuts";
 
 const TIME_MODES: { id: TimeOfDayMode; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -148,43 +149,20 @@ export function App() {
   // Global keyboard shortcuts (Space: next alert, 1-9: desk, [/]: step, Esc/0: reset, H: HUD)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // The focus can be on the page itself, so the dialog cannot catch all keys.
-      if (useLaunchStore.getState().isOpen) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey) {
-        return;
-      }
-
-      if (e.code === "Space") {
-        if (urgentSessions.length > 0) {
-          e.preventDefault();
-          jumpToNextUrgent();
-        }
-        return;
-      }
-      if (e.key === "Escape" || e.key === "0") {
-        resetCamera();
-        return;
-      }
-      if (e.key === "h" || e.key === "H") {
-        toggleHud();
-        return;
-      }
-      if (e.key === "[") {
-        stepSelected(-1);
-        return;
-      }
-      if (e.key === "]") {
-        stepSelected(1);
-        return;
-      }
-      if (e.key >= "1" && e.key <= "9") {
-        const idx = Number(e.key) - 1;
-        const desk = layout.primaryDesks[idx];
-        if (desk) {
-          selectSession(desk.session.sessionId);
-        }
-      }
+      handleLoftShortcut(e, {
+        isDialogOpen: useLaunchStore.getState().isOpen,
+        hasUrgent: urgentSessions.length > 0,
+        jumpToNextUrgent,
+        resetCamera,
+        toggleHud,
+        stepSelected,
+        selectDesk: (idx) => {
+          const desk = layout.primaryDesks[idx];
+          if (desk) {
+            selectSession(desk.session.sessionId);
+          }
+        },
+      });
     };
 
     window.addEventListener("keydown", onKeyDown);
