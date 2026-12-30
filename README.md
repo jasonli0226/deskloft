@@ -88,7 +88,7 @@ deskloft install-hooks --write    # apply it (existing hooks are kept)
 
 Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks exit silently without blocking. If the hub uses a token, add `--token <token>` (or set `DESKLOFT_TOKEN`) when running `install-hooks --write`.
 
-Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent. When a tool or turn fails, a short redacted error message is sent too, which can quote command output; the hub drops it with `--lan`.
+Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent. When a tool or turn fails, a short redacted error message is sent too, which can quote command output. Redaction only covers [known patterns](SECURITY.md), so the message can still contain other printed values, such as a bare password. The hub drops it with `--lan`.
 
 ### Zero-Setup Local Watchers (Antigravity, Codex, `jas`, Pi)
 
@@ -142,7 +142,7 @@ cd web && pnpm test && pnpm build
 - Passing `--lan` requires a bearer token (`--token` or `DESKLOFT_TOKEN`) for event ingestion and WebSocket connections. The web page prompts for the token and sends it via the `deskloft.token.<hex>` WebSocket subprotocol — never in the URL.
 - Launching agents is off by default. `--control` turns it on for the local machine only, with its own control token. It does not work with `--lan`. The hub refuses control requests from proxies that announce themselves with forwarding headers. It cannot recognize others, so do not forward or tunnel the port.
 - Terminals of launched agents are not redacted. Their content goes only to viewers with the control token, never into logs or the loft's event stream.
-- The redactor scrubs home paths, API keys, bearer tokens, private key headers, and `.env` assignments before events enter state or leave the host.
+- The redactor scrubs home paths, API keys, bearer tokens, private key headers, and `.env` assignments before events enter state or leave the host. It only finds known patterns. Check exports before you share them.
 
 See [SECURITY.md](SECURITY.md) for the full security model and vulnerability reporting process.
 
