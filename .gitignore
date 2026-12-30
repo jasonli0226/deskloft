@@ -13,3 +13,6 @@ web/.vite
 .env.*
 *.log
 .DS_Store
+
+# Local agent plans and specs
+docs/superpowers/

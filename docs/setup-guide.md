@@ -6,7 +6,7 @@ This guide explains how to install and run **DeskLoft** on Ubuntu (Linux) and ma
 
 ## 1. Prerequisites
 
-- **Rust** (stable toolchain with `cargo`) — <https://rustup.rs>
+- **Rust 1.89 or newer** (stable toolchain with `cargo`) — <https://rustup.rs>
 - **Node.js 20+** and **pnpm** (for building or developing the 3D web frontend)
 - **Git**
 - **tmux 3.2 or newer** — optional, only for [launching agents](#launch-your-first-agent)

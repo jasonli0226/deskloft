@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Local-first 3D virtual office loft for running AI coding agents"
 license = "MIT"
+rust-version = "1.89"
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
