@@ -210,6 +210,27 @@ fn a_late_summary_is_reported_once_even_if_the_agent_is_quiet() {
 }
 
 #[test]
+fn an_empty_summary_row_does_not_emit_a_heartbeat_or_hide_a_later_folder() {
+    let fixture = Fixture::new();
+    fixture.write("c1", "USER_INPUT", "");
+    let mut watcher = fixture.watcher();
+    let now = Utc::now();
+    assert_eq!(watcher.poll(now).len(), 1);
+
+    // Summary row exists, but folder and parent are still missing.
+    fixture.summaries("('c1', '', '', '', 0, '2026')");
+    assert!(watcher.poll(now + Duration::seconds(11)).is_empty());
+
+    // Once the folder arrives, one heartbeat reports it.
+    fixture.summaries(r#"('c1', '["file:///launch"]', '', '', 0, '2026')"#);
+    let events = watcher.poll(now + Duration::seconds(22));
+    assert_eq!(events.len(), 1);
+    assert_eq!((events[0].kind, events[0].payload.state), (EventKind::StateChange, None));
+    assert_eq!(events[0].payload.session_folder.as_deref(), Some("/launch"));
+    assert!(watcher.poll(now + Duration::seconds(33)).is_empty());
+}
+
+#[test]
 fn live_steps_keep_the_time_of_their_log_line() {
     let fixture = Fixture::new();
     let mut watcher = fixture.watcher();
