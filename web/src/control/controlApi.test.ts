@@ -8,6 +8,7 @@ import {
   LAUNCH_LIMIT_MS,
   launchAgent,
   loadControlToken,
+  REMOVE_LIMIT_MS,
   removeTerminal,
   saveControlToken,
   UncertainLaunchError,
@@ -221,6 +222,9 @@ test("gives up on a hub that does not answer", async (t) => {
   const launch = assert.rejects(launchAgent("codex", "~/p"), { message: MAY_HAVE_STARTED });
   mock.timers.tick(LAUNCH_LIMIT_MS);
   await launch;
+  const remove = assert.rejects(removeTerminal("t1"), /reach/i);
+  mock.timers.tick(REMOVE_LIMIT_MS);
+  await remove;
 });
 
 test("waits longer than the hub itself", () => {
@@ -229,6 +233,8 @@ test("waits longer than the hub itself", () => {
   assert.ok(CONTROL_LIMIT_MS > seconds * 1000);
   // Checks, two for a listing that is under way, the launch, and two for the listing after it.
   assert.ok(LAUNCH_LIMIT_MS > 6 * seconds * 1000);
+  // Two for a listing that is under way, plus the removal itself.
+  assert.ok(REMOVE_LIMIT_MS > 3 * seconds * 1000);
 });
 
 test("removing a terminal that is gone succeeds", async () => {

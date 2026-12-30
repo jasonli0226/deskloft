@@ -44,6 +44,9 @@ export const CONTROL_LIMIT_MS = HUB_TMUX_LIMIT_MS + EXTRA_MS;
  */
 const LAUNCH_TMUX_LIMITS = 1 + 2 + 1 + 2;
 export const LAUNCH_LIMIT_MS = LAUNCH_TMUX_LIMITS * HUB_TMUX_LIMIT_MS + EXTRA_MS;
+/** `remove` may wait for a `refresh` that is under way (up to two limits), then ends the agent. */
+const REMOVE_TMUX_LIMITS = 2 + 1;
+export const REMOVE_LIMIT_MS = REMOVE_TMUX_LIMITS * HUB_TMUX_LIMIT_MS + EXTRA_MS;
 
 /** The launch did not succeed as far as this page knows, but the agent may run. */
 export class UncertainLaunchError extends Error {
@@ -200,12 +203,15 @@ export function launchAgent(kind: AgentKind, folder: string): Promise<LaunchedTe
 }
 
 /** A terminal that is already gone counts as removed. */
-export async function removeTerminal(terminalId: string): Promise<void> {
-  const response = await send(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, {
-    method: "DELETE",
-    headers: authHeaders(),
+export function removeTerminal(terminalId: string): Promise<void> {
+  return withTimeLimit(REMOVE_LIMIT_MS, async (signal) => {
+    const response = await send(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+      signal,
+    });
+    if (!response.ok && response.status !== 404) {
+      throw await failure(response, "remove the terminal");
+    }
   });
-  if (!response.ok && response.status !== 404) {
-    throw await failure(response, "remove the terminal");
-  }
 }
