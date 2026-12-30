@@ -27,7 +27,12 @@ From any worktree of this repository, with the PR head pushed:
 bash .agents/skills/jas-pr-review/review.sh <pr-number> > <file outside the repo>
 ```
 
-It takes one to nine minutes, so run it in the background if you can. Set `JAS_REVIEW_MODEL` or `JAS_REVIEW_TIMEOUT` to override the defaults. A non-zero exit means there is **no verdict**: read the error and run it again. It never counts as a pass.
+The review needs `jas` ([jas-agent](https://github.com/jasonli0226/jas-agent)) and `jq` on `PATH`, and `gh` when the target is a pull request number. It takes one to nine minutes, so run it in the background if you can. Set `JAS_REVIEW_MODEL` or `JAS_REVIEW_TIMEOUT` to override the defaults.
+
+A non-zero exit means there is **no verdict**. It never counts as a pass, and the PR must not be merged.
+
+- **Exit 3, "required command not found":** `jas`, `jq` or `gh` is not installed. The script stops before it fetches or checks anything out. Do not run it again, because a retry cannot install the command. Do not review the PR yourself instead, and do not merge it. Tell the user which command is missing, and leave the PR open until the command is installed and a review gives a verdict.
+- **Any other non-zero exit:** read the error and run it again.
 
 ## Check every finding first
 

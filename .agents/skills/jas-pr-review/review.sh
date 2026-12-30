@@ -14,6 +14,28 @@ if [[ -n "$notes" && ! -f "$notes" ]]; then
   exit 2
 fi
 
+# Check the required commands before any fetch or checkout.
+# Exit 3 means a command is missing: installing it is the only fix, so do not retry.
+missing=()
+command -v jas >/dev/null 2>&1 || missing+=(jas)
+command -v jq >/dev/null 2>&1 || missing+=(jq)
+# gh is used only to read the title and body of a pull request number.
+if [[ "$target" =~ ^[0-9]+$ ]] && ! command -v gh >/dev/null 2>&1; then
+  missing+=(gh)
+fi
+if [[ "${#missing[@]}" -gt 0 ]]; then
+  echo "error: required command not found: ${missing[*]}" >&2
+  for cmd in "${missing[@]}"; do
+    case "$cmd" in
+      jas) echo "  jas: install it from https://github.com/jasonli0226/jas-agent and make sure it is on PATH" >&2 ;;
+      jq) echo "  jq: install jq (https://jqlang.github.io/jq/download/) and make sure it is on PATH" >&2 ;;
+      gh) echo "  gh: install the GitHub CLI (https://cli.github.com) and sign in, or pass a git ref instead of a pull request number" >&2 ;;
+    esac
+  done
+  echo "error: no verdict, a required command is missing. Do not retry until it is installed, and do not merge." >&2
+  exit 3
+fi
+
 git fetch --quiet origin main
 if [[ "$target" =~ ^[0-9]+$ ]]; then
   git fetch --quiet origin "refs/pull/$target/head"

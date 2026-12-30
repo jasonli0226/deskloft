@@ -68,7 +68,8 @@ Changes to networking, authentication, or event ingestion must preserve these de
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - Keep files focused and functions concise; avoid unrelated refactors in the same PR.
 - Update `README.md`, `docs/setup-guide.md`, and `docs/design-spec.md` in the same PR whenever user-visible behavior, CLI flags, or supported agents change.
-- PRs are squash-merged into `main` once checks pass.
+- A maintainer's agent gets a [`jas`](https://github.com/jasonli0226/jas-agent) review verdict for every PR that is not docs-only (see [`.agents/skills/jas-pr-review/SKILL.md`](.agents/skills/jas-pr-review/SKILL.md)). PRs are squash-merged into `main` once that review passes (`PASS`, or `PASS_WITH_ISSUES` with its issues filed) and the checks pass. A docs-only PR (only `README.md` and `docs/`) skips the review.
+- You do not need `jas` installed to contribute. If the reviewer's machine does not have `jas`, the PR gets no verdict and waits until the review can run.
 
 ## License
 
