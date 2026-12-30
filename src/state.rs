@@ -141,7 +141,7 @@ impl LabStore {
         let mut applied = Vec::with_capacity(events.len());
         let mut evicted = 0;
         for event in events {
-            if self.is_leftover(sessions, event) {
+            if self.lacks_proof(sessions, event) || self.is_leftover(sessions, event) {
                 continue;
             }
             let is_new = !sessions.contains_key(&event.session_id);

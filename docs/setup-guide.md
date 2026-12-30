@@ -441,7 +441,9 @@ A removed desk stays away, also if the agent was stopped in the middle of its wo
 
 **One desk per agent:** When a launched agent reports its first activity, that session takes over the desk. How well this works depends on the agent:
 
-- **Claude Code** links reliably if the [hooks](#claude-code) are installed. The hub compares process IDs. After `/clear` or `/resume`, the desk follows the new session. The old session goes offline and leaves after 15 minutes. Without the hooks, the desk shows no activity.
+- **Claude Code** links reliably if the [hooks](#claude-code) are installed. The hub compares process IDs, and a key that only the launched agent has. After `/clear` or `/resume`, the desk follows the new session. The old session goes offline and leaves after 15 minutes. Without the hooks, the desk shows no activity.
+  - While the launched agent runs, the hub ignores events about its session, and about its sub-agents, that come without this key. If you open the same session in a second terminal, its activity and its approvals do not show until the launched agent has ended.
+  - The `deskloft` program in your hooks must be as new as the hub. An older one does not send the key, so the session gets a desk of its own. Agents that an older hub launched have no key and link by process ID alone, until you launch them again.
 - **Pi** links reliably. The hub chooses the session ID at the launch. A session that you start later inside Pi gets its own desk.
 - **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link. A new session that you start later inside the same agent gets its own desk. Runs without a UI, such as `jas run` and `codex exec`, never link.
 - **Antigravity** has two more rules. Only conversations of the command-line program `agy` can link, not those of the app or the IDE. And the hub uses the folder that Antigravity saves for the conversation. It reads this about every 10 seconds, so for a short time you can see two desks.

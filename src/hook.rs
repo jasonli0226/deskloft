@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::claude::{map_hooks, HookInput};
 use crate::git;
 use crate::hook_token;
+use crate::launch_key::{self, LaunchKey};
 use crate::model::{AgentEvent, AgentKind};
 use crate::process::claude_ancestor_pid;
 use crate::redact::redact_event;
@@ -45,7 +46,10 @@ fn forward_stdin(port: u16, token: Option<&str>) -> Result<(), String> {
             event.payload.pid = pid;
         }
     }
-    events.iter().try_for_each(|event| post_event(port, token.as_deref(), event))
+    let launch_key = LaunchKey::from_env();
+    events
+        .iter()
+        .try_for_each(|event| post_event(port, token.as_deref(), launch_key.as_ref(), event))
 }
 
 fn read_payload(mut input: impl Read) -> Result<String, String> {
@@ -100,14 +104,22 @@ pub fn host_name() -> String {
         .unwrap_or_else(|| "localhost".to_string())
 }
 
-pub fn post_event(port: u16, token: Option<&str>, event: &AgentEvent) -> Result<(), String> {
+pub fn post_event(
+    port: u16,
+    token: Option<&str>,
+    launch_key: Option<&LaunchKey>,
+    event: &AgentEvent,
+) -> Result<(), String> {
     let body = serde_json::to_string(event).map_err(|e| e.to_string())?;
     let auth = token
         .map(|token| format!("Authorization: Bearer {token}\r\n"))
         .unwrap_or_default();
+    let proof = launch_key
+        .map(|key| format!("{}: {}\r\n", launch_key::HEADER, key.reveal()))
+        .unwrap_or_default();
     let request = format!(
         "POST /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n{auth}\
+         Content-Type: application/json\r\nContent-Length: {}\r\n{auth}{proof}\
          Connection: close\r\n\r\n{body}",
         body.len()
     );
@@ -173,7 +185,7 @@ mod tests {
 
         let event = build_events(RAW).remove(0);
         let (ok, denied) = tokio::task::spawn_blocking(move || {
-            (post_event(port, Some("t0k"), &event), post_event(port, None, &event))
+            (post_event(port, Some("t0k"), None, &event), post_event(port, None, None, &event))
         })
         .await
         .unwrap();

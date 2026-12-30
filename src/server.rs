@@ -13,6 +13,7 @@ use tower_http::services::ServeDir;
 use crate::auth;
 use crate::control::{control_router, Control};
 use crate::framing::forbid_framing;
+use crate::launch_key::LaunchKey;
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
 use crate::origin::guard_origin;
 use crate::state::{Dismissal, LabStore};
@@ -128,6 +129,7 @@ async fn ingest_handler(
     }
     // Only the hub decides which sessions it can control.
     event.payload.control_mode = None;
+    event.payload.launch_proof = LaunchKey::from_headers(&headers).map(|key| key.hash());
     let session = state.store.ingest(event).await;
     Ok((StatusCode::ACCEPTED, Json(session)))
 }

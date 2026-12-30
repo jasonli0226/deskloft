@@ -52,6 +52,7 @@ pub(crate) fn terminal(status: TerminalStatus, pid: Option<u32>) -> Terminal {
         workspace: "/work".into(),
         launched_at: Utc::now(),
         agent_session_id: None,
+        key_hash: None,
     };
     Terminal { meta, pid, status }
 }

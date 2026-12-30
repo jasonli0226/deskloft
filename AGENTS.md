@@ -33,6 +33,7 @@
 - `src/command_summary.rs` — Reduces shell commands to program + subcommand summaries across chained segments (skipping leading flags like `git -C <dir>`); arguments never enter `target`.
 - `src/hook.rs` — `deskloft hook`: forwards one payload to the local hub; must stay fast, silent and non-blocking.
 - `src/hook_token.rs` — Hub token stored per port for `deskloft hook`, in a file only the user can read.
+- `src/launch_key.rs` — Key in the environment of a launched Claude Code agent, which proves the events of its hooks.
 - `src/install.rs` — `deskloft install-hooks`: edits Claude Code settings (dry run by default).
 - `src/process.rs` — `ps`-based liveness and Claude ancestor PID lookup.
 - `src/demo.rs` — Synthetic multi-agent simulator (`--demo`).

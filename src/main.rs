@@ -16,6 +16,7 @@ mod hook_token;
 mod hub;
 mod install;
 mod jas;
+mod launch_key;
 mod listener;
 mod logging;
 mod model;

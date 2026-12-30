@@ -72,6 +72,16 @@ impl Launch {
         self.terminal.status == TerminalStatus::Running
     }
 
+    /// Whether `event` comes from inside this agent. Without a key, nothing speaks against it.
+    fn is_proven_by(&self, event: &AgentEvent) -> bool {
+        let expected = self.terminal.meta.key_hash.as_ref();
+        expected.is_none_or(|hash| event.payload.launch_proof.as_ref() == Some(hash))
+    }
+
+    fn needs_proof(&self) -> bool {
+        self.is_running() && self.terminal.meta.key_hash.is_some()
+    }
+
     /// The host of the launch desk, which exists only while no session has the terminal.
     fn unlinked_host<'a>(&self, sessions: &'a Sessions) -> Option<&'a str> {
         sessions.get(&launch_desk_id(self.id())).map(|desk| desk.host_id.as_str())
@@ -160,6 +170,40 @@ fn terminal_of_pid<'a>(
     Some((launch, holder))
 }
 
+/// Whether `event` is about a running agent with a launch key, or one of its sub-agents, but does
+/// not come from inside a launched agent. It could hide an approval, for example.
+pub(super) fn is_unproven(event: &AgentEvent, sessions: &Sessions, launches: &[Launch]) -> bool {
+    let mut keyed = launches.iter().filter(|launch| launch.needs_proof()).peekable();
+    if keyed.peek().is_none() {
+        return false;
+    }
+    // Another launched agent may resume the session.
+    let (proven, unproven): (Vec<_>, Vec<_>) = keyed.partition(|launch| launch.is_proven_by(event));
+    if !proven.is_empty() {
+        return false;
+    }
+    let desks: Vec<String> = unproven.iter().map(|launch| launch.id().to_string()).collect();
+    let is_held = |session: &AgentSession| {
+        session.terminal_id.as_ref().is_some_and(|id| desks.contains(id))
+    };
+    let named_parent = event.payload.parent_session_id.as_ref();
+    [Some(&event.session_id), named_parent]
+        .into_iter()
+        .flatten()
+        .any(|session_id| with_ancestors(sessions, session_id).into_iter().any(is_held))
+}
+
+/// The session and those above it. Ends also if the parents form a circle.
+fn with_ancestors<'a>(sessions: &'a Sessions, session_id: &str) -> Vec<&'a AgentSession> {
+    let mut found: Vec<&AgentSession> = Vec::new();
+    let mut next = sessions.get(session_id);
+    while let Some(session) = next.filter(|s| found.iter().all(|f| f.session_id != s.session_id)) {
+        found.push(session);
+        next = session.parent_session_id.as_ref().and_then(|parent| sessions.get(parent));
+    }
+    found
+}
+
 /// The terminal that the session of `event` gets, or already has. `sessions` includes the
 /// changes of the event.
 pub(crate) fn matching_terminal(
@@ -196,7 +240,8 @@ fn match_by_pid(
 ) -> Option<Uuid> {
     // A PID means nothing on another host.
     let pid = event.payload.pid.filter(|_| event.host_id == session.host_id)?;
-    let (launch, holder) = terminal_of_pid(pid, &session.host_id, sessions, launches)?;
+    let (launch, holder) = terminal_of_pid(pid, &session.host_id, sessions, launches)
+        .filter(|(launch, _)| launch.is_proven_by(event))?;
     let is_start = event.kind == EventKind::SessionStart;
     let has_no_session = holder.session_id == launch_desk_id(launch.id());
     let takes_link = if has_no_session {

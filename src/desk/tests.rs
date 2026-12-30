@@ -20,6 +20,7 @@ use crate::terminal::tmux::Tmux;
 use crate::terminal::TerminalStatus::{self, Exited, Lost, Running};
 
 mod claude_link;
+mod launch_key;
 mod lifetime;
 mod log_link;
 mod ordering;
