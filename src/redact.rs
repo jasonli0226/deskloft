@@ -40,11 +40,23 @@ fn cli_secret_flag_pattern() -> &'static Regex {
     })
 }
 
+/// Matches `-u`, `--user` and longer flags such as `--proxy-user`, but only with a value that
+/// contains a `:`. The flag may follow any character, such as the quote in `OPTS="-u name:pass"`.
 fn cli_user_credentials_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
         Regex::new(
-            r#"(?i)((?:^|[\s;|&(])(?:--?user|-u)(?:\s+|=))(?:"(?:\\.|[^"\\:])*:(?:\\.|[^"\\])*"?|'[^':]*:[^']*'?|[^\s'"]+:[^\s'"]*|[^\s'"]*:[^\s'"]+)"#,
+            r#"(?xi)
+            ( (?: -user | -u ) (?: \s+ | = ) )
+            (?:
+                # The colon is inside quotes: "name:pass" (closing quote optional).
+                (?: "(?:\\.|[^"\\:])*:(?:\\.|[^"\\])*"? | '[^':]*:[^']*'? ) [^\s'"]*
+                # name:pass, "name":pass, name:"pass" and name:
+                | (?: (?: "(?:\\.|[^"\\:])*" | '[^':]*' ) [^\s'":]* | [^\s'":]+ )
+                  : (?: "(?:\\.|[^"\\])*"? | '[^']*'? )? [^\s'"]*
+                # :pass
+                | : (?: "(?:\\.|[^"\\])*"? | '[^']*'? | [^\s'"] ) [^\s'"]*
+            )"#,
         )
         .expect("valid static cli user credentials regex")
     })
@@ -314,6 +326,7 @@ mod tests {
             r#"cmd -u "benign" foo:bar"#,
             "cmd -u 'benign' foo:bar",
             "cmd -u : foo",
+            r#"OPTS="-u jason" run foo:bar"#,
         ] {
             assert_eq!(redact_text(benign), benign, "{benign}");
         }
@@ -326,6 +339,17 @@ mod tests {
             ("curl -u 'admin:p w' https://x/api", "curl -u [REDACTED] https://x/api"),
             ("curl -u :hunter2 https://x/api", "curl -u [REDACTED] https://x/api"),
             ("curl -u token: https://x/api", "curl -u [REDACTED] https://x/api"),
+            ("curl --proxy-user admin:hunter2 https://x", "curl --proxy-user [REDACTED] https://x"),
+            (r#"CURL_OPTS="-u admin:hunter2" ./run.sh"#, r#"CURL_OPTS="-u [REDACTED]" ./run.sh"#),
+            ("OPTS='--user admin:hunter2' ./run.sh", "OPTS='--user [REDACTED]' ./run.sh"),
+            ("`curl -u admin:hunter2`", "`curl -u [REDACTED]"),
+            ("`-u admin:hunter2`", "`-u [REDACTED]"),
+            (r#"curl -u "$U":hunter2 https://x"#, "curl -u [REDACTED] https://x"),
+            (r#"curl -u "$U":"p w" https://x"#, "curl -u [REDACTED] https://x"),
+            (r#"curl -u admin:"p w" https://x"#, "curl -u [REDACTED] https://x"),
+            ("curl -u admin:'p w' https://x", "curl -u [REDACTED] https://x"),
+            (r#"curl -u "admin:"hunter2 https://x"#, "curl -u [REDACTED] https://x"),
+            (r#"curl -u "admin:p w"#, "curl -u [REDACTED]"),
             (
                 "sort -u input.txt && curl -u admin:hunter2 https://x/api",
                 "sort -u input.txt && curl -u [REDACTED] https://x/api",
