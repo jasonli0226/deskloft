@@ -267,7 +267,7 @@ mod tests {
 
         for (id, source, desk) in [("u1", "exec", &*launch_desk), ("u2", "cli", "codex:u2")] {
             fixture.start(id, json!({"source": source, "cwd": launched.meta.workspace}));
-            fixture.write("u1", "event_msg", json!({"type": "task_started"}));
+            fixture.write(id, "event_msg", json!({"type": "task_started"}));
             store.ingest_all(logs.poll(Utc::now())).await;
             let sessions = store.snapshot().await;
             let linked: Vec<_> = sessions.iter().filter(|s| s.terminal_id.is_some()).collect();
