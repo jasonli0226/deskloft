@@ -129,6 +129,43 @@ fn refuses_programs_it_cannot_run_directly() {
 }
 
 #[test]
+fn resolves_env_from_path_or_reports_missing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("deskloft-env-test-{}", Uuid::new_v4()));
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let env_bin = bin.join("env");
+    fs::write(&env_bin, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&env_bin, fs::Permissions::from_mode(0o644)).unwrap();
+
+    // Non-executable or missing `env` fails with NotFound.
+    let one_word = words(&["/bin/cat"]);
+    let err = agent_command_with_path(&one_word, bin.as_os_str()).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    assert!(err.to_string().contains("env"), "{err}");
+    assert_eq!(
+        agent_command_with_path(&one_word, OsStr::new("")).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+
+    // Relative PATH entries are ignored; executable `env` in an absolute entry is used.
+    fs::set_permissions(&env_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        agent_command_with_path(&one_word, OsStr::new("relative/bin")).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    let resolved = agent_command_with_path(&one_word, bin.as_os_str()).unwrap();
+    assert_eq!(resolved, vec![env_bin.into_os_string(), OsString::from("/bin/cat")]);
+
+    // Multi-word commands do not need `env`.
+    let two_words = words(&["/bin/cat", "-n"]);
+    assert_eq!(agent_command_with_path(&two_words, OsStr::new("")).unwrap(), two_words);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn ctrl_b_is_not_a_prefix() {
     let Some(server) = TestServer::new() else {
         return;
