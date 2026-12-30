@@ -7,6 +7,11 @@ export default defineConfig({
     // `localhost` could be `::1`, but the Control tab sends its users to 127.0.0.1.
     host: "127.0.0.1",
     port: 5173,
+    // The same as `src/framing.rs`, so that other pages cannot embed the loft here either.
+    headers: {
+      "Content-Security-Policy": "frame-ancestors 'none'",
+      "X-Frame-Options": "DENY",
+    },
     proxy: {
       // Keeps `Host` as the browser sent it, so that it still matches `Origin`.
       "/api": {
