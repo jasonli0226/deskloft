@@ -108,7 +108,7 @@ export function mountTerminal(
     connection.sendBytes(Uint8Array.from(data, (char) => char.charCodeAt(0)));
   });
   terminal.onResize(connection.resize);
-  // Only tmux sets the title. It keeps those of programs to itself.
+  // tmux sets the title. Version 3.2 also lets programs set it, so there the hint can be wrong.
   terminal.onTitleChange((title) => onScrolledBack(isScrolledBack(title)));
 
   let fitTimer: number | undefined;
