@@ -494,14 +494,26 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             session.active_target = event.payload.target.clone();
         }
         EventKind::Error => {
-            session.active_tool = event.payload.tool_name.clone();
-            session.active_target = event.payload.target.clone();
-            completed_tool_started_at = session.active_tool_started_at.take();
-            if computed_duration_ms.is_none() {
-                computed_duration_ms = completed_tool_started_at.and_then(|start| {
-                    u64::try_from(event.timestamp.signed_duration_since(start).num_milliseconds())
+            let matches_active_tool = match (&event.payload.tool_name, &session.active_tool) {
+                (Some(event_tool), Some(active_tool)) => event_tool == active_tool,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if matches_active_tool {
+                session.active_tool = event.payload.tool_name.clone();
+                session.active_target = event.payload.target.clone();
+                completed_tool_started_at = session.active_tool_started_at.take();
+                if computed_duration_ms.is_none() {
+                    computed_duration_ms = completed_tool_started_at.and_then(|start| {
+                        u64::try_from(
+                            event.timestamp.signed_duration_since(start).num_milliseconds(),
+                        )
                         .ok()
-                });
+                    });
+                }
+            } else if session.active_tool_started_at.is_none() {
+                session.active_tool = event.payload.tool_name.clone();
+                session.active_target = event.payload.target.clone();
             }
         }
         EventKind::ToolEnd => {
@@ -527,12 +539,20 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
 
     if let Some(started_at) = completed_tool_started_at {
         if computed_duration_ms.is_some() || event.payload.exit_code.is_some() {
-            if let Some(entry) = session
-                .recent_activity
-                .iter_mut()
-                .rev()
-                .find(|item| item.timestamp == started_at && item.duration_ms.is_none())
-            {
+            if let Some(entry) = session.recent_activity.iter_mut().rev().find(|item| {
+                item.timestamp == started_at
+                    && item.duration_ms.is_none()
+                    && event
+                        .payload
+                        .tool_name
+                        .as_ref()
+                        .is_none_or(|tool| item.tool_name.as_ref() == Some(tool))
+                    && event
+                        .payload
+                        .target
+                        .as_ref()
+                        .is_none_or(|target| item.target.as_ref() == Some(target))
+            }) {
                 entry.duration_ms = computed_duration_ms;
                 if entry.exit_code.is_none() {
                     entry.exit_code = event.payload.exit_code;
@@ -920,6 +940,51 @@ mod tests {
         }
         let session = &store.snapshot().await[0];
         assert_eq!(session.recent_activity.len(), 150);
+    }
+
+    #[tokio::test]
+    async fn backfill_matches_tool_and_target_on_shared_timestamps() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+
+        let mut first = sample_event("s1", EventKind::ToolStart, Some("Read"), t0);
+        first.payload.target = Some("src/a.rs".into());
+        let mut second = sample_event("s1", EventKind::ToolStart, Some("Read"), t0);
+        second.payload.target = Some("src/b.rs".into());
+        let mut third = sample_event("s1", EventKind::ToolStart, Some("Bash"), t0);
+        third.payload.target = Some("cargo test".into());
+        store.ingest(first).await;
+        store.ingest(second).await;
+        store.ingest(third).await;
+
+        let mut end = sample_event("s1", EventKind::ToolEnd, Some("Read"), t0 + Duration::milliseconds(600));
+        end.payload.target = Some("src/a.rs".into());
+        end.payload.exit_code = Some(0);
+        let updated = store.ingest(end).await.unwrap();
+
+        assert_eq!(updated.recent_activity[0].duration_ms, Some(600));
+        assert_eq!(updated.recent_activity[0].exit_code, Some(0));
+        assert_eq!(updated.recent_activity[1].duration_ms, None);
+        assert_eq!(updated.recent_activity[2].duration_ms, None);
+    }
+
+    #[tokio::test]
+    async fn unrelated_error_preserves_running_tool_duration_tracking() {
+        let store = LabStore::new(false);
+        let t0 = Utc::now();
+
+        store.ingest(sample_event("s1", EventKind::ToolStart, Some("Bash"), t0)).await;
+        let mut err = sample_event("s1", EventKind::Error, None, t0 + Duration::milliseconds(200));
+        err.payload.target = None;
+        let after_err = store.ingest(err).await.unwrap();
+        assert_eq!(after_err.active_tool.as_deref(), Some("Bash"));
+        assert_eq!(after_err.recent_activity[0].duration_ms, None);
+        assert_eq!(after_err.recent_activity[1].duration_ms, None);
+
+        let end = sample_event("s1", EventKind::ToolEnd, Some("Bash"), t0 + Duration::milliseconds(900));
+        let after_end = store.ingest(end).await.unwrap();
+        assert_eq!(after_end.recent_activity[0].duration_ms, Some(900));
+        assert_eq!(after_end.recent_activity[2].duration_ms, Some(900));
     }
 
     #[tokio::test]
