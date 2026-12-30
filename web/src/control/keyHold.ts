@@ -77,9 +77,11 @@ export function holdKeys(page: EventTarget = window, terminalId: string | null =
   if (terminalId !== null) ignoreHeldKeys(page);
   page.addEventListener("keydown", onKeyDown, CAPTURE);
   page.addEventListener("pointerdown", releaseKeys, CAPTURE);
+  page.addEventListener("click", releaseKeys, CAPTURE);
   stopListening = () => {
     page.removeEventListener("keydown", onKeyDown, CAPTURE);
     page.removeEventListener("pointerdown", releaseKeys, CAPTURE);
+    page.removeEventListener("click", releaseKeys, CAPTURE);
   };
   useKeyHold.setState({
     isHeld: true,
