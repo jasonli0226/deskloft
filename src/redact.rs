@@ -34,9 +34,19 @@ fn cli_secret_flag_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
         Regex::new(
-            r#"(?i)((?:--?(?:token|password|passwd|secret|api[-_]?key|auth[-_]?token|access[-_]?token|user)\s+|-u\s+))(?:"(?:\\.|[^"\\])*"?|'[^']*'?|[^\s'"]+)"#,
+            r#"(?i)((?:--?(?:token|password|passwd|secret|api[-_]?key|auth[-_]?token|access[-_]?token)\s+))(?:"(?:\\.|[^"\\])*"?|'[^']*'?|[^\s'"]+)"#,
         )
         .expect("valid static cli flag secret regex")
+    })
+}
+
+fn cli_user_credentials_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(
+            r#"(?i)((?:^|[\s;|&(])(?:--?user|-u)(?:\s+|=))(?:"(?:\\.|[^"\\:])*:(?:\\.|[^"\\])*"?|'[^':]*:[^']*'?|[^\s'"]+:[^\s'"]*|[^\s'"]*:[^\s'"]+)"#,
+        )
+        .expect("valid static cli user credentials regex")
     })
 }
 
@@ -97,6 +107,9 @@ pub fn redact_text_with_limit(input: &str, max_len: usize) -> String {
     }
 
     sanitized = cli_secret_flag_pattern()
+        .replace_all(&sanitized, "$1[REDACTED]")
+        .into_owned();
+    sanitized = cli_user_credentials_pattern()
         .replace_all(&sanitized, "$1[REDACTED]")
         .into_owned();
     sanitized = header_secret_pattern()
@@ -289,6 +302,37 @@ mod tests {
         assert!(!detail.contains("secretvalue123"), "{detail}");
         assert!(!detail.contains("pass"), "{detail}");
         assert!(detail.contains("[REDACTED]"), "{detail}");
+    }
+
+    #[test]
+    fn restricts_user_flag_redaction_to_colon_credentials() {
+        for benign in [
+            "sort -u input.txt",
+            "ps -u jason aux",
+            "git push -u origin main",
+            "systemctl --user status deskloft",
+            r#"cmd -u "benign" foo:bar"#,
+            "cmd -u 'benign' foo:bar",
+            "cmd -u : foo",
+        ] {
+            assert_eq!(redact_text(benign), benign, "{benign}");
+        }
+
+        for (raw, expected) in [
+            ("curl -u admin:hunter2 https://x/api", "curl -u [REDACTED] https://x/api"),
+            ("curl --user admin:hunter2 https://x/api", "curl --user [REDACTED] https://x/api"),
+            ("curl --user=admin:hunter2 https://x/api", "curl --user=[REDACTED] https://x/api"),
+            (r#"curl -u "admin:p w" https://x/api"#, "curl -u [REDACTED] https://x/api"),
+            ("curl -u 'admin:p w' https://x/api", "curl -u [REDACTED] https://x/api"),
+            ("curl -u :hunter2 https://x/api", "curl -u [REDACTED] https://x/api"),
+            ("curl -u token: https://x/api", "curl -u [REDACTED] https://x/api"),
+            (
+                "sort -u input.txt && curl -u admin:hunter2 https://x/api",
+                "sort -u input.txt && curl -u [REDACTED] https://x/api",
+            ),
+        ] {
+            assert_eq!(redact_text(raw), expected, "{raw}");
+        }
     }
 
     fn redacted_error(raw: &str) -> Option<String> {
