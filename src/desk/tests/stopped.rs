@@ -100,6 +100,32 @@ async fn a_removed_claude_can_be_resumed_in_a_new_launch() {
 }
 
 #[tokio::test]
+async fn a_removed_claude_returns_on_a_clearly_later_hook_without_a_pid() {
+    for status in STATUSES {
+        let store = removed_claude(status).await;
+        let approval_at = |after: Duration| {
+            let mut event = hook("s1", EventKind::ApprovalRequested, None);
+            event.timestamp = Utc::now() + after;
+            event
+        };
+        let within = AFTER_END_MARGIN - Duration::seconds(1);
+        let beyond = AFTER_END_MARGIN + Duration::seconds(1);
+        let mut same_pid_later = hook("s1", EventKind::ApprovalRequested, Some(PID));
+        same_pid_later.timestamp = Utc::now() + beyond;
+        let mut end_later = hook("s1", EventKind::SessionEnd, None);
+        end_later.timestamp = Utc::now() + beyond;
+        assert_ignored(&store, [approval_at(within), same_pid_later, end_later]).await;
+
+        let resumed = store.ingest(approval_at(beyond)).await.unwrap();
+
+        assert_eq!(resumed.state, ActivityState::WaitingApproval);
+        assert_eq!((resumed.pid, resumed.terminal_id), (None, None));
+        assert_eq!(resumed.control_mode, ControlMode::Readonly);
+        assert!(store.ingest(child_of("s1", tool("known"))).await.is_some());
+    }
+}
+
+#[tokio::test]
 async fn late_events_of_sub_agents_are_ignored() {
     for status in STATUSES {
         let store = removed_claude(status).await;

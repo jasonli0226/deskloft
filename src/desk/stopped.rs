@@ -5,9 +5,9 @@ use std::collections::{BTreeSet, VecDeque};
 
 use chrono::{DateTime, Utc};
 
-use super::matching::shows_other_process;
+use super::matching::{shows_other_process, AFTER_END_MARGIN};
 use super::Sessions;
-use crate::model::{AgentEvent, AgentKind, AgentSession};
+use crate::model::{AgentEvent, AgentKind, AgentSession, EventKind};
 
 /// Twice what the store holds. The oldest ones are forgotten first.
 pub(super) const MAX_STOPPED: usize = 1000;
@@ -20,6 +20,18 @@ struct Stopped {
     terminal_id: String,
     pane_pid: Option<u32>,
     removed_at: DateTime<Utc>,
+}
+
+impl Stopped {
+    /// Removal confirmed that the launched process ended, so a later Claude hook without a PID
+    /// (such as a tool or approval prompt) must come from another process.
+    fn shows_new_activity(&self, event: &AgentEvent) -> bool {
+        shows_other_process(event, self.agent_kind, self.pane_pid, self.removed_at)
+            || (self.agent_kind == AgentKind::ClaudeCode
+                && event.payload.pid.is_none()
+                && event.kind != EventKind::SessionEnd
+                && event.timestamp > self.removed_at + AFTER_END_MARGIN)
+    }
 }
 
 /// The linked sessions of removed terminals, and their sub-agents. Oldest first.
@@ -62,7 +74,7 @@ impl StoppedSessions {
         let Some(stopped) = own.or_else(|| self.find(parent?, event)).cloned() else {
             return false;
         };
-        if shows_other_process(event, stopped.agent_kind, stopped.pane_pid, stopped.removed_at) {
+        if stopped.shows_new_activity(event) {
             self.forget(&stopped, event);
             return false;
         }
