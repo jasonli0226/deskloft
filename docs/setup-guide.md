@@ -579,7 +579,7 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
 ### Many Agents
 The room grows with the number of main agents, and the overview camera moves back to show all of it:
 
-- **Desks:** Up to 16 main agents have a desk. Agents keep their desk while they work, and the room gets smaller again when they leave.
+- **Desks:** Up to 16 main agents have a desk. Agents keep their desk while they work, so the room gets smaller again once the agents at the outer desks are idle or gone.
 - **More than 16:** Agents that need approval or failed get a desk first, then working ones, then idle ones. The others are listed under **`+N more`** in the top bar. Click one to open it in the Inspector.
 - **Sub-agents:** Up to 6 sit next to their parent's desk. A `+N sub-agents` label counts the rest, which you find in the **Sub-Agents** tab of the Inspector. The tab lists the direct sub-agents of the selected agent, so open a sub-agent to see its own.
 
