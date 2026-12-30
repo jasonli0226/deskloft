@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  HANDHELD_PHONE_BASE_TILT_X,
   IDLE_ACTIVITIES,
   IDLE_ACTIVITY_META,
   allowedIdleActivities,
   computeIdlePose,
+  handheldPhoneTiltX,
   hashSessionSeed,
   idleActivityExpression,
   idleBadgeText,
@@ -167,4 +169,28 @@ test("computeIdlePose produces distinct, physically sensible animation signals",
   assert.ok(minStretchArmX < -2.3);
   assert.ok(stretchSamples.some((p) => p.isYawning));
   assert.ok(stretchSamples.some((p) => !p.isYawning));
+});
+
+test("handheld phone tilt aims the -Z screen normal upward toward the avatar head", () => {
+  // Avatar head sits at (0, 1.2, 0.02); phone sits in front at (0, 0.72, 0.32).
+  const toHeadY = 1.2 - 0.72;
+  const toHeadZ = 0.02 - 0.32;
+  const toHeadLen = Math.hypot(toHeadY, toHeadZ);
+  const unitToHeadY = toHeadY / toHeadLen;
+  const unitToHeadZ = toHeadZ / toHeadLen;
+
+  assert.equal(handheldPhoneTiltX(0), HANDHELD_PHONE_BASE_TILT_X);
+
+  for (const phoneTap of [0, 0.5, 1]) {
+    const tiltX = handheldPhoneTiltX(phoneTap);
+    // Rotating local screen normal (0, 0, -1) around X yields (0, sin(tiltX), -cos(tiltX)).
+    const screenNormalY = Math.sin(tiltX);
+    const screenNormalZ = -Math.cos(tiltX);
+
+    assert.ok(screenNormalY > 0.5, `expected screen normal +Y, got ${screenNormalY}`);
+    assert.ok(screenNormalZ < -0.5, `expected screen normal -Z, got ${screenNormalZ}`);
+
+    const alignment = screenNormalY * unitToHeadY + screenNormalZ * unitToHeadZ;
+    assert.ok(alignment > 0.9, `expected screen aimed at avatar head, dot=${alignment}`);
+  }
 });
