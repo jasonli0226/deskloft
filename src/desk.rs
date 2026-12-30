@@ -105,7 +105,8 @@ impl LabStore {
         self.stopped().ignores(event, sessions)
     }
 
-    /// Whether `event` must not change anything, because it lacks the key of a launched agent.
+    /// Whether `event` must not change anything, because it is about a launched agent but
+    /// does not come from it.
     pub(crate) fn lacks_proof(&self, sessions: &Sessions, event: &AgentEvent) -> bool {
         is_unproven(event, sessions, &self.launches())
     }

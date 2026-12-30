@@ -130,6 +130,7 @@ async fn ingest_handler(
     // Only the hub decides which sessions it can control.
     event.payload.control_mode = None;
     event.payload.launch_proof = LaunchKey::from_headers(&headers).map(|key| key.hash());
+    event.payload.from_client = true;
     let session = state.store.ingest(event).await;
     Ok((StatusCode::ACCEPTED, Json(session)))
 }

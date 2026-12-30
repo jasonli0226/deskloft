@@ -448,6 +448,8 @@ A removed desk stays away, also if the agent was stopped in the middle of its wo
 - **Codex, jas and Antigravity** do not report a process ID. The hub compares the folder and the start time of the session. The session must start after the launch, in the launch folder or at the root of its Git repository. An older session that you resume does not link. A new session that you start later inside the same agent gets its own desk. Runs without a UI, such as `jas run` and `codex exec`, never link.
 - **Antigravity** has two more rules. Only conversations of the command-line program `agy` can link, not those of the app or the IDE. And the hub uses the folder that Antigravity saves for the conversation. It reads this about every 10 seconds, so for a short time you can see two desks.
 
+While a launched Codex, jas, Antigravity or Pi agent runs, the hub reads its activity only from its logs. It ignores events about its desk, session and sub-agents that a program sends to `/api/v1/events`.
+
 While you launch Codex, jas or `agy`, the hub links no session of the same kind in that folder, or at the root of its Git repository. It decides with the next activity after the launch.
 
 If more than one session or launch fits, the hub links none of them, also not later. You then see one desk for the terminal and another one for the activity. To get one desk, remove the terminal and launch the agent again. The hub also never links folders with a very long path, or with a path that looks like it contains a secret.

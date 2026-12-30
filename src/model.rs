@@ -181,6 +181,9 @@ pub struct EventPayload {
     /// The hash of the launch key that came with the event. Only the hub sets it.
     #[serde(skip)]
     pub launch_proof: Option<KeyHash>,
+    /// Whether the event came over HTTP, not from a log that the hub reads. Only the hub sets it.
+    #[serde(skip)]
+    pub from_client: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
