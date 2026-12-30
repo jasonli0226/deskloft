@@ -50,7 +50,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
   <img src="docs/assets/architecture.svg" alt="DeskLoft System Architecture — Agents, Privacy Boundary, Rust Hub, and 3D Web Client" width="100%" />
 </p>
 
-- **Rust Hub / Node daemon (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, summarizes commands, redacts sensitive strings, reduces events into canonical desk states, and broadcasts WebSocket deltas (`deskloft.v1`).
+- **Rust Hub (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, summarizes commands, redacts sensitive strings, reduces events into canonical desk states, and broadcasts WebSocket deltas (`deskloft.v1`). The remote `deskloft node` command for multi-PC telemetry is planned and not implemented yet.
 - **3D Web App (`web/`)**: React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) rendering the interactive 3D office loft and Agent Inspector.
 
 See [docs/setup-guide.md](docs/setup-guide.md) for the full setup & user manual (installation, all agent setups, UI controls, LAN/Tailscale mode, and troubleshooting), and [docs/design-spec.md](docs/design-spec.md) for the detailed architecture, protocol diagrams, and phased roadmap.
@@ -65,7 +65,7 @@ Every adapter emits normalized events into 9 canonical states. Rapid tool change
 
 ## Quickstart
 
-You need Rust (stable), Node.js 20+ and `pnpm`. From a clone, one command builds the web UI and the hub, then runs it with simulated agents:
+You need Rust 1.89 or newer, Node.js 20+ and `pnpm`. From a clone, one command builds the web UI and the hub, then runs it with simulated agents:
 
 ```bash
 scripts/start.sh --demo

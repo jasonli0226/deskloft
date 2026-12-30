@@ -192,7 +192,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
   - Optional telemetry fields when adapters expose them: `model`, context window utilization (`%`), estimated cost, and structured `approvalDetail`.
 - **Bi-Directional Control (Phase 3, managed sessions only):**
   - **New agent** button that launches an agent in a project folder, inside a tmux session owned by the hub. Only for hubs with `--control`; otherwise the dialog explains how to turn it on.
-  - Full interactive terminal in the Control tab for prompts, approvals and interrupts. Read-only desks have no Control tab. See the [command plane design](superpowers/specs/2026-12-30-command-plane-design.md).
+  - Full interactive terminal in the Control tab for prompts, approvals and interrupts. Read-only desks have no Control tab.
   - Optional loopback-only local launcher action (open workspace in editor or focus terminal window).
 
 ---
@@ -219,6 +219,6 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
    - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner with failure `errorMessage`, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, manual **Dismiss**, per-session alert mute, and idle **Lounge Activity** pin/Auto picker); **hub telemetry enrichment** (redacted `description`, loopback-only `detail` & `errorMessage`, `durationMs`, `exitCode`, `150`-entry history, `DELETE /api/v1/sessions/{id}`); dynamic growing loft (up to 16 desks + top-bar overflow menu), urgency-sorted back-wall status screen, and expressive 3D idle lounge animations; hardened hub API/origin/token/framing handling, secure per-port hook token storage, and one-command source setup (`scripts/start.sh`).
    - **Remaining:** Optional `model`, context window utilization, and cost telemetry; configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
 3. **Phase 3 — Bi-Directional Command Plane & Packaging (In Progress):**
-   - **Shipped, for `tmux`:** `deskloft hub --control` with its own token, the **New agent** dialog that launches agents from the loft, and a browser terminal in the Inspector Control tab ([design](superpowers/specs/2026-12-30-command-plane-design.md)).
+   - **Shipped, for `tmux`:** `deskloft hub --control` with its own token, the **New agent** dialog that launches agents from the loft, and a browser terminal in the Inspector Control tab.
    - **Remaining:** `deskloft run <agent>` and a PTY backend without tmux.
    - **Remaining:** Repo-grouped office islands, single-binary embedded `web/dist` (`rust-embed`), and GitHub Actions release binaries for Ubuntu and macOS.

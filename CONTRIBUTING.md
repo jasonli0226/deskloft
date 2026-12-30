@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **DeskLoft**. This guide covers l
 
 ## Prerequisites
 
-- **Rust** (stable toolchain with `cargo`) — <https://rustup.rs>
+- **Rust 1.89 or newer** (stable toolchain with `cargo`) — <https://rustup.rs>
 - **Node.js 20+** and **pnpm**
 - **Git**
 
