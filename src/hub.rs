@@ -168,7 +168,7 @@ async fn start_control(
     tokio::spawn(refresh_periodically(store.clone(), terminals.clone()));
     if generated {
         // Not logged, because logs are kept and shared. They go to stderr.
-        println!("Control token: {token}");
+        let _ = std::io::Write::write_fmt(&mut io::stdout(), format_args!("Control token: {token}\n"));
     }
     Control::new(terminals, token)
 }

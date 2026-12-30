@@ -244,8 +244,11 @@ impl Terminals {
     }
 
     async fn list(&self) -> io::Result<Listing> {
-        let slot = timeout(TIME_LIMIT, self.inner.listing.clone().lock_owned())
-            .await
+        let slot = self
+            .inner
+            .listing
+            .clone()
+            .try_lock_owned()
             .map_err(|_| timed_out())?;
         let tmux = self.inner.tmux.clone();
         run_blocking(TIME_LIMIT, move || {

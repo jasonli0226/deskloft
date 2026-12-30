@@ -31,8 +31,20 @@ pub fn force_kill(pid: u32) -> io::Result<()> {
     if pid == 0 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    Command::new("kill").args(["-KILL", &pid.to_string()]).output()?;
-    Ok(())
+    let output = Command::new("kill").args(["-KILL", &pid.to_string()]).output()?;
+    if output.status.success() || is_running(pid) == Some(false) {
+        return Ok(());
+    }
+    Err(io::Error::other(kill_failure_message(pid, &output)))
+}
+
+fn kill_failure_message(pid: u32, output: &std::process::Output) -> String {
+    let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if reason.is_empty() {
+        format!("kill -KILL {pid} failed ({})", output.status)
+    } else {
+        format!("kill -KILL {pid} failed: {reason}")
+    }
 }
 
 /// Walks up from the current process to the Claude Code process that spawned the hook.
@@ -106,7 +118,32 @@ mod tests {
 
         child.wait().unwrap();
         assert_eq!(is_running(pid), Some(false));
+        assert!(force_kill(pid).is_ok());
         assert!(force_kill(0).is_err());
+    }
+
+    #[test]
+    fn formats_kill_failure_message_with_stderr() {
+        use std::os::unix::process::ExitStatusExt;
+        use std::process::{ExitStatus, Output};
+
+        let with_stderr = Output {
+            status: ExitStatus::from_raw(1 << 8),
+            stdout: Vec::new(),
+            stderr: b"kill: (1) - Operation not permitted\n".to_vec(),
+        };
+        assert_eq!(
+            kill_failure_message(1, &with_stderr),
+            "kill -KILL 1 failed: kill: (1) - Operation not permitted"
+        );
+
+        let without_stderr = Output {
+            status: ExitStatus::from_raw(1 << 8),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+        let msg = kill_failure_message(99, &without_stderr);
+        assert!(msg.starts_with("kill -KILL 99 failed ("), "{msg}");
     }
 
     #[test]
