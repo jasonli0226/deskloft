@@ -18,7 +18,9 @@ use uuid::Uuid;
 pub(crate) use self::matching::Launch;
 pub(crate) use self::pending::PendingLaunches;
 pub(crate) use self::stopped::StoppedSessions;
-use self::matching::{happened_at, holder, mark_ambiguous, matching_terminal, replaced_in};
+use self::matching::{
+    happened_at, holder, is_unproven, mark_ambiguous, matching_terminal, replaced_in,
+};
 use crate::model::{
     ActivityState, AgentEvent, AgentSession, ControlMode, ServerMessage, SessionMetrics,
 };
@@ -101,6 +103,11 @@ impl LabStore {
     /// Whether `event` is a leftover of an agent whose terminal was removed.
     pub(crate) fn is_leftover(&self, sessions: &Sessions, event: &AgentEvent) -> bool {
         self.stopped().ignores(event, sessions)
+    }
+
+    /// Whether `event` must not change anything, because it lacks the key of a launched agent.
+    pub(crate) fn lacks_proof(&self, sessions: &Sessions, event: &AgentEvent) -> bool {
+        is_unproven(event, sessions, &self.launches())
     }
 
     async fn folders_of_new_desks(&self, terminals: &[Terminal]) -> HashMap<Uuid, FolderFacts> {

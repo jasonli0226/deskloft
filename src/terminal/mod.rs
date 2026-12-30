@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use self::launch::{available_agents, launch_spec, resolve_folder, LaunchError, LaunchSpec};
 use self::tmux::{Listing, Pane, TerminalMeta, Tmux};
+use crate::launch_key::LaunchKey;
 use crate::model::AgentKind;
 use crate::process::is_running;
 
@@ -188,12 +189,15 @@ impl Terminals {
         if self.inner.known.read().await.len() >= MAX_TERMINALS {
             return Err(LaunchError::TooManyTerminals);
         }
+        // Only Claude Code reports through hooks. The others are read from their logs.
+        let key = (kind == AgentKind::ClaudeCode).then(LaunchKey::generate);
         let meta = TerminalMeta {
             terminal_id: id,
             agent_kind: kind,
             workspace,
             launched_at: Utc::now(),
             agent_session_id: spec.agent_session_id,
+            key_hash: key.as_ref().map(LaunchKey::hash),
         };
         let launched = Terminal {
             meta: meta.clone(),
@@ -201,7 +205,7 @@ impl Terminals {
             status: TerminalStatus::Running,
         };
         let tmux = self.inner.tmux.clone();
-        run_blocking(TIME_LIMIT, move || tmux.launch(&meta, &spec.argv))
+        run_blocking(TIME_LIMIT, move || tmux.launch(&meta, &spec.argv, key.as_ref()))
             .await
             .and_then(|result| result)
             .map_err(launch_failure)?;

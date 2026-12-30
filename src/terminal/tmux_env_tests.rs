@@ -13,7 +13,8 @@ const CHILD: &str = "DESKLOFT_TEST_ENV_CHILD";
 /// Writes atomically, so a reader never sees a partial file.
 const SAVE_ENV: &str = r#"env > "$0.tmp" && mv "$0.tmp" "$0"; exec cat"#;
 /// Names and values that must not reach an agent.
-const HIDDEN: [&str; 5] = [
+const HIDDEN: [&str; 6] = [
+    "0123-outer-key",
     "DESKLOFT_CONTROL_TOKEN",
     "control-value",
     "CLAUDECODE",
@@ -53,6 +54,7 @@ fn in_child_process(name: &str, check: fn(&TestServer)) {
         .env(TOKEN, "telemetry-value")
         .env("DESKLOFT_CONTROL_TOKEN", "control-value")
         .env("CLAUDECODE", "1")
+        .env(launch_key::VARIABLE, "0123-outer-key")
         .env("TMUX", "/nowhere,1,0")
         .env("TMUX_PANE", "%987")
         .output()
@@ -107,6 +109,20 @@ fn later_launches_get_the_current_hub_token() {
         std::env::remove_var(TOKEN);
         assert_eq!(value(&agent_env(server), TOKEN), None);
         assert_eq!(server.panes().len(), 3);
+    });
+}
+
+#[test]
+fn each_agent_gets_only_its_own_launch_key() {
+    in_child_process("each_agent_gets_only_its_own_launch_key", |server| {
+        let keys = [Some(LaunchKey::generate()), Some(LaunchKey::generate()), None];
+        for key in &keys {
+            let out =
+                server.launch_script_with_key(&server.meta(), SAVE_ENV, &[], key.as_ref());
+            let env = read_when_written(&out);
+            let expected = key.as_ref().map(LaunchKey::reveal);
+            assert_eq!(value(&env, launch_key::VARIABLE), expected);
+        }
     });
 }
 

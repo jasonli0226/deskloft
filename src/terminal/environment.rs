@@ -2,8 +2,11 @@
 
 use std::ffi::OsString;
 
+use crate::launch_key;
+
 /// `DESKLOFT_TOKEN` is not listed, because agent hooks need it to report to the hub.
-const ALWAYS_REMOVED: [&str; 4] = ["DESKLOFT_CONTROL_TOKEN", "TMUX", "TMUX_PANE", "CLAUDECODE"];
+const ALWAYS_REMOVED: [&str; 5] =
+    ["DESKLOFT_CONTROL_TOKEN", launch_key::VARIABLE, "TMUX", "TMUX_PANE", "CLAUDECODE"];
 /// Set by cargo for each program that it runs, so it shows that `cargo run` started the hub.
 const CARGO_MARKER: &str = "CARGO_MANIFEST_DIR";
 /// Describe DeskLoft's own build. `RUSTUP_TOOLCHAIN` would even override the toolchain file of

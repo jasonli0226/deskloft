@@ -1,9 +1,11 @@
 //! Desks of agents that are launched and removed through the API.
 
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 
 use super::*;
+use crate::launch_key;
 use crate::model::{ActivityState, ControlMode};
 use crate::terminal::tests::forget;
 
@@ -128,6 +130,53 @@ async fn a_late_event_of_a_removed_agent_is_accepted_but_ignored() {
 
     let (status, resumed) = send(&app, event("e3", 43)).await;
     assert_eq!((status, &resumed["pid"]), (StatusCode::ACCEPTED, &json!(43)));
+}
+
+/// The whole way: the agent finds the key in its environment, and the hub checks the header.
+#[tokio::test]
+async fn only_the_key_of_the_launch_links_a_claude_session() {
+    let Some((server, terminals)) = setup() else {
+        return;
+    };
+    let claude = server.dir.join("bin/claude");
+    let saved = server.dir.join("claude-env");
+    let file = saved.display();
+    let script = format!("#!/bin/sh\nenv > {file}.new && mv {file}.new {file}; exec cat\n");
+    std::fs::write(&claude, script).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (app, store) = hub(terminals.clone());
+    let id = launch(&app, "claude-code").await;
+    let launched = terminals.get(id).await.unwrap();
+    wait_until("the environment of the agent", async || saved.exists()).await;
+    let environment = std::fs::read_to_string(&saved).unwrap();
+    let name = format!("{}=", launch_key::VARIABLE);
+    let key = environment.lines().find_map(|entry| entry.strip_prefix(&name)).unwrap();
+    let event = |session_id: &str, key: Option<&str>| {
+        let event = json!({
+            "eventId": Uuid::new_v4(),
+            "sessionId": session_id,
+            "hostId": crate::hook::host_name(),
+            "agentKind": "claude-code",
+            "timestamp": chrono::Utc::now(),
+            "type": "session_start",
+            "payload": { "pid": launched.pid, "launchProof": launched.meta.key_hash },
+        });
+        let mut request = telemetry(Method::POST, "/api/v1/events", &event.to_string());
+        if let Some(key) = key {
+            request.headers_mut().insert(launch_key::HEADER, key.parse().unwrap());
+        }
+        request
+    };
+
+    let hash = serde_json::to_value(&launched.meta.key_hash).unwrap();
+    for wrong in [None, hash.as_str()] {
+        assert_eq!(send(&app, event("evil", wrong)).await.1["terminalId"], Value::Null);
+    }
+    let (_, linked) = send(&app, event("real", Some(key))).await;
+
+    assert_eq!(linked["terminalId"], id.to_string());
+    let shown = serde_json::to_string(&store.snapshot().await).unwrap();
+    assert!(!shown.contains(key) && !shown.contains(hash.as_str().unwrap()));
 }
 
 #[derive(Clone, Default)]

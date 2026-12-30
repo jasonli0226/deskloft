@@ -39,21 +39,32 @@ impl TestServer {
             workspace: self.dir.clone(),
             launched_at: Utc::now(),
             agent_session_id: Some("pi:1|2;".into()),
+            key_hash: None,
         }
     }
 
     pub fn launch(&self, argv: &[&str]) -> TerminalMeta {
         let meta = self.meta();
-        self.tmux.launch(&meta, &words(argv)).unwrap();
+        self.tmux.launch(&meta, &words(argv), None).unwrap();
         meta
     }
 
     /// Runs a shell script as the agent, with the path of its output file as `$0`.
     pub fn launch_script(&self, meta: &TerminalMeta, script: &str, args: &[&str]) -> PathBuf {
+        self.launch_script_with_key(meta, script, args, None)
+    }
+
+    pub fn launch_script_with_key(
+        &self,
+        meta: &TerminalMeta,
+        script: &str,
+        args: &[&str],
+        key: Option<&LaunchKey>,
+    ) -> PathBuf {
         let out = self.dir.join(format!("out-{}", meta.terminal_id));
         let mut argv = words(&["/bin/sh", "-c", script, out.to_str().unwrap()]);
         argv.extend(words(args));
-        self.tmux.launch(meta, &argv).unwrap();
+        self.tmux.launch(meta, &argv, key).unwrap();
         out
     }
 

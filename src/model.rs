@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::launch_key::KeyHash;
 use crate::terminal::TerminalStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -177,6 +178,9 @@ pub struct EventPayload {
     /// Time in the log line behind this event. `None` for heartbeats and other guesses.
     #[serde(skip)]
     pub logged_at: Option<DateTime<Utc>>,
+    /// The hash of the launch key that came with the event. Only the hub sets it.
+    #[serde(skip)]
+    pub launch_proof: Option<KeyHash>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

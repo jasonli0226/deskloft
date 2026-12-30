@@ -121,9 +121,10 @@ fn refuses_programs_it_cannot_run_directly() {
         workspace: std::env::temp_dir(),
         launched_at: Utc::now(),
         agent_session_id: None,
+        key_hash: None,
     };
     for argv in [&[][..], &["cat"], &["/a=b/cat"]] {
-        let error = tmux.launch(&meta, &words(argv)).unwrap_err();
+        let error = tmux.launch(&meta, &words(argv), None).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{argv:?}");
     }
 }
@@ -255,7 +256,7 @@ fn refuses_a_second_launch_with_the_same_id() {
 
     let error = server
         .tmux
-        .launch(&meta, &words(&["/bin/cat"]))
+        .launch(&meta, &words(&["/bin/cat"]), None)
         .unwrap_err();
 
     assert!(error.to_string().contains("duplicate session"), "{error}");

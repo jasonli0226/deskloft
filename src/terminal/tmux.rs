@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::launch_key::{self, KeyHash, LaunchKey};
 use crate::model::AgentKind;
 use crate::process::{force_kill, is_running};
 use crate::terminal::bindings::restrict_bindings;
@@ -26,7 +27,7 @@ const ENV_PROGRAM: &str = "env";
 /// Set on the agent's own pane, so panes that are split from it are not listed.
 const META_OPTION: &str = "@deskloft_meta";
 const LIST_FORMAT: &str = "#{session_name}|#{pane_pid}|#{pane_dead}|#{@deskloft_meta}";
-const OPTIONS: [(&str, &str); 12] = [
+const OPTIONS: [(&str, &str); 13] = [
     ("remain-on-exit", "on"),
     ("status", "off"),
     ("mouse", "on"),
@@ -43,6 +44,8 @@ const OPTIONS: [(&str, &str); 12] = [
     // The server keeps the environment of the first launch. This refreshes the token for
     // each new session. The index leaves tmux's defaults, such as SSH_AUTH_SOCK, in place.
     ("update-environment[100]", "DESKLOFT_TOKEN"),
+    // Each session gets its own, or none.
+    ("update-environment[101]", launch_key::VARIABLE),
 ];
 /// The longer form that most agents know. tmux has this option only since 3.5, so an error
 /// about its name has to be ignored (`-q`).
@@ -72,6 +75,10 @@ pub struct TerminalMeta {
     pub workspace: PathBuf,
     pub launched_at: DateTime<Utc>,
     pub agent_session_id: Option<String>,
+    /// Set if the hooks of the agent prove their events; see `launch_key`. Agents that were
+    /// launched by an older hub have none.
+    #[serde(default)]
+    pub key_hash: Option<KeyHash>,
 }
 
 pub struct Pane {
@@ -109,8 +116,14 @@ impl Tmux {
 
     /// Starts `argv` in a new session, in the folder `meta.workspace`. The program must be
     /// an absolute path. Check `version_ok` first: a missing tmux and a missing folder both
-    /// give `NotFound`.
-    pub fn launch(&self, meta: &TerminalMeta, argv: &[OsString]) -> io::Result<()> {
+    /// give `NotFound`. The agent gets `key` through its environment, never through the
+    /// arguments, which every user of this machine can read.
+    pub fn launch(
+        &self,
+        meta: &TerminalMeta,
+        argv: &[OsString],
+        key: Option<&LaunchKey>,
+    ) -> io::Result<()> {
         let agent = agent_command(argv)?;
         let encoded = to_hex(&serde_json::to_vec(meta)?);
         let session = session_name(meta.terminal_id);
@@ -138,7 +151,7 @@ impl Tmux {
         );
 
         // The folder is not passed with `-c`, where tmux would expand `#(...)`.
-        match self.run(&args, Some(&meta.workspace))? {
+        match self.run_with(&args, Some(&meta.workspace), key)? {
             Reply::Done(_) => Ok(()),
             Reply::Refused(reason) => Err(io::Error::other(reason)),
         }
@@ -221,12 +234,21 @@ impl Tmux {
         ["-L", &self.socket, "-f", "/dev/null"]
     }
 
+    fn run(&self, args: &[OsString], folder: Option<&Path>) -> io::Result<Reply> {
+        self.run_with(args, folder, None)
+    }
+
     /// Runs one tmux command. A server that is just exiting drops the command, so it is
     /// sent again until that server is gone.
-    fn run(&self, args: &[OsString], folder: Option<&Path>) -> io::Result<Reply> {
+    fn run_with(
+        &self,
+        args: &[OsString],
+        folder: Option<&Path>,
+        key: Option<&LaunchKey>,
+    ) -> io::Result<Reply> {
         let mut retries = EXIT_RETRIES;
         loop {
-            let reply = self.run_once(args, folder)?;
+            let reply = self.run_once(args, folder, key)?;
             let exiting = matches!(&reply, Reply::Refused(reason) if means_server_exiting(reason));
             if !exiting || retries == 0 {
                 return Ok(reply);
@@ -236,8 +258,16 @@ impl Tmux {
         }
     }
 
-    fn run_once(&self, args: &[OsString], folder: Option<&Path>) -> io::Result<Reply> {
+    fn run_once(
+        &self,
+        args: &[OsString],
+        folder: Option<&Path>,
+        key: Option<&LaunchKey>,
+    ) -> io::Result<Reply> {
         let mut command = tmux_command();
+        if let Some(key) = key {
+            command.env(launch_key::VARIABLE, key.reveal());
+        }
         command.args(self.server_args()).args(args);
         if let Some(folder) = folder {
             command.current_dir(folder);
