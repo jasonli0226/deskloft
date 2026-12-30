@@ -136,12 +136,29 @@ fn patched_file(patch: &str) -> Option<String> {
     paths.next().map(|path| path.trim().to_string())
 }
 
+fn output_text(output: &Value) -> Option<&str> {
+    output.as_str().or_else(|| output.pointer("/0/text")?.as_str())
+}
+
+/// Splits Codex tool output into its header and body at the `Output:` marker line.
+fn split_output(output: &Value) -> Option<(&str, &str)> {
+    let text = output_text(output)?;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let bare = line.strip_suffix('\n').unwrap_or(line);
+        let bare = bare.strip_suffix('\r').unwrap_or(bare);
+        if bare == OUTPUT_MARKER {
+            return Some((&text[..offset], &text[offset + line.len()..]));
+        }
+        offset += line.len();
+    }
+    None
+}
+
 fn exit_code_header(output: &Value) -> Option<&str> {
-    let text = output.as_str().or_else(|| output.pointer("/0/text")?.as_str());
-    let lines: Vec<&str> = text.unwrap_or_default().lines().collect();
     // Without the marker there is no header, only text from the tool.
-    let end = lines.iter().position(|line| *line == OUTPUT_MARKER)?;
-    lines[..end].iter().find_map(|line| {
+    let (header, _) = split_output(output)?;
+    header.lines().find_map(|line| {
         EXIT_CODE_HEADERS
             .iter()
             .find_map(|prefix| line.strip_prefix(prefix))
@@ -156,8 +173,7 @@ pub fn exit_code(output: &Value) -> Option<i64> {
 
 /// What the command printed, which explains a failure.
 pub fn printed_output(output: &Value) -> Option<String> {
-    let text = output.as_str().or_else(|| output.pointer("/0/text")?.as_str())?;
-    let (_, printed) = text.split_once(&format!("{OUTPUT_MARKER}\n"))?;
+    let (_, printed) = split_output(output)?;
     (!printed.is_empty()).then(|| printed.to_string())
 }
 
@@ -265,6 +281,29 @@ mod tests {
             exit_code(&json!("Exit code: SIGKILL\nOutput:\nx")),
             None
         );
+    }
+
+    #[test]
+    fn extracts_printed_output_for_lf_and_crlf() {
+        assert_eq!(
+            printed_output(&json!("Exit code: 1\nOutput:\nno such file")).as_deref(),
+            Some("no such file")
+        );
+        assert_eq!(
+            printed_output(&json!("Exit code: 1\r\nOutput:\r\nno such file\r\n")).as_deref(),
+            Some("no such file\r\n")
+        );
+        assert_eq!(
+            printed_output(&json!([{"type": "input_text", "text": "Exit code: 2\r\nOutput:\r\nboom"}]))
+                .as_deref(),
+            Some("boom")
+        );
+        assert!(has_failed(&json!("Exit code: 1\r\nOutput:\r\nno such file")));
+        assert_eq!(exit_code(&json!("Exit code: 1\r\nOutput:\r\nno such file")), Some(1));
+        assert_eq!(printed_output(&json!("Exit code: 1\r\nOutput:\r\n")), None);
+        assert_eq!(printed_output(&json!("Exit code: 1\nOutput:")), None);
+        assert_eq!(printed_output(&json!("Exit code: 1\nMyOutput:\nignored")), None);
+        assert_eq!(printed_output(&json!("plain text")), None);
     }
 
     #[test]
