@@ -48,8 +48,9 @@ struct Conversation {
     is_cli: bool,
     /// Time of the first step, if the transcript was read from its beginning.
     started_at: Option<DateTime<Utc>>,
-    /// Whether an event was sent with the details of the summary.
-    described: bool,
+    /// Summary details already sent to the hub, so late-arriving values trigger one refresh.
+    reported_folder: Option<String>,
+    reported_parent: Option<String>,
     backfilled: bool,
     last_step_at: DateTime<Utc>,
     /// Time of the last event sent, if any.
@@ -148,7 +149,8 @@ impl Conversation {
             workspace: None,
             is_cli,
             started_at: None,
-            described: false,
+            reported_folder: None,
+            reported_parent: None,
             backfilled: false,
             last_step_at: now,
             last_event_at: None,
@@ -163,14 +165,21 @@ impl Conversation {
             events.drain(..events.len() - BACKFILL_EVENTS);
         }
         // The parent and the folder must not wait for the next step of a quiet agent.
-        let has_news = row.is_some() && !self.described && self.last_event_at.is_some();
+        let new_folder = summary.workspace.is_some() && summary.workspace != self.reported_folder;
+        let new_parent = summary.parent_id.is_some() && summary.parent_id != self.reported_parent;
+        let has_news = (new_folder || new_parent) && self.last_event_at.is_some();
         if events.is_empty() && (has_news || self.needs_heartbeat(now, summary)) {
             // Without a state, this only refreshes the time of the last event.
             events.push((now, EventKind::StateChange, self.describe(EventPayload::default(), summary)));
         }
         if !events.is_empty() {
             self.last_event_at = Some(now);
-            self.described |= row.is_some();
+            if summary.workspace.is_some() {
+                self.reported_folder = summary.workspace.clone();
+            }
+            if summary.parent_id.is_some() {
+                self.reported_parent = summary.parent_id.clone();
+            }
         }
         events
     }
