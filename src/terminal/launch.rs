@@ -74,14 +74,17 @@ fn is_executable(file: &Path) -> bool {
         .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & EXECUTE_BITS != 0)
 }
 
-/// Looks up the agent's program in the absolute entries of `path`. Relative entries are
-/// skipped because the agent runs in another folder.
-fn find_program(kind: AgentKind, path: &OsStr) -> Option<PathBuf> {
-    let name = program_name(kind)?;
+/// Looks up `name` in the absolute entries of `path`. Relative entries are skipped because
+/// the launched program runs in another folder.
+pub(super) fn find_executable(name: &str, path: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(name))
         .find(|file| is_executable(file))
+}
+
+fn find_program(kind: AgentKind, path: &OsStr) -> Option<PathBuf> {
+    find_executable(program_name(kind)?, path)
 }
 
 /// The agents whose program is installed on `path`.

@@ -1,7 +1,7 @@
 //! Runs agents in a private tmux server, so they survive a hub restart. This is the only
 //! code that runs the `tmux` program. All calls block.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -17,11 +17,12 @@ use crate::model::AgentKind;
 use crate::process::{force_kill, is_running};
 use crate::terminal::bindings::restrict_bindings;
 use crate::terminal::environment::removed_variables;
+use crate::terminal::launch::find_executable;
 
 const PROGRAM: &str = "tmux";
 const MIN_VERSION: (u32, u32) = (3, 2);
 /// Runs an agent that has no arguments; see `agent_command`.
-const ENV_PROGRAM: &str = "/usr/bin/env";
+const ENV_PROGRAM: &str = "env";
 /// Set on the agent's own pane, so panes that are split from it are not listed.
 const META_OPTION: &str = "@deskloft_meta";
 const LIST_FORMAT: &str = "#{session_name}|#{pane_pid}|#{pane_dead}|#{@deskloft_meta}";
@@ -306,6 +307,11 @@ fn pane_target(terminal_id: Uuid) -> String {
 /// tmux executes two or more words directly but passes a single word to a shell. `env`
 /// adds a word without changing anything else.
 fn agent_command(argv: &[OsString]) -> io::Result<Vec<OsString>> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    agent_command_with_path(argv, &path)
+}
+
+fn agent_command_with_path(argv: &[OsString], path: &OsStr) -> io::Result<Vec<OsString>> {
     let invalid = |message| Err(io::Error::new(io::ErrorKind::InvalidInput, message));
     match argv {
         [program, ..] if !Path::new(program).is_absolute() => {
@@ -316,7 +322,12 @@ fn agent_command(argv: &[OsString]) -> io::Result<Vec<OsString>> {
         [program] if program.as_bytes().contains(&b'=') => {
             invalid("the path of the agent's program must not contain '='")
         }
-        [program] => Ok(vec![ENV_PROGRAM.into(), program.clone()]),
+        [program] => {
+            let env = find_executable(ENV_PROGRAM, path).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "`env` was not found on PATH")
+            })?;
+            Ok(vec![env.into_os_string(), program.clone()])
+        }
         _ => Ok(argv.to_vec()),
     }
 }
