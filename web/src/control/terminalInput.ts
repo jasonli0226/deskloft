@@ -9,11 +9,47 @@ const SCROLLED_BACK_TITLE = "DeskLoft: scrolled back";
 /** All control characters except tab and line breaks. */
 const PASTED_CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
 
+/** CSI u encoding for Shift+Enter; tmux forwards it to agents that ask for extended keys. */
+export const SHIFT_ENTER = "\x1b[13;2u";
+
 type KeyPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
+
+export interface TerminalKeyEvent extends KeyPress {
+  type: string;
+  isComposing?: boolean;
+  preventDefault: () => void;
+}
+
+export interface TerminalKeyActions {
+  onLeave: () => void;
+  onSend: (data: string) => void;
+}
 
 /** `Escape` and `Tab` belong to the agent, so leaving needs its own keys. */
 export const isLeaveKey = (press: KeyPress) =>
   press.key === "Enter" && press.ctrlKey && press.shiftKey && !press.altKey && !press.metaKey;
+
+/** `Shift+Enter` without other modifiers inserts a new line in agents with extended keys. */
+export const isShiftEnter = (press: KeyPress) =>
+  press.key === "Enter" && press.shiftKey && !press.ctrlKey && !press.altKey && !press.metaKey;
+
+/** Custom xterm.js key handler; returns false when DeskLoft handled the key instead of xterm.js. */
+export function handleTerminalKey(
+  event: TerminalKeyEvent,
+  actions: TerminalKeyActions
+): boolean {
+  if (isLeaveKey(event)) {
+    event.preventDefault();
+    if (event.type === "keydown") actions.onLeave();
+    return false;
+  }
+  if (!event.isComposing && isShiftEnter(event)) {
+    event.preventDefault();
+    if (event.type === "keydown") actions.onSend(SHIFT_ENTER);
+    return false;
+  }
+  return true;
+}
 
 /** Pasted control characters could end the paste early, and then press Enter. */
 export const withoutControls = (text: string) => text.replace(PASTED_CONTROLS, "");

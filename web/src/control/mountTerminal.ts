@@ -10,7 +10,7 @@ import {
   bindInput,
   createReplyGate,
   createVersionReply,
-  isLeaveKey,
+  handleTerminalKey,
   isScrolledBack,
 } from "./terminalInput";
 import { connectTerminal, type TerminalPhase } from "./terminalSocket";
@@ -72,12 +72,6 @@ export function mountTerminal(
   terminal.options.fontSize = FONT_SIZE;
   fit.fit();
 
-  terminal.attachCustomKeyEventHandler((event) => {
-    if (!isLeaveKey(event)) return true;
-    event.preventDefault();
-    if (event.type === "keydown") frame.focus();
-    return false;
-  });
   const releaseInput = bindInput(screen, frame, terminal);
   const leave = leaveOnOutsideClick(frame, terminal);
   document.addEventListener("pointerdown", leave, true);
@@ -100,6 +94,9 @@ export function mountTerminal(
   const send = (data: string) => {
     if (replies.isOpen()) connection.send(data);
   };
+  terminal.attachCustomKeyEventHandler((event) =>
+    handleTerminalKey(event, { onLeave: () => frame.focus(), onSend: send })
+  );
   const version = createVersionReply(replies.isOpen, send);
   terminal.parser.registerCsiHandler(VERSION_QUERY, () => {
     version.asked();
