@@ -9,8 +9,6 @@ type Width = 0 | 1 | 2;
 
 const NO_WIDTH = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11ff]$/u;
 const EMOJI = /^\p{Emoji_Presentation}$/u;
-const EMOJI_MODIFIER_BASE = /^\p{Emoji_Modifier_Base}$/u;
-const SKIN_TONE = /^\p{Emoji_Modifier}$/u;
 const REGIONAL_INDICATOR = /^\p{Regional_Indicator}$/u;
 /** Shows the character before it as an emoji. */
 const EMOJI_STYLE = 0xfe0f;
@@ -28,7 +26,6 @@ const WIDE: [number, number][] = [
 const PLAIN = 0;
 const AFTER_JOINER = 1;
 const OPEN_FLAG = 2;
-const CAN_TONE = 3;
 
 const widthOf = (properties: number) => ((properties >> 1) & 3) as Width;
 const stateOf = (properties: number) => properties >> 3;
@@ -63,25 +60,18 @@ export class CharacterWidths implements IUnicodeVersionProvider {
     const width = this.wcwidth(codepoint);
     if (codepoint < 0x300) return pack(PLAIN, width, false);
     const before = widthOf(preceding);
-    const state = stateOf(preceding);
     if (before > 0) {
-      if (codepoint === EMOJI_STYLE) return pack(state === CAN_TONE ? CAN_TONE : PLAIN, 2, true);
+      if (codepoint === EMOJI_STYLE) return pack(PLAIN, 2, true);
       if (codepoint === JOINER) return pack(AFTER_JOINER, before, true);
-      if (width === 0) return pack(state, before, true);
+      if (width === 0) return pack(stateOf(preceding), before, true);
     }
     const char = String.fromCodePoint(codepoint);
     const isFlagPart = REGIONAL_INDICATOR.test(char);
-    const isSkinTone = SKIN_TONE.test(char);
+    const state = stateOf(preceding);
     const joins =
-      (before === 2 &&
-        ((state === AFTER_JOINER && width === 2) || (state === OPEN_FLAG && isFlagPart))) ||
-      (before > 0 && state === CAN_TONE && isSkinTone);
+      before === 2 &&
+      ((state === AFTER_JOINER && width === 2) || (state === OPEN_FLAG && isFlagPart));
     if (joins) return pack(PLAIN, 2, true);
-    const nextState = isFlagPart
-      ? OPEN_FLAG
-      : EMOJI_MODIFIER_BASE.test(char)
-        ? CAN_TONE
-        : PLAIN;
-    return pack(nextState, width, false);
+    return pack(isFlagPart ? OPEN_FLAG : PLAIN, width, false);
   }
 }
