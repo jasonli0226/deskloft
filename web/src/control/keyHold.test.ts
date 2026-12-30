@@ -70,6 +70,13 @@ test("a click ends it", () => {
   assert.deepEqual(shortcuts, ["h"]);
 });
 
+test("a click without a pointer event also ends it", () => {
+  page.dispatchEvent(new Event("click"));
+  assert.equal(isHeld(), false);
+  press("h");
+  assert.deepEqual(shortcuts, ["h"]);
+});
+
 test("the leave key ends it, and is not a shortcut itself", () => {
   press("Enter", { ctrlKey: true, shiftKey: true, altKey: false, metaKey: false });
   assert.equal(isHeld(), false);
