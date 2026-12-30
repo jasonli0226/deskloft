@@ -16,7 +16,7 @@
 [![GitHub Stars](https://github.com/jasonli0226/deskloft/stargazers)](https://github.com/jasonli0226/deskloft/stargazers)
 -->
 
-Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **`jas`**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
+Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **[`jas`](https://github.com/jasonli0226/jas-agent)**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
 
 <p align="center">
   <img src="docs/assets/deskloft-demo.gif" alt="DeskLoft 3D Loft live demo showing urgency-sorted Wall Screen, idle lounge animations, Agent Inspector with expandable Timeline, and Evening lighting" width="100%" />
@@ -40,7 +40,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
 | **Claude Code** | Lifecycle & tool hooks (`deskloft hook`) | Native (`PermissionRequest`) | One-time `deskloft install-hooks --write` |
 | **Codex CLI** | Read-only `~/.codex/sessions` watcher | Escalated sandbox calls (`3s`) + `request_user_input` | Zero setup |
 | **Google Antigravity** | Read-only `~/.gemini/` transcript & summary DB watcher | Explicit agent questions (`ask_question`) | Zero setup |
-| **`jas` (`jas-agent`)** | Read-only `~/.jas/sessions` event watcher | Inferred (~`2s` when requested tool stalls) | Zero setup |
+| **[`jas`](https://github.com/jasonli0226/jas-agent) (`jas-agent`)** | Read-only `~/.jas/sessions` event watcher | Inferred (~`2s` when requested tool stalls) | Zero setup |
 | **Pi Agent (`pi`)** | Read-only `~/.pi/agent/sessions` watcher | Activity & error states | Zero setup |
 | **Custom / Any Agent** | Canonical HTTP webhook (`POST /api/v1/events`) | Explicit `approval_requested` event | Push JSON events |
 
@@ -96,7 +96,7 @@ Nothing to set up — `deskloft hub` tails local session logs read-only and neve
 
 - **Google Antigravity:** Reads `~/.gemini/antigravity*/brain/` transcripts and `conversation_summaries.db`. Conversations active in the last 10 minutes appear on start. Antigravity does not log command-execution permission prompts (they look like a running command), while explicit questions show as `waiting_approval`.
 - **Codex CLI:** Reads `~/.codex/sessions` (or `$CODEX_HOME/sessions`). Sub-agents appear next to their parent. Escalated commands without a result after 3 seconds and `request_user_input` prompts show as `waiting_approval`.
-- **`jas` (`jas-agent`):** Reads `~/.jas/sessions` (or `$JAS_HOME/sessions`). Chats waiting for approval are detected within ~2 seconds.
+- **[`jas`](https://github.com/jasonli0226/jas-agent) (`jas-agent`):** Reads `~/.jas/sessions` (or `$JAS_HOME/sessions`). Chats waiting for approval are detected within ~2 seconds.
 - **Pi Agent (`pi`):** Reads `~/.pi/agent/sessions` (or `$PI_CODING_AGENT_DIR/sessions`). Pi does not log exits, so desks go offline 10 minutes after last activity.
 
 ## Launching & Controlling Agents
