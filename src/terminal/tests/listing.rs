@@ -70,3 +70,15 @@ fn logs_a_failure_once() {
     assert!(!is_new_failure(Some("a"), None));
     assert!(!is_new_failure(None, None));
 }
+
+#[tokio::test]
+async fn listing_fails_at_once_when_slot_is_busy() {
+    let terminals = Terminals::new(broken_tmux());
+    let _held = terminals.inner.listing.lock().await;
+    let start = Instant::now();
+
+    let error = terminals.list().await.err().expect("busy slot must fail");
+
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}

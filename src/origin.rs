@@ -66,9 +66,31 @@ fn served_scheme(headers: &HeaderMap) -> &str {
 }
 
 pub(crate) fn is_loopback(host: &str) -> bool {
-    host.parse::<Authority>().is_ok_and(|authority| {
-        LOOPBACK_HOSTS
-            .iter()
-            .any(|allowed| authority.host().eq_ignore_ascii_case(allowed))
-    })
+    !host.contains('@')
+        && host.parse::<Authority>().is_ok_and(|authority| {
+            LOOPBACK_HOSTS
+                .iter()
+                .any(|allowed| authority.host().eq_ignore_ascii_case(allowed))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_loopback;
+
+    #[test]
+    fn rejects_userinfo_and_non_loopback_hosts() {
+        for host in ["localhost", "LOCALHOST:4517", "127.0.0.1", "127.0.0.1:4517", "[::1]:4517"] {
+            assert!(is_loopback(host), "{host}");
+        }
+        for host in [
+            "evil@127.0.0.1",
+            "evil@localhost:4517",
+            "user:pass@[::1]:4517",
+            "evil.example",
+            "",
+        ] {
+            assert!(!is_loopback(host), "{host}");
+        }
+    }
 }
