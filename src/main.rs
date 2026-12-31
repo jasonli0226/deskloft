@@ -32,6 +32,7 @@ mod sources;
 mod state;
 mod tail;
 mod terminal;
+mod unconfirmed;
 mod watch;
 
 use std::io::{self, IsTerminal};

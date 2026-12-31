@@ -95,6 +95,9 @@ pub struct PendingApproval {
     /// The whole command, if the agent sends it; see `without_local_details`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The agent has been silent for long and may be gone; see `unconfirmed.rs`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
 }
 
 impl PendingApproval {
@@ -103,6 +106,7 @@ impl PendingApproval {
             since: event.timestamp,
             description: event.payload.description.clone(),
             detail: event.payload.detail.clone(),
+            unconfirmed: false,
         }
     }
 }

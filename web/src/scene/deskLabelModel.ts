@@ -1,5 +1,5 @@
 import type { ActivityState, AgentSession } from "../types";
-import { isUrgent } from "./agentGroups.ts";
+import { isUnconfirmed, isUrgent } from "./agentGroups.ts";
 
 /** With more main agents than this, labels of agents that need nothing get shorter. */
 export const CROWDED_ABOVE = 6;
@@ -49,7 +49,9 @@ export function describeDeskLabel(
   const isSubagent = Boolean(session.parentSessionId);
   const title = `${isSubagent ? "↳ " : ""}${labelName(session)}`;
   const isIdle = session.state === "idle";
-  const status = (isIdle && idleStatus) || STATUS[session.state];
+  const status = isUnconfirmed(session)
+    ? "may need approval"
+    : (isIdle && idleStatus) || STATUS[session.state];
   const tool = [session.activeTool, session.activeTarget].filter(Boolean).join(" · ");
   const activity = isIdle ? null : tool || null;
 

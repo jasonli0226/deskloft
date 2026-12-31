@@ -32,11 +32,21 @@ export function urgentSince(session: AgentSession): string {
   return items.at(-1)?.timestamp ?? session.lastEventAt;
 }
 
-/** Orders by group. Within urgent groups, the longest wait comes first. */
+/** Whether the agent may be gone, so that nobody waits for an answer any more. */
+export function isUnconfirmed(session: AgentSession): boolean {
+  return session.state === "waiting_approval" && session.approval?.unconfirmed === true;
+}
+
+/**
+ * Orders by group. Within urgent groups, the longest wait comes first, but approvals of agents
+ * that may be gone come after the others.
+ */
 export function compareUrgency(a: AgentSession, b: AgentSession): number {
   const byGroup =
     GROUP_ORDER.indexOf(groupOf(a.state)) - GROUP_ORDER.indexOf(groupOf(b.state));
   if (byGroup !== 0 || !isUrgent(a)) return byGroup;
+  const byDoubt = Number(isUnconfirmed(a)) - Number(isUnconfirmed(b));
+  if (byDoubt !== 0) return byDoubt;
   return Date.parse(urgentSince(a)) - Date.parse(urgentSince(b));
 }
 

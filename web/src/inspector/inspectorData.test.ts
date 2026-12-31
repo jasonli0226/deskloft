@@ -8,6 +8,7 @@ import {
   clampInspectorWidth,
   computeStateBreakdown,
   defaultInspectorWidth,
+  UNCONFIRMED_APPROVAL,
   describeFocusBanner,
   extractRecentTargets,
   formatDuration,
@@ -141,6 +142,7 @@ test("describeFocusBanner shows the whole command that waits, and where to answe
     command: "git push --force origin main",
     since,
     answerIn: "Answer in the terminal on ubuntu-dev",
+    doubt: null,
   });
 
   const launched = { ...waiting, terminalId: "t1", terminalStatus: "running" as const };
@@ -154,6 +156,13 @@ test("describeFocusBanner shows the whole command that waits, and where to answe
   const unknown = describeFocusBanner({ ...waiting, approval: undefined }).approval;
   assert.equal(unknown?.command, null);
   assert.equal(unknown?.since, waiting.lastEventAt);
+});
+
+test("describeFocusBanner says when the agent behind an approval may be gone", () => {
+  const approval = { since: "2026-12-29T10:01:00Z", unconfirmed: true };
+  const banner = describeFocusBanner(makeSession({ state: "waiting_approval", approval }));
+  assert.equal(banner.headline, "May need your approval");
+  assert.equal(banner.approval?.doubt, UNCONFIRMED_APPROVAL);
 });
 
 test("describeFocusBanner explains the latest error only while in error", () => {

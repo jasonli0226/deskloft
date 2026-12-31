@@ -571,7 +571,7 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
 
 | Key | Action |
 | :--- | :--- |
-| `Space` | Jump to the next agent that needs approval, the longest wait first, and then to agents with an error |
+| `Space` | Jump to the next agent that needs approval, the longest wait first (agents that [may be gone](#approvals-of-agents-that-may-be-gone) last), and then to agents with an error |
 | `1` – `9` | Focus primary desk #1–#9 |
 | `[` / `]` | Step to previous / next visible agent in the inspector |
 | `Esc` or `0` | Close inspector and reset camera to Overview |
@@ -617,6 +617,9 @@ The screen on the back wall shows who needs you right now, most urgent first:
 - **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`. In `waiting_approval` it shows the description, the full command (redacted, and cut after 320 characters), how long the agent has waited, and where to answer: the terminal on its host, or a button to the **Control** tab for launched agents. The command is missing with `--lan`, on other machines, and for agents that do not report it. In `error` it also shows the reason with a Copy button, or "No details reported by the agent" when there is none, which is always the case with `--lan` and on other machines.
 - **Overview & Quick Actions:** Shows live KPIs (click **Errors** to open the timeline with only the errors, also after the agent has moved on), one-click copy buttons (`cd <workspace>`, `claude --resume` / `codex resume` for top-level sessions, session ID, PID), Markdown/JSON activity export, full environment metadata, proportional activity breakdown, and **Recent Files & Commands** (click any row to expand every matching call and copy the target).
 - **Filterable Timeline & Sub-Agents:** Filter the timeline by `All`, `Coding`, `Terminal`, `Reading`, `Errors`, or `Approvals`; consecutive identical states collapse with a `×N` badge, and clicking any row expands full details (error message with Copy, redacted description, wrapped target and loopback-only redacted command detail with Copy, tool, state, exact timestamp, tool/step duration, exit code, and collapsed occurrences). The hub retains up to 150 recent entries per session. Sessions with parent, child, or sibling sub-agents expose a **Sub-Agents** tab with live elapsed times and one-click jump.
+
+### Approvals of Agents That May Be Gone
+An approval stays until the agent reports that you answered it. For some agents, the hub cannot check whether the process still runs: Codex, `jas` and custom agents that report no PID, and agents on other machines. If such an agent is killed while it waits, its approval would stay without an explanation. So after 15 minutes without an event, the desk label says **may need approval**, and the Inspector explains why. For Codex and `jas` it can take up to 30 minutes, because the hub counts them as active for the first 15. The approval can still be real, so it stays in the list, after the others. If the agent has ended, click **Dismiss**. Agents launched from DeskLoft do not get this mark while their terminal runs.
 
 ### Approvals in Other Tabs and Without the HUD
 The tab title starts with the number of agents that need approval, for example `(2) DeskLoft`, or with `Hub lost` when the page has no connection. When the HUD is hidden, the button with the number of approvals stays. Opening an approval with the button, `Space` or a notification brings the HUD back, so that the Inspector shows what the agent asks for.
