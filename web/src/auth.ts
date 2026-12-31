@@ -6,6 +6,8 @@ const SOCKET_PROTOCOL = "deskloft.v1";
 /** Browsers cannot set headers on a WebSocket, except for the list of subprotocols. */
 const TOKEN_PROTOCOL_PREFIX = "deskloft.token.";
 const UNAUTHORIZED = 401;
+/** On a dead network a request can hang for minutes, and the page reconnects only after it. */
+const TOKEN_CHECK_LIMIT_MS = 10_000;
 
 /** Used when the browser blocks session storage. */
 let memoryToken: string | null = null;
@@ -63,7 +65,10 @@ export function bearerHeaders(token: string | null): Record<string, string> {
 /** Browsers hide why a socket failed, so this asks the HTTP API whether it was the token. */
 export async function isTokenRefused(token: string | null): Promise<boolean> {
   try {
-    const response = await fetch("/api/v1/state", { headers: bearerHeaders(token) });
+    const response = await fetch("/api/v1/state", {
+      headers: bearerHeaders(token),
+      signal: AbortSignal.timeout(TOKEN_CHECK_LIMIT_MS),
+    });
     return response.status === UNAUTHORIZED;
   } catch {
     // The hub is not reachable, which says nothing about the token.

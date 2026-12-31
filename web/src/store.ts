@@ -17,7 +17,8 @@ import {
 import { reconnectDelayMs } from "./reconnect.ts";
 import type { IdleActivity } from "./scene/idleActivity";
 import type { TimeOfDayMode } from "./scene/lightingTheme";
-import type { AgentSession, ServerMessage } from "./types";
+import { watchSilence } from "./silenceWatch.ts";
+import type { AgentSession, LoftMessage, ServerMessage } from "./types";
 
 const TIME_MODE_KEY = "deskloft.timeMode";
 const SHOW_OFFLINE_KEY = "deskloft.showOffline";
@@ -72,8 +73,9 @@ interface LabStoreState extends Selection {
   openSession: (sessionId: string) => void;
   /** Selects the desk of a launched terminal now, or when it arrives. */
   selectTerminal: (terminalId: string) => void;
-  applyMessage: (msg: ServerMessage) => void;
-  setConnected: (connected: boolean) => void;
+  applyMessage: (msg: LoftMessage) => void;
+  /** `lostAt` is the age of the data if the connection was lost earlier than now. */
+  setConnected: (connected: boolean, lostAt?: number) => void;
   setTokenStatus: (status: TokenStatus) => void;
   submitToken: (token: string) => void;
   setTimeMode: (mode: TimeOfDayMode) => void;
@@ -84,7 +86,7 @@ interface LabStoreState extends Selection {
 
 function reduceSessions(
   sessions: Record<string, AgentSession>,
-  msg: ServerMessage
+  msg: LoftMessage
 ): Record<string, AgentSession> {
   if (msg.kind === "snapshot") {
     return Object.fromEntries(msg.sessions.map((s) => [s.sessionId, s]));
@@ -126,11 +128,11 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     set((s) => ({ ...selectDesk(s.sessions, sessionId), hudVisible: true })),
   selectTerminal: (terminalId) =>
     set((s) => selectTerminalDesk(s.sessions, s, terminalId)),
-  setConnected: (connected) =>
+  setConnected: (connected, lostAt = Date.now()) =>
     set((s) => {
       if (connected) return { connected, lostAt: null };
       // Failed attempts to reconnect do not make the shown data any newer.
-      return { connected, lostAt: s.connected ? Date.now() : s.lostAt };
+      return { connected, lostAt: s.connected ? lostAt : s.lostAt };
     }),
   setTokenStatus: (tokenStatus) => set({ tokenStatus }),
   submitToken: (token) => {
@@ -177,15 +179,88 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   },
 }));
 
+/** `null` for a frame that is not JSON. */
+function parseMessage(data: string): ServerMessage | null {
+  try {
+    return JSON.parse(data) as ServerMessage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opens one connection. `onLost` is called once when it closes or goes silent. Nothing that the
+ * socket reports after that counts, because a new connection may be open by then.
+ */
+function openLabSocket(
+  token: string | null,
+  onOpen: () => void,
+  onLost: (mayBeRefused: boolean) => void
+): () => void {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(
+    `${protocol}//${window.location.host}/ws`,
+    socketProtocols(token)
+  );
+  let ended = false;
+  let wasOpen = false;
+  let hubSendsHeartbeats = false;
+  let lastHeardAt = Date.now();
+
+  const end = (lostAt: number) => {
+    ended = true;
+    watch.stop();
+    useLabStore.getState().setConnected(false, lostAt);
+  };
+  const watch = watchSilence(() => {
+    end(lastHeardAt);
+    // Without a network, `onclose` can take minutes, so this does not wait for it.
+    socket.close();
+    // A hub that refuses the token answers, so silence says nothing about the token.
+    onLost(false);
+  });
+  watch.restart();
+
+  socket.onopen = () => {
+    if (ended) return;
+    wasOpen = true;
+    lastHeardAt = Date.now();
+    watch.restart();
+    useLabStore.getState().setConnected(true);
+    onOpen();
+  };
+  socket.onmessage = (event) => {
+    if (ended) return;
+    lastHeardAt = Date.now();
+    const message = parseMessage(event.data);
+    if (message?.kind === "heartbeat") hubSendsHeartbeats = true;
+    // An older hub sends no heartbeats, so its silence after the first frame is normal.
+    if (hubSendsHeartbeats) watch.restart();
+    else watch.stop();
+    if (message && message.kind !== "heartbeat") useLabStore.getState().applyMessage(message);
+  };
+  socket.onclose = () => {
+    if (ended) return;
+    end(Date.now());
+    onLost(!wasOpen);
+  };
+
+  return () => {
+    if (ended) return;
+    end(Date.now());
+    socket.close();
+  };
+}
+
 /** Reconnects until the hub refuses the token, which `tokenStatus` then reports. */
 export function connectLabSocket(): () => void {
   let closed = false;
-  let socket: WebSocket | null = null;
+  let closeSocket: (() => void) | null = null;
   let retryTimer: number | null = null;
   let failedAttempts = 0;
 
-  const retryOrAskForToken = async (token: string | null, wasOpen: boolean) => {
-    const refused = !wasOpen && (await isTokenRefused(token));
+  const retryOrAskForToken = async (token: string | null, mayBeRefused: boolean) => {
+    const refused = mayBeRefused && (await isTokenRefused(token));
     if (closed) return;
     if (refused) {
       useLabStore.getState().setTokenStatus(token ? "rejected" : "missing");
@@ -197,31 +272,14 @@ export function connectLabSocket(): () => void {
 
   const open = () => {
     if (closed) return;
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const token = loadToken();
-    let wasOpen = false;
-
-    socket = new WebSocket(
-      `${protocol}//${window.location.host}/ws`,
-      socketProtocols(token)
+    closeSocket = openLabSocket(
+      token,
+      () => {
+        failedAttempts = 0;
+      },
+      (mayBeRefused) => void retryOrAskForToken(token, mayBeRefused)
     );
-    socket.onopen = () => {
-      wasOpen = true;
-      failedAttempts = 0;
-      useLabStore.getState().setConnected(true);
-    };
-    socket.onmessage = (event) => {
-      try {
-        const parsed = JSON.parse(event.data) as ServerMessage;
-        useLabStore.getState().applyMessage(parsed);
-      } catch {
-        // Ignore malformed server frames
-      }
-    };
-    socket.onclose = () => {
-      useLabStore.getState().setConnected(false);
-      if (!closed) void retryOrAskForToken(token, wasOpen);
-    };
   };
 
   open();
@@ -229,6 +287,6 @@ export function connectLabSocket(): () => void {
   return () => {
     closed = true;
     if (retryTimer !== null) window.clearTimeout(retryTimer);
-    socket?.close();
+    closeSocket?.();
   };
 }

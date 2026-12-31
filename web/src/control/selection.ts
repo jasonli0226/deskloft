@@ -2,7 +2,7 @@
  * Which desk is selected. The selection belongs to the launched terminal behind the selected
  * desk, so it moves along when the hub links that terminal to another session.
  */
-import type { AgentSession, ServerMessage } from "../types.ts";
+import type { AgentSession, LoftMessage } from "../types.ts";
 import { isLaunchDesk } from "./terminalLinks.ts";
 
 export interface Selection {
@@ -70,7 +70,7 @@ function pick(selection: Selection): Selection {
 export function followSelection(
   selection: Selection,
   sessions: Sessions,
-  msg: ServerMessage
+  msg: LoftMessage
 ): Selection {
   const upserted = msg.kind === "session_upsert" ? msg.session : undefined;
   const { selectedSessionId: currentId, awaitedTerminalId } = selection;

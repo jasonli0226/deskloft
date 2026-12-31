@@ -85,6 +85,8 @@ sequenceDiagram
     Client->>Client: Update Zustand store, 3D avatar/lounge/Wall Screen, Inspector & Alerts
 ```
 
+**Heartbeat:** The hub sends `{"kind":"heartbeat"}` on `/ws` right after the snapshot and then every 10 seconds. It is a normal message, because page JavaScript cannot see WebSocket pings. Any message counts as a sign of life. After 30 seconds without one, the page abandons the socket, shows the notice for a lost hub and reconnects. The page expects this only from a hub that has sent a heartbeat on the same connection, so it stays connected to older hubs. Older pages ignore the message.
+
 ### Technology Stack
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |

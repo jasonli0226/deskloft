@@ -632,6 +632,8 @@ An empty loft lists the sources that work and the time of the last Claude Code h
 ### Lost Hub Connection
 When the page loses the hub, the loft turns dark and gray, all agents stop moving, and a notice shows the age of the data ("Last update 12s ago"). The states are the last known ones, so check your agents in their terminals. The page reconnects by itself, and then shows the current states.
 
+A network can also break without closing the connection, for example when a remote computer changes its Wi-Fi. The hub therefore sends a heartbeat every 10 seconds, and the page counts the hub as lost after 30 seconds without any message. In a background tab this can take up to about 90 seconds, because browsers slow down its timers. A hub from before this feature sends no heartbeats, so the page then notices only a closed connection.
+
 ### Agent Lifecycle in the Loft
 - **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` in its label.
 - **Idle:** Buddy walks over to the lounge sofa and automatically cycles through expressive idle activities — napping with a snoring bubble and rising `Zzz`s, scrolling a glowing phone, sipping a steaming mug of coffee, listening to music with headphones and floating notes, or stretching with a yawn — while keeping any still-running sub-agent pods visible at its desk. Open an idle agent in the Inspector to pin a specific **Lounge Activity** or return it to `Auto`.
