@@ -2,10 +2,13 @@
 #![cfg(unix)]
 
 use std::fs;
+use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use tokio::net::TcpSocket;
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/start.sh");
 const REPO: &str = env!("CARGO_MANIFEST_DIR");
@@ -68,9 +71,19 @@ impl Drop for Tools {
     }
 }
 
-fn free_port() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port().to_string()
+/// A port that stays free for the script and that nobody else can take while this value lives.
+/// The socket is bound, so the system gives the port to no other process, but it does not
+/// listen, so the script cannot connect and sees a free port.
+struct FreePort {
+    number: String,
+    _socket: TcpSocket,
+}
+
+fn free_port() -> FreePort {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let number = socket.local_addr().unwrap().port().to_string();
+    FreePort { number, _socket: socket }
 }
 
 fn stderr(output: &Output) -> String {
@@ -81,7 +94,7 @@ fn stderr(output: &Output) -> String {
 fn builds_then_runs_the_hub_from_another_directory() {
     let tools = Tools::new();
     let port = free_port();
-    let output = tools.run(&["--demo", "--port", &port]);
+    let output = tools.run(&["--demo", "--port", &port.number]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     let manifest = Path::new(REPO).join("Cargo.toml");
@@ -94,7 +107,8 @@ fn builds_then_runs_the_hub_from_another_directory() {
             format!("cargo build --release --manifest-path {manifest}"),
             format!(
                 "cargo run --quiet --release --manifest-path {manifest} -- \
-                 hub --static-dir {REPO}/web/dist --demo --port {port}"
+                 hub --static-dir {REPO}/web/dist --demo --port {}",
+                port.number
             ),
         ]
     );
@@ -105,13 +119,14 @@ fn offers_the_hooks_for_the_port_and_token_of_the_hub() {
     let tools = Tools::new();
     tools.stub("cargo", "echo \"$DESKLOFT_TOKEN cargo $*\" >> \"$STUB_LOG\"");
     let port = free_port();
-    let output = tools.run(&["--port", &port, "--token=t0k-secret"]);
+    let output = tools.run(&["--port", &port.number, "--token=t0k-secret"]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     let log = tools.log();
     let offer = log.iter().position(|line| line.contains("install-hooks")).unwrap();
     assert!(log[offer].starts_with("t0k-secret cargo run "), "{}", log[offer]);
-    assert!(log[offer].ends_with(&format!("-- install-hooks --ask --port {port}")), "{}", log[offer]);
+    let hooks = format!("-- install-hooks --ask --port {}", port.number);
+    assert!(log[offer].ends_with(&hooks), "{}", log[offer]);
     assert!(log[offer + 1].contains("-- hub "), "{log:?}");
 }
 
@@ -119,7 +134,8 @@ fn offers_the_hooks_for_the_port_and_token_of_the_hub() {
 fn does_not_offer_the_hooks_when_the_hub_does_not_watch_agents() {
     for option in ["--demo", "--no-watch"] {
         let tools = Tools::new();
-        assert!(tools.run(&["--port", &free_port(), option]).status.success());
+        let port = free_port();
+        assert!(tools.run(&["--port", &port.number, option]).status.success());
         assert!(!tools.log().iter().any(|line| line.contains("install-hooks")), "{option}");
     }
 }
@@ -129,7 +145,8 @@ fn runs_the_hub_even_if_the_hooks_cannot_be_installed() {
     let tools = Tools::new();
     let body = "echo \"cargo $*\" >> \"$STUB_LOG\"\ncase \"$*\" in *install-hooks*) exit 1 ;; esac";
     tools.stub("cargo", body);
-    let output = tools.run(&["--port", &free_port()]);
+    let port = free_port();
+    let output = tools.run(&["--port", &port.number]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(tools.log().last().unwrap().contains("-- hub "));
@@ -138,7 +155,8 @@ fn runs_the_hub_even_if_the_hooks_cannot_be_installed() {
 #[test]
 fn names_every_missing_tool_and_builds_nothing() {
     let tools = Tools::new().without("cargo").without("pnpm");
-    let output = tools.run(&["--port", &free_port()]);
+    let port = free_port();
+    let output = tools.run(&["--port", &port.number]);
 
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
@@ -151,7 +169,8 @@ fn names_every_missing_tool_and_builds_nothing() {
 #[test]
 fn names_missing_node() {
     let tools = Tools::new().without("node");
-    let output = tools.run(&["--port", &free_port()]);
+    let port = free_port();
+    let output = tools.run(&["--port", &port.number]);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("Node.js 20+"));
@@ -161,7 +180,8 @@ fn names_missing_node() {
 fn rejects_an_old_node() {
     let tools = Tools::new();
     tools.stub("node", "echo v18.19.1");
-    let output = tools.run(&["--port", &free_port()]);
+    let port = free_port();
+    let output = tools.run(&["--port", &port.number]);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("found v18.19.1"));
@@ -183,10 +203,22 @@ fn reports_a_port_in_use_before_building() {
 }
 
 #[test]
+fn no_other_process_can_take_the_free_port_before_the_script_checks_it() {
+    let tools = Tools::new();
+    let port = free_port();
+    let thief = TcpListener::bind(format!("127.0.0.1:{}", port.number));
+    let output = tools.run(&["--port", &port.number]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(thief.unwrap_err().kind(), ErrorKind::AddrInUse);
+}
+
+#[test]
 fn runs_from_inside_the_scripts_directory() {
     let tools = Tools::new();
     let scripts = Path::new(REPO).join("scripts");
-    let output = tools.run_from(&scripts, "start.sh", &["--port", &free_port()]);
+    let port = free_port();
+    let output = tools.run_from(&scripts, "start.sh", &["--port", &port.number]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(tools.log()[0].contains(&format!("--dir {REPO}/web ")));
@@ -215,7 +247,8 @@ fn rejects_a_missing_or_invalid_port_before_building() {
 fn stops_when_the_web_build_fails() {
     let tools = Tools::new();
     tools.stub("pnpm", "exit 3");
-    let output = tools.run(&["--port", &free_port()]);
+    let port = free_port();
+    let output = tools.run(&["--port", &port.number]);
 
     assert_eq!(output.status.code(), Some(3));
     assert!(tools.log().is_empty());
