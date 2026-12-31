@@ -21,7 +21,9 @@ use crate::server::{build_router, AppState};
 use crate::state::{LabStore, LocalProcesses};
 use crate::terminal::tmux::Tmux;
 use crate::terminal::{Terminals, REFRESH_INTERVAL};
-use crate::{antigravity, codex, hook, jas, pi, process, watch, DEFAULT_PORT};
+use crate::{
+    antigravity, codex, hook, hook_check, install, jas, pi, process, watch, DEFAULT_PORT,
+};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
 /// After Ctrl-C: how long open requests may take, and then how long blocking work may take.
@@ -128,6 +130,7 @@ async fn serve(args: HubArgs, control_token: Option<ControlToken>) -> Result<(),
     if !args.demo && !args.no_watch {
         // After the launched agents are known. A quiet one may send no second event for a link.
         spawn_watchers(&store);
+        warn_about_hooks(args.port);
     }
     let auth_token = args.hub_token().map(str::to_string);
     let viewers = control.as_ref().map(|control| control.viewers.clone());
@@ -197,6 +200,18 @@ fn spawn_watchers(store: &LabStore) {
     for root in antigravity::data_dirs() {
         let watcher = antigravity::Watcher::new(root, hook::host_name());
         tokio::spawn(watch::watch(store.clone(), watcher));
+    }
+}
+
+/// Port 0 stands for a port that is not known here.
+fn warn_about_hooks(port: u16) {
+    let (Ok(settings), Ok(exe)) = (install::default_settings_path(), std::env::current_exe())
+    else {
+        return;
+    };
+    let notice = hook_check::notice(&settings, &exe.to_string_lossy(), port);
+    if let Some(notice) = notice.filter(|_| port != 0) {
+        warn!("{notice}");
     }
 }
 

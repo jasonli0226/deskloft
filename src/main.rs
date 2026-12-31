@@ -13,6 +13,7 @@ mod follow;
 mod framing;
 mod git;
 mod hook;
+mod hook_check;
 mod hook_token;
 mod hub;
 mod install;
