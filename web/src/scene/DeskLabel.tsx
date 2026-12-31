@@ -11,7 +11,7 @@ const POINTER_EVENTS = ["pointerdown", "pointerup", "click"] as const;
 
 interface DeskLabelProps {
   label: DeskLabelModel;
-  /** Tells what the label leaves out, such as the agent kind, which the dot shows only by color. */
+  /** The whole name, because the label can cut it. */
   tooltip?: string;
   accentColor: string;
   stateColor: string;
@@ -51,21 +51,24 @@ export function DeskLabel({
     };
   }, [element]);
 
-  const { title, status, activity } = label;
+  const { title, task, status, activity } = label;
+  const size = title ? "" : task ? " desk-label-short" : " desk-label-dot";
   const colors = { "--accent": accentColor, "--state": stateColor } as CSSProperties;
   return (
     <Html position={position} portal={parent} zIndexRange={urgent ? URGENT_Z_RANGE : Z_RANGE}>
       <div
         ref={setElement}
-        className={`desk-label${urgent ? " desk-label-urgent" : ""}${title ? "" : " desk-label-dot"}`}
+        className={`desk-label${urgent ? " desk-label-urgent" : ""}${size}`}
         style={colors}
         title={tooltip}
       >
         <div className="desk-label-main">
           <span className="desk-label-kind" />
           {title && <span className="desk-label-title">{title}</span>}
+          {!title && task && <span className="desk-label-task">{task}</span>}
           {status && <span className="desk-label-status">{status}</span>}
         </div>
+        {title && task && <div className="desk-label-task">{task}</div>}
         {activity && <div className="desk-label-activity">{activity}</div>}
       </div>
     </Html>

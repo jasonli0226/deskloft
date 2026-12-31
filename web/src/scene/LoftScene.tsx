@@ -232,6 +232,7 @@ export function LoftScene({
               <DeskLabel
                 label={{
                   title: `+${desk.withoutPod.length} sub-agents`,
+                  task: null,
                   status: null,
                   activity: null,
                 }}

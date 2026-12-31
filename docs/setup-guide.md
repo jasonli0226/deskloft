@@ -249,6 +249,7 @@ DeskLoft observes Claude Code via native lifecycle and tool hooks.
 - **Uninstall hooks:** Run `deskloft install-hooks --remove --write`.
 - **When the hub is stopped:** Hooks exit silently within a short timeout and never block Claude Code.
 - **After a hub restart or a lost hook:** The hub also reads the session files in `~/.claude/sessions` (or under `$CLAUDE_CONFIG_DIR`), read-only. Running sessions, also those that wait for approval, get their desk back a few seconds after the hub starts. Such a desk shows the state, but the tool only after the next hook. Sub-agents return with their next hook. This covers interactive sessions on the machine of the hub that were not launched from DeskLoft. It needs a Claude Code version that writes these files (tested with 2.1.358). Pass `--no-watch` to turn it off.
+- **Task names:** The hub reads the name of each session from the same files, and the description of each sub-agent from `~/.claude/projects/*/<session>/subagents/*.meta.json`. Labels show them as the task. Claude Code often writes these names itself, based on your prompt. The hub redacts them, cuts them to 120 characters and sends them to every browser that can open the loft. If a name is missing, the label shows the branch or the type of the sub-agent. `--no-watch` turns this off too.
 - **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent. A failed tool or turn also sends a short error message (`errorMessage`, at most 400 characters), which can quote command output. It is redacted inside the hook, and the hub drops it when `--lan` is enabled and leaves it out for [other machines](#lan--tailscale-access). Redaction only covers known patterns, so the message can still contain other printed values, such as a bare password.
 
 ---
@@ -578,7 +579,7 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
 | `H` | Hide / restore HUD overlays (approval alerts and the approvals button stay; opening an approval restores the HUD) |
 
 ### Keyboard, Screen Readers and Reduced Motion
-- **All agents without the 3D scene:** The **`N agents ▾`** button in the top bar lists every agent with its project and state, sub-agents below their parent. Choose one to open it in the Inspector. `Esc` closes the list.
+- **All agents without the 3D scene:** The **`N agents ▾`** button in the top bar lists every agent with its project, task and state, sub-agents below their parent. Choose one to open it in the Inspector. `Esc` closes the list.
 - **Inspector:** The focus moves to its title when it opens, and back to the button that opened it when it closes. In the tabs, `←` / `→`, `Home` and `End` move the focus, and `Enter` opens the tab. The left edge can have the focus too: `←` / `→` change the width.
 - **Announcements:** Screen readers read each new approval with the project and the tool.
 - **Reduced motion:** If your system asks for less motion, agents hold still and move to the lounge at once, and the camera jumps instead of flying.
@@ -601,7 +602,7 @@ The room grows with the number of main agents, and the overview camera moves bac
 
 - **Desks:** Up to 16 main agents have a desk. Agents keep their desk while they work, so the room gets smaller again once the agents at the outer desks are idle or gone.
 - **More than 16:** Agents that need approval or failed get a desk first, then working ones, then idle ones. The others are listed under **`+N more`** in the top bar. Click one to open it in the Inspector.
-- **Desk labels:** Each label names the project (the last folder of the workspace), the state and the current tool. The dot shows the agent kind by color, and the border shows the state. Hover over a label for the full name and the kind, or click it to open the agent. With more than 6 agents at desks, a label shows only the project, unless the agent is selected, needs approval or has an error. Sub-agents show their own name; if a desk has several, those that need nothing show only a dot.
+- **Desk labels:** The first line names the agent, its project (the last folder of the workspace) and the state. The second line names the task: the [session name or sub-agent description](#claude-code) of Claude Code, or else the branch or the sub-agent type. The third line shows the current tool. The dot shows the agent kind by color, and the border shows the state. Long names are cut. Hover over a label for the whole name, or click it to open the agent. With more than 6 agents at desks, a label shows only the agent, the project and the task, unless the agent is selected, needs approval or has an error. Sub-agents then show only their task, also if a desk has several of them.
 - **Sub-agents:** Up to 6 sit next to their parent's desk. A `+N sub-agents` label counts the rest, which you find in the **Sub-Agents** tab of the Inspector. The tab lists the direct sub-agents of the selected agent, so open a sub-agent to see its own.
 
 ### Wall Screen

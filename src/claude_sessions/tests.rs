@@ -10,6 +10,8 @@ const PID: u32 = 4242;
 const HOST: &str = "h1";
 
 struct Fixture {
+    /// Stands for `~/.claude`.
+    root: PathBuf,
     folder: PathBuf,
     store: LabStore,
     watcher: Watcher,
@@ -18,12 +20,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let folder = std::env::temp_dir().join(format!("deskloft-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("deskloft-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("sessions");
         fs::create_dir_all(&folder).unwrap();
         Self {
             watcher: Watcher::new(folder.clone(), HOST.into(), |pid| pid == PID),
             store: LabStore::with_lan(false, false),
             now: Utc::now(),
+            root,
             folder,
         }
     }
@@ -57,6 +61,18 @@ impl Fixture {
         self.store.snapshot().await
     }
 
+    /// Writes what Claude Code knows about sub-agent `a1` of session `s1`.
+    fn write_subagent(&self, content: &str) {
+        let folder = self.root.join("projects/-work/s1/subagents");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("agent-a1.meta.json"), content).unwrap();
+    }
+
+    async fn poll_task(&mut self, session_id: &str) -> Option<String> {
+        let sessions = self.poll().await;
+        sessions.into_iter().find(|s| s.session_id == session_id).unwrap().task_name
+    }
+
     async fn poll_state(&mut self) -> Option<ActivityState> {
         self.poll().await.iter().find(|s| s.session_id == "s1").map(|s| s.state)
     }
@@ -64,7 +80,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.folder);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -209,4 +225,91 @@ async fn launched_agents_keep_their_one_desk() {
     let sessions = fixture.poll().await;
     assert_eq!(sessions.len(), 1);
     assert!(sessions[0].terminal_id.is_some());
+}
+
+fn child() -> EventPayload {
+    EventPayload { parent_session_id: Some("s1".into()), ..Default::default() }
+}
+
+#[tokio::test]
+async fn a_session_shows_its_current_name() {
+    let mut fixture = Fixture::new();
+    fixture.hook("s1", EventKind::ToolStart, 1, tool("Bash", "a")).await;
+    // The name does not wait for the hooks, unlike the status.
+    fixture.write("busy", 1, json!({"name": "Fix login"}));
+    assert_eq!(fixture.poll_task("s1").await.as_deref(), Some("Fix login"));
+
+    fixture.write("busy", 1, json!({"name": "Fix logout"}));
+    let mut updates = fixture.store.subscribe();
+    assert_eq!(fixture.poll_task("s1").await.as_deref(), Some("Fix logout"));
+    assert!(updates.try_recv().is_ok());
+    fixture.poll().await;
+    assert!(updates.try_recv().is_err(), "an unchanged name must not be sent again");
+
+    // Claude Code replaces the file, so it can be missing or incomplete for a moment.
+    fs::write(fixture.folder.join("4242.json"), "{").unwrap();
+    assert_eq!(fixture.poll_task("s1").await.as_deref(), Some("Fix logout"));
+    fixture.write("busy", 1, json!({}));
+    assert_eq!(fixture.poll_task("s1").await, None);
+}
+
+#[tokio::test]
+async fn a_name_of_another_type_does_not_hide_the_session() {
+    let mut fixture = Fixture::new();
+    fixture.write("waiting", 60, json!({"name": {"text": "x"}}));
+    assert_eq!(fixture.poll_state().await, Some(ActivityState::WaitingApproval));
+    assert_eq!(fixture.poll_task("s1").await, None);
+}
+
+#[tokio::test]
+async fn a_sub_agent_shows_the_description_of_its_task() {
+    let mut fixture = Fixture::new();
+    fixture.hook("s1:a1", EventKind::SessionStart, 1, child()).await;
+    assert_eq!(fixture.poll_task("s1:a1").await, None);
+    for content in ["{", "{}", r#"{"description": 1}"#, r#"{"description": " "}"#] {
+        fixture.write_subagent(content);
+        assert_eq!(fixture.poll_task("s1:a1").await, None, "{content}");
+    }
+    fixture.write_subagent(r#"{"agentType": "Explore", "description": "Find the bug"}"#);
+    assert_eq!(fixture.poll_task("s1:a1").await.as_deref(), Some("Find the bug"));
+}
+
+#[tokio::test]
+async fn task_names_are_redacted_and_short() {
+    let mut fixture = Fixture::new();
+    fixture.hook("s1", EventKind::ToolStart, 1, tool("Bash", "a")).await;
+    fixture.hook("s1:a1", EventKind::SessionStart, 1, child()).await;
+    let long = "x".repeat(500);
+    fixture.write("busy", 1, json!({"name": format!("Use API_TOKEN=hunter2 {long}")}));
+    fixture.write_subagent(r#"{"description": "Use API_TOKEN=hunter2\nnow"}"#);
+    let name = fixture.poll_task("s1").await.unwrap();
+    assert!(name.starts_with("Use [REDACTED] x") && name.chars().count() <= 120, "{name}");
+    assert_eq!(fixture.poll_task("s1:a1").await.as_deref(), Some("Use [REDACTED] now"));
+}
+
+#[tokio::test]
+async fn ids_of_events_cannot_lead_to_other_files() {
+    let mut fixture = Fixture::new();
+    fixture.write_subagent(r#"{"description": "Find the bug"}"#);
+    for id in ["s1:../subagents/agent-a1", "../-work/s1:a1", "s1:", ":a1"] {
+        fixture.hook(id, EventKind::SessionStart, 1, child()).await;
+        assert_eq!(fixture.poll_task(id).await, None, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn sessions_of_other_hosts_get_no_name() {
+    let mut fixture = Fixture::new();
+    fixture.write("busy", 1, json!({"name": "Fix login"}));
+    let event = AgentEvent {
+        event_id: "e1".into(),
+        session_id: "s1".into(),
+        host_id: "h2".into(),
+        agent_kind: AgentKind::ClaudeCode,
+        timestamp: fixture.now,
+        kind: EventKind::SessionStart,
+        payload: EventPayload::default(),
+    };
+    fixture.store.ingest(event).await;
+    assert_eq!(fixture.poll_task("s1").await, None);
 }

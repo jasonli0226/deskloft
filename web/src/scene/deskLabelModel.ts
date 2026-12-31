@@ -1,4 +1,5 @@
 import type { ActivityState, AgentSession } from "../types";
+import { AGENT_KIND_LABEL } from "../inspector/inspectorData.ts";
 import { isUnconfirmed, isUrgent } from "./agentGroups.ts";
 
 /** With more main agents than this, labels of agents that need nothing get shorter. */
@@ -17,8 +18,9 @@ const STATUS: Record<ActivityState, string> = {
 };
 
 export interface DeskLabelModel {
-  /** The project of a main agent, or the name of a sub-agent. `null` leaves only the dot. */
+  /** The agent and its project. */
   title: string | null;
+  task: string | null;
   status: string | null;
   /** The tool and its target. */
   activity: string | null;
@@ -31,14 +33,27 @@ export interface DeskLabelOptions {
   idleStatus?: string;
 }
 
-/** The last folder of the workspace, which tells agents of the same kind apart. */
-export function projectName(session: AgentSession): string {
-  return session.workspacePath.split("/").filter(Boolean).at(-1) ?? session.displayName;
+const SEPARATOR = " · ";
+
+/** The agent and the last folder of its workspace. */
+export function titleOf(session: AgentSession): string {
+  // The display name of a sub-agent is its type, which `taskOf` uses.
+  const agent = session.parentSessionId
+    ? AGENT_KIND_LABEL[session.agentKind]
+    : session.displayName;
+  const project = session.workspacePath.split("/").filter(Boolean).at(-1);
+  return [agent, project].filter(Boolean).join(SEPARATOR);
 }
 
-/** Sub-agents share the project of their parent, so they go by their own name. */
-export function labelName(session: AgentSession): string {
-  return session.parentSessionId ? session.displayName : projectName(session);
+/** What tells agents in the same project apart: the task, or else the next best thing. */
+export function taskOf(session: AgentSession): string | null {
+  const fallback = session.parentSessionId ? session.displayName : session.gitBranch;
+  return session.taskName || fallback || null;
+}
+
+/** Agent, project and task in one line. */
+export function fullName(session: AgentSession): string {
+  return [titleOf(session), taskOf(session)].filter(Boolean).join(SEPARATOR);
 }
 
 /** Everything about agents that need the user or are selected, and less about the others. */
@@ -47,7 +62,9 @@ export function describeDeskLabel(
   { selected, crowded, idleStatus }: DeskLabelOptions
 ): DeskLabelModel {
   const isSubagent = Boolean(session.parentSessionId);
-  const title = `${isSubagent ? "↳ " : ""}${labelName(session)}`;
+  const mark = isSubagent ? "↳ " : "";
+  const title = `${mark}${titleOf(session)}`;
+  const task = taskOf(session);
   const isIdle = session.state === "idle";
   const status = isUnconfirmed(session)
     ? "may need approval"
@@ -55,8 +72,12 @@ export function describeDeskLabel(
   const tool = [session.activeTool, session.activeTarget].filter(Boolean).join(" · ");
   const activity = isIdle ? null : tool || null;
 
-  if (selected || isUrgent(session)) return { title, status, activity };
+  if (selected || isUrgent(session)) return { title, task, status, activity };
   // The border still shows the state by color.
-  if (crowded) return { title: isSubagent ? null : title, status: null, activity: null };
-  return { title, status, activity: isSubagent ? null : activity };
+  if (crowded) {
+    // The parent sits next to its sub-agents and shows the project.
+    const names = isSubagent ? { title: null, task: task && `${mark}${task}` } : { title, task };
+    return { ...names, status: null, activity: null };
+  }
+  return { title, task, status, activity: isSubagent ? null : activity };
 }

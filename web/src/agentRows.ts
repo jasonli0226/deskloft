@@ -1,4 +1,4 @@
-import { labelName } from "./scene/deskLabelModel.ts";
+import { taskOf, titleOf } from "./scene/deskLabelModel.ts";
 import type { LoftLayout, WaitingAgent } from "./scene/layout.ts";
 import type { ActivityState, AgentSession } from "./types.ts";
 
@@ -11,10 +11,11 @@ export interface AgentRow {
 }
 
 function toRow(session: AgentSession, isSubagent: boolean): AgentRow {
+  const task = taskOf(session);
   return {
     sessionId: session.sessionId,
-    name: labelName(session),
-    detail: isSubagent ? "Sub-agent" : `${session.displayName} · ${session.workspacePath}`,
+    name: titleOf(session),
+    detail: (isSubagent ? [task] : [task, session.workspacePath]).filter(Boolean).join(" · "),
     state: session.state,
     isSubagent,
   };

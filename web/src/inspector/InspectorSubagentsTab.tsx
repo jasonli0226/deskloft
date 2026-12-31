@@ -1,3 +1,4 @@
+import { taskOf } from "../scene/deskLabelModel";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
 import {
   AGENT_KIND_LABEL,
@@ -95,7 +96,7 @@ function SessionRelationCard({
       <div className="relation-card-head">
         <span className="relation-card-name">
           <span className="dot" style={{ background: color }} />
-          <span>{session.displayName}</span>
+          <span>{taskOf(session) ?? session.displayName}</span>
           <span
             className="relation-kind-tag"
             style={{ color: accent, borderColor: `${accent}44` }}

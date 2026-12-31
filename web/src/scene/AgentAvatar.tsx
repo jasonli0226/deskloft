@@ -8,9 +8,8 @@ import {
   STATE_COLOR,
   type AgentSession,
 } from "../types";
-import { AGENT_KIND_LABEL } from "../inspector/inspectorData";
 import { DeskLabel } from "./DeskLabel";
-import { describeDeskLabel, labelName } from "./deskLabelModel";
+import { describeDeskLabel, fullName } from "./deskLabelModel";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
 import {
   computeIdlePose,
@@ -504,7 +503,7 @@ export function AgentAvatar({
       {/* Overhead label travels with the buddy! */}
       <DeskLabel
         label={label}
-        tooltip={`${labelName(session)} · ${AGENT_KIND_LABEL[session.agentKind]}`}
+        tooltip={fullName(session)}
         accentColor={color}
         stateColor={stateColor}
         urgent={isUrgent}

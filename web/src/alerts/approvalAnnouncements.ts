@@ -1,5 +1,5 @@
 import { urgentSince } from "../scene/agentGroups.ts";
-import { labelName } from "../scene/deskLabelModel.ts";
+import { fullName } from "../scene/deskLabelModel.ts";
 import type { AgentSession } from "../types.ts";
 
 /** An agent that asks again counts as a new approval. */
@@ -9,7 +9,7 @@ function approvalKey(session: AgentSession): string {
 
 function describe(session: AgentSession): string {
   const tool = [session.activeTool, session.activeTarget].filter(Boolean).join(" ");
-  return `${labelName(session)} needs approval${tool ? `: ${tool}` : ""}.`;
+  return `${fullName(session)} needs approval${tool ? `: ${tool}` : ""}.`;
 }
 
 /** Text for the approvals that were not there before, or `null`, and the approvals to keep. */

@@ -3,6 +3,7 @@ import {
   IDLE_ACTIVITIES,
   IDLE_ACTIVITY_META,
 } from "../scene/idleActivity";
+import { taskOf } from "../scene/deskLabelModel";
 import { useLabStore } from "../store";
 import { STATE_COLOR, type AgentSession } from "../types";
 import {
@@ -428,7 +429,7 @@ export function InspectorOverviewTab({
                   className="dot"
                   style={{ background: STATE_COLOR[child.state] }}
                 />
-                <span>{child.displayName}</span>
+                <span>{taskOf(child) ?? child.displayName}</span>
                 <span className="subagent-state">
                   {STATE_LABEL[child.state]}
                 </span>

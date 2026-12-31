@@ -381,6 +381,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
                 .display_name
                 .clone()
                 .unwrap_or_else(|| default_display_name(event.agent_kind).to_string()),
+            task_name: None,
             control_mode: event.payload.control_mode.unwrap_or(ControlMode::Readonly),
             parent_session_id: event.payload.parent_session_id.clone(),
             workspace_path: event

@@ -28,17 +28,17 @@ const T2 = "2026-12-30T00:00:02Z";
 
 test("announces each approval once, also while others wait", () => {
   const first = announceApprovals([asking("infra", T1)], new Set());
-  assert.equal(first.text, "infra needs approval: Bash git push.");
+  assert.equal(first.text, "Claude Code · infra needs approval: Bash git push.");
   // A heartbeat moves the last event on.
   const heartbeat = { ...asking("infra", T1), lastEventAt: T2 };
   assert.equal(announceApprovals([heartbeat], first.known).text, null);
   const second = announceApprovals([asking("infra", T1), asking("web", T2)], first.known);
-  assert.equal(second.text, "web needs approval: Bash git push.");
+  assert.equal(second.text, "Claude Code · web needs approval: Bash git push.");
 });
 
 test("announces an agent that asks again", () => {
   const first = announceApprovals([asking("infra", T1)], new Set());
   const answered = announceApprovals([], first.known);
   assert.equal(answered.text, null);
-  assert.match(announceApprovals([asking("infra", T2)], first.known).text ?? "", /^infra/);
+  assert.match(announceApprovals([asking("infra", T2)], first.known).text ?? "", /^Claude Code · infra/);
 });
