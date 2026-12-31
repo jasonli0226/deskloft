@@ -80,7 +80,7 @@ pub struct ActivityLogItem {
     pub duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i64>,
-    /// Short redacted reason of a failure; never set when the hub runs with `--lan`.
+    /// Short redacted reason of a failure; see `without_local_details`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
 }
@@ -134,6 +134,17 @@ pub struct AgentSession {
     /// PID of the launched agent that left this session for another one.
     #[serde(skip)]
     pub replaced_in: Option<u32>,
+}
+
+impl AgentSession {
+    /// Drops command previews and error messages, which must not leave the machine of the hub.
+    pub fn without_local_details(mut self) -> Self {
+        for item in &mut self.recent_activity {
+            item.detail = None;
+            item.error_message = None;
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,4 +237,20 @@ pub enum ServerMessage {
     SessionRemoved {
         session_id: String,
     },
+}
+
+impl ServerMessage {
+    /// See `AgentSession::without_local_details`.
+    pub fn without_local_details(self) -> Self {
+        match self {
+            Self::Snapshot { sessions, demo_mode } => Self::Snapshot {
+                sessions: sessions.into_iter().map(AgentSession::without_local_details).collect(),
+                demo_mode,
+            },
+            Self::SessionUpsert { session } => {
+                Self::SessionUpsert { session: session.without_local_details() }
+            }
+            removed @ Self::SessionRemoved { .. } => removed,
+        }
+    }
 }

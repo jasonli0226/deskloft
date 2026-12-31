@@ -62,6 +62,24 @@ fn cli_user_credentials_pattern() -> &'static Regex {
     })
 }
 
+/// Passwords after `-p` of the MySQL tools and of `sshpass`. Elsewhere `-p` is often a port or a
+/// folder, so the program must come first in the same command.
+fn cli_password_patterns() -> &'static [Regex] {
+    static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let quoted = r#""(?:\\.|[^"\\])*"?|'[^']*'?"#;
+        let value = format!(r#"(?:{quoted}|\\.|[^\s'"\\;|&<>()])+"#);
+        [
+            // `-p` and the password are one word. In `mysql -p name`, the name is a database.
+            format!(r#"(\b(?:mysql|mariadb)[a-z_-]*\s(?:(?:{quoted}|[^|;&'"])*?\s)?-p){value}"#),
+            format!(r"(\bsshpass(?:\s+-(?:[ehVv]+|[fdP]\s*{value}))*\s+-[ehVv]*p\s*){value}"),
+        ]
+        .into_iter()
+        .map(|p| Regex::new(&p).expect("valid static cli password regex"))
+        .collect()
+    })
+}
+
 fn header_secret_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
@@ -79,6 +97,9 @@ fn secret_patterns() -> &'static [Regex] {
             r"(?i)(bearer\s+)[a-z0-9._\-]{8,}",
             r"\bsk-[a-zA-Z0-9_\-]{12,}\b",
             r"\bgh[pousr]_[a-zA-Z0-9]{20,}\b",
+            r"\bgithub_pat_[a-zA-Z0-9_]{20,}\b",
+            // GitLab tokens: personal, project, deploy, runner, CI job and others.
+            r"\bgl[a-z]{2,8}-[a-zA-Z0-9_\-.]{12,}",
             r"\bAKIA[0-9A-Z]{16}\b",
             // Assignments: NAME=value, NAME="value", NAME='value' (closing quote optional).
             r#"(?i)\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*\s*=\s*(?:"(?:\\.|[^"\\])*"?|'[^']*'?|[^\s'"]+)"#,
@@ -124,6 +145,9 @@ pub fn redact_text_with_limit(input: &str, max_len: usize) -> String {
     sanitized = cli_user_credentials_pattern()
         .replace_all(&sanitized, "$1[REDACTED]")
         .into_owned();
+    for pattern in cli_password_patterns() {
+        sanitized = pattern.replace_all(&sanitized, "$1[REDACTED]").into_owned();
+    }
     sanitized = header_secret_pattern()
         .replace_all(&sanitized, "$1[REDACTED]")
         .into_owned();
@@ -357,6 +381,49 @@ mod tests {
         ] {
             assert_eq!(redact_text(raw), expected, "{raw}");
         }
+    }
+
+    #[test]
+    fn redacts_passwords_after_p_of_mysql_and_sshpass() {
+        for (raw, expected) in [
+            ("mysql -phunter2 db", "mysql -p[REDACTED] db"),
+            ("mysql -u root -phunter2 db", "mysql -u root -p[REDACTED] db"),
+            ("/usr/bin/mysqldump -h x -p'p w' db", "/usr/bin/mysqldump -h x -p[REDACTED] db"),
+            (r#"mysql -p"p w"tail db"#, "mysql -p[REDACTED] db"),
+            (r"mysql -pp\ w db", "mysql -p[REDACTED] db"),
+            (r#"mysql -e "a; b" -phunter2"#, r#"mysql -e "a; b" -p[REDACTED]"#),
+            ("docker exec db mariadb-dump -phunter2", "docker exec db mariadb-dump -p[REDACTED]"),
+            ("sshpass -p hunter2 ssh -p 22 host", "sshpass -p [REDACTED] ssh -p 22 host"),
+            ("sshpass -phunter2 ssh host", "sshpass -p[REDACTED] ssh host"),
+            ("sshpass -v -P word: -p 'p w' ssh host", "sshpass -v -P word: -p [REDACTED] ssh host"),
+            ("sshpass -vp hunter2 ssh host", "sshpass -vp [REDACTED] ssh host"),
+        ] {
+            assert_eq!(redact_text(raw), expected, "{raw}");
+            assert_eq!(redact_text(expected), expected, "a second pass changes nothing");
+        }
+        for benign in [
+            "mysql -p db",
+            "mysql -P3306 -h x",
+            "mysql --protocol=tcp --port 3306",
+            "mysql -p; mkdir -p /tmp/x",
+            "mysql -h x | tee -pfoo",
+            "sshpass -e ssh -p 22 host",
+            "sshpass -f file ssh -p 22 host",
+            "mkdir -p a/b && ssh -p22 host",
+        ] {
+            assert_eq!(redact_text(benign), benign, "{benign}");
+        }
+    }
+
+    #[test]
+    fn redacts_gitlab_and_fine_grained_github_tokens() {
+        let body = "a1B2_c3D4-e5F6g7H8i9";
+        for prefix in ["glpat-", "gldt-", "glrt-", "glptt-", "glcbt-"] {
+            assert_eq!(redact_text(&format!("push {prefix}{body} now")), "push [REDACTED] now");
+        }
+        let github = format!("github_pat_{}", "a1B2_".repeat(8));
+        assert_eq!(redact_text(&format!("use {github}")), "use [REDACTED]");
+        assert_eq!(redact_text("cat glob-patterns.md glossary.md"), "cat glob-patterns.md glossary.md");
     }
 
     fn redacted_error(raw: &str) -> Option<String> {

@@ -65,6 +65,22 @@ fn served_scheme(headers: &HeaderMap) -> &str {
         .map_or(LISTENER_SCHEME, str::trim)
 }
 
+/// Whether the request came straight from this machine, as far as its headers tell. Stricter than
+/// `guard_origin`, which allows any `Host` when the hub has a token. A proxy or tunnel that
+/// keeps a loopback `Host` and adds no forwarding header cannot be recognized.
+pub(crate) fn is_direct_and_local(headers: &HeaderMap) -> bool {
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let local = match (hosts.next(), hosts.next()) {
+        (Some(host), None) => host.to_str().is_ok_and(is_loopback),
+        _ => false,
+    };
+    // Header names are always lowercase here.
+    let forwarded = headers
+        .keys()
+        .any(|name| name == header::FORWARDED || name.as_str().starts_with("x-forwarded-"));
+    local && !forwarded
+}
+
 pub(crate) fn is_loopback(host: &str) -> bool {
     !host.contains('@')
         && host.parse::<Authority>().is_ok_and(|authority| {

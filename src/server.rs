@@ -15,7 +15,7 @@ use crate::control::{control_router, Control};
 use crate::framing::forbid_framing;
 use crate::launch_key::LaunchKey;
 use crate::model::{AgentEvent, AgentSession, ServerMessage};
-use crate::origin::guard_origin;
+use crate::origin::{guard_origin, is_direct_and_local};
 use crate::state::{Dismissal, LabStore};
 
 /// Events carry short summaries only, so real ones stay far below this.
@@ -99,7 +99,11 @@ async fn state_handler(
     if !is_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    Ok(Json(state.store.snapshot().await))
+    let sessions = state.store.snapshot().await;
+    if is_direct_and_local(&headers) {
+        return Ok(Json(sessions));
+    }
+    Ok(Json(sessions.into_iter().map(AgentSession::without_local_details).collect()))
 }
 
 async fn delete_session_handler(
@@ -131,7 +135,10 @@ async fn ingest_handler(
     event.payload.control_mode = None;
     event.payload.launch_proof = LaunchKey::from_headers(&headers).map(|key| key.hash());
     event.payload.from_client = true;
-    let session = state.store.ingest(event).await;
+    let mut session = state.store.ingest(event).await;
+    if !is_direct_and_local(&headers) {
+        session = session.map(AgentSession::without_local_details);
+    }
     Ok((StatusCode::ACCEPTED, Json(session)))
 }
 
@@ -144,7 +151,10 @@ async fn ws_handler(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
-    Ok(ws.protocols([SOCKET_PROTOCOL]).on_upgrade(move |socket| handle_socket(socket, state.store)))
+    let with_details = is_direct_and_local(&headers);
+    Ok(ws
+        .protocols([SOCKET_PROTOCOL])
+        .on_upgrade(move |socket| handle_socket(socket, state.store, with_details)))
 }
 
 async fn snapshot_message(store: &LabStore) -> ServerMessage {
@@ -171,13 +181,19 @@ async fn next_message(
     }
 }
 
-async fn handle_socket(socket: WebSocket, store: LabStore) {
+fn encode_message(message: ServerMessage, with_details: bool) -> serde_json::Result<String> {
+    let message = if with_details { message } else { message.without_local_details() };
+    serde_json::to_string(&message)
+}
+
+/// `with_details` is false for clients that are not on this machine.
+async fn handle_socket(socket: WebSocket, store: LabStore, with_details: bool) {
     let (mut sender, mut receiver) = socket.split();
 
     // Subscribe before the snapshot so no update falls between the two.
     let mut rx = store.subscribe();
     let snapshot = snapshot_message(&store).await;
-    if let Ok(payload) = serde_json::to_string(&snapshot) {
+    if let Ok(payload) = encode_message(snapshot, with_details) {
         if sender.send(Message::Text(payload.into())).await.is_err() {
             return;
         }
@@ -185,7 +201,7 @@ async fn handle_socket(socket: WebSocket, store: LabStore) {
 
     let send_task = tokio::spawn(async move {
         while let Some(msg) = next_message(&mut rx, &store).await {
-            if let Ok(payload) = serde_json::to_string(&msg) {
+            if let Ok(payload) = encode_message(msg, with_details) {
                 if sender.send(Message::Text(payload.into())).await.is_err() {
                     break;
                 }
@@ -574,5 +590,114 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    const PROXIED: &[(&str, &str)] =
+        &[("host", "loft.example.ts.net"), ("x-forwarded-proto", "https")];
+
+    fn failed_command() -> serde_json::Value {
+        serde_json::json!({
+            "eventId": "e1", "sessionId": "s1", "hostId": "h1", "agentKind": "custom",
+            "timestamp": "2026-01-01T00:00:00Z", "type": "error",
+            "payload": {
+                "toolName": "bash",
+                "description": "Run the tests",
+                "detail": "cargo test --offline",
+                "errorMessage": "no such file",
+            },
+        })
+    }
+
+    fn assert_details(session: &serde_json::Value, shown: bool, context: &str) {
+        let item = &session["recentActivity"][0];
+        assert_eq!(item["description"], "Run the tests", "{context}");
+        assert_eq!(item["detail"] == "cargo test --offline", shown, "{context}");
+        assert_eq!(item["errorMessage"] == "no such file", shown, "{context}");
+        assert_eq!(item.get("detail").is_some(), shown, "{context}");
+        assert_eq!(item.get("errorMessage").is_some(), shown, "{context}");
+    }
+
+    #[tokio::test]
+    async fn only_direct_local_requests_get_details() {
+        let local = ("host", "127.0.0.1:4517");
+        let cases: &[(&[(&str, &str)], bool)] = &[
+            (&[local], true),
+            (&[("host", "localhost:5173")], true),
+            (&[("host", "192.168.1.10:4517")], false),
+            (PROXIED, false),
+            (&[local, ("x-forwarded-for", "100.64.0.2")], false),
+            (&[local, ("forwarded", "for=100.64.0.2")], false),
+            (&[], false),
+        ];
+        for (headers, shown) in cases {
+            let app = build_router(
+                AppState {
+                    store: LabStore::new(false),
+                    auth_token: Some("secret-token".into()),
+                    control: None,
+                },
+                None,
+            );
+            for (method, uri, body) in [
+                ("POST", "/api/v1/events", failed_command().to_string()),
+                ("GET", "/api/v1/state", String::new()),
+            ] {
+                let mut request = Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .header(header::AUTHORIZATION, "Bearer secret-token");
+                for (name, value) in *headers {
+                    request = request.header(*name, *value);
+                }
+                let response = app.clone().oneshot(request.body(Body::from(body)).unwrap()).await;
+                let body = response.unwrap().into_body();
+                let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                let answer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let session = if answer.is_array() { &answer[0] } else { &answer };
+                assert_details(session, *shown, &format!("{method} {headers:?}"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn sockets_get_details_only_from_this_machine() {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+        let store = LabStore::new(false);
+        store.ingest(serde_json::from_value(failed_command()).unwrap()).await;
+        let state = AppState {
+            store: store.clone(),
+            auth_token: Some("secret-token".into()),
+            control: None,
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, build_router(state, None)).await.unwrap();
+        });
+
+        for (headers, shown) in [(&[][..], true), (PROXIED, false)] {
+            let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+            let fields = request.headers_mut();
+            fields.insert(header::AUTHORIZATION, "Bearer secret-token".parse().unwrap());
+            for (name, value) in headers {
+                fields.insert(*name, value.parse().unwrap());
+            }
+            let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+            let (mut socket, _) = tokio_tungstenite::client_async(request, stream).await.unwrap();
+
+            let snapshot = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+            assert_details(&snapshot["sessions"][0], shown, "snapshot");
+
+            let mut event: AgentEvent = serde_json::from_value(failed_command()).unwrap();
+            event.event_id = format!("live-{shown}");
+            store.ingest(event).await;
+            let update = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let update: serde_json::Value = serde_json::from_str(&update).unwrap();
+            assert_details(&update["session"], shown, "update");
+        }
+        server.abort();
     }
 }

@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
-use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::http::{header, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -25,7 +25,7 @@ use crate::auth;
 use crate::control_socket::viewers::{Limits, Viewers};
 use crate::control_socket::{self, PROTOCOL};
 use crate::model::AgentKind;
-use crate::origin::is_loopback;
+use crate::origin::is_direct_and_local;
 use crate::state::LabStore;
 use crate::terminal::launch::LaunchError;
 use crate::terminal::{Terminal, Terminals};
@@ -148,20 +148,6 @@ async fn guard_control(
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, message));
     }
     Ok(next.run(request).await)
-}
-
-/// Stricter than `guard_origin`, which allows any `Host` when the hub has a token.
-fn is_direct_and_local(headers: &HeaderMap) -> bool {
-    let mut hosts = headers.get_all(header::HOST).iter();
-    let local = match (hosts.next(), hosts.next()) {
-        (Some(host), None) => host.to_str().is_ok_and(is_loopback),
-        _ => false,
-    };
-    // Header names are always lowercase here.
-    let forwarded = headers
-        .keys()
-        .any(|name| name == header::FORWARDED || name.as_str().starts_with("x-forwarded-"));
-    local && !forwarded
 }
 
 fn is_websocket_upgrade(request: &Request) -> bool {
