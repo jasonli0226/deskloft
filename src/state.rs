@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, Utc};
 use tokio::sync::{broadcast, Mutex, RwLock};
 
+use crate::calls::OpenCalls;
 use crate::classify::classify_tool;
 use crate::desk::{allowed_state, enforce_status, Launch, PendingLaunches, StoppedSessions};
 use crate::model::{
@@ -271,6 +272,7 @@ impl LabStore {
                     session.pending_state = None;
                     if matches!(next_state, ActivityState::Idle | ActivityState::Offline) {
                         session.active_tool = None;
+                        session.open_calls.clear();
                     }
                     changed.push(session.clone());
                 }
@@ -393,6 +395,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             pending_state: None,
             dwell_window: 0,
             seen_event_ids: VecDeque::new(),
+            open_calls: OpenCalls::default(),
             active_tool_started_at: None,
             session_started_at: None,
             session_folder: None,
@@ -428,8 +431,12 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         session.pid = Some(pid);
     }
 
-    let desired_state = match event.kind {
+    let event_state = match event.kind {
         EventKind::SessionStart => event.payload.state.unwrap_or(ActivityState::Thinking),
+        // The end of a batch follows its last call at once, so a delayed state must survive it.
+        EventKind::StateChange if event.payload.calls_settled => {
+            event.payload.state.or(session.pending_state).unwrap_or(session.state)
+        }
         EventKind::StateChange => event.payload.state.unwrap_or(session.state),
         EventKind::ToolStart => {
             session.metrics.tool_calls += 1;
@@ -455,6 +462,16 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             ActivityState::Error
         }
         EventKind::SessionEnd => ActivityState::Offline,
+    };
+
+    let was_waiting = session.open_calls.waiting().is_some();
+    session.open_calls.apply(event, event_state);
+    let waiting = session.open_calls.waiting().cloned();
+    let desired_state = match event_state {
+        _ if waiting.is_some() => ActivityState::WaitingApproval,
+        // Only the end of the batch tells that the user rejected the last call.
+        ActivityState::WaitingApproval if event.payload.calls_settled => ActivityState::Thinking,
+        state => state,
     };
 
     let elapsed_ms = event
@@ -511,7 +528,8 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
                         .ok()
                     });
                 }
-            } else if session.active_tool_started_at.is_none() {
+            } else {
+                // The reason comes from this event, so the tool must too.
                 session.active_tool = event.payload.tool_name.clone();
                 session.active_target = event.payload.target.clone();
             }
@@ -534,7 +552,12 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             session.active_tool = None;
             session.active_tool_started_at = None;
         }
+        EventKind::StateChange if was_waiting => session.active_tool = None,
         _ => {}
+    }
+    if let Some(call) = waiting {
+        session.active_tool = call.tool;
+        session.active_target = call.target;
     }
 
     if let Some(started_at) = completed_tool_started_at {
@@ -568,7 +591,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     }
     session.recent_activity.push(ActivityLogItem {
         timestamp: event.timestamp,
-        state: desired_state,
+        state: event_state,
         tool_name: event.payload.tool_name.clone(),
         target: event.payload.target.clone(),
         description: event.payload.description.clone(),
@@ -977,7 +1000,7 @@ mod tests {
         let mut err = sample_event("s1", EventKind::Error, None, t0 + Duration::milliseconds(200));
         err.payload.target = None;
         let after_err = store.ingest(err).await.unwrap();
-        assert_eq!(after_err.active_tool.as_deref(), Some("Bash"));
+        assert_eq!(after_err.active_tool, None);
         assert_eq!(after_err.recent_activity[0].duration_ms, None);
         assert_eq!(after_err.recent_activity[1].duration_ms, None);
 

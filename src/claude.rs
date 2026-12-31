@@ -6,6 +6,7 @@ use std::path::Path;
 use axum::http::Uri;
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::command_summary::summarize_command;
 use crate::model::{ActivityState, EventKind, EventPayload};
@@ -18,6 +19,9 @@ pub struct HookInput {
     pub cwd: Option<String>,
     pub source: Option<String>,
     pub tool_name: Option<String>,
+    /// Missing in `PermissionRequest`.
+    pub tool_use_id: Option<String>,
+    pub mcp_server_name: Option<String>,
     pub tool_input: Value,
     pub is_interrupt: bool,
     /// Error text of a failed tool, or the error type of a failed turn.
@@ -44,6 +48,7 @@ pub const HOOK_EVENTS: &[&str] = &[
     "PermissionDenied",
     "PostToolUse",
     "PostToolUseFailure",
+    "PostToolBatch",
     "Elicitation",
     "ElicitationResult",
     "SubagentStart",
@@ -118,6 +123,8 @@ fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
         "PostToolUse" => (EventKind::ToolEnd, None),
         "PostToolUseFailure" if input.is_interrupt => (EventKind::StateChange, Some(Idle)),
         "PostToolUseFailure" | "StopFailure" => (EventKind::Error, None),
+        // Sent once all parallel calls are done. A call that the user rejected has no other hook.
+        "PostToolBatch" => (EventKind::StateChange, None),
         "SubagentStart" => (EventKind::SubagentSpawn, None),
         // Internal agents have no type and stop without a matching start.
         "SubagentStop" if input.agent_type.as_deref().unwrap_or("").is_empty() => return None,
@@ -136,6 +143,9 @@ fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
         exit_code,
         error_message,
         tool_name: input.tool_name.clone(),
+        tool_call_id: input.tool_use_id.clone(),
+        tool_input_key: input_key(input),
+        calls_settled: input.hook_event_name == "PostToolBatch",
         target: safe_target(input),
         description: safe_description(input),
         detail: command_detail(input),
@@ -143,6 +153,17 @@ fn map_hook(input: &HookInput) -> Option<(EventKind, EventPayload)> {
         ..Default::default()
     };
     Some((kind, payload))
+}
+
+/// Identifies a call by what it does: a permission request has no call ID. Hashed, because the
+/// input can hold file contents and secrets.
+fn input_key(input: &HookInput) -> Option<String> {
+    let source = match (&input.tool_name, &input.mcp_server_name) {
+        (Some(tool), _) => serde_json::json!(["tool", tool, input.tool_input]),
+        (None, Some(server)) => serde_json::json!(["mcp", server]),
+        (None, None) => return None,
+    };
+    Some(format!("{:x}", Sha256::digest(source.to_string())))
 }
 
 /// Exit code and reason of a failure (redacted by `redact_event`, stripped by hub on `--lan`).
@@ -271,6 +292,7 @@ mod tests {
             ("PermissionDenied", (StateChange, Some(Thinking))),
             ("PostToolUse", (ToolEnd, None)),
             ("PostToolUseFailure", (Error, None)),
+            ("PostToolBatch", (StateChange, None)),
             ("Elicitation", (ApprovalRequested, None)),
             ("ElicitationResult", (StateChange, Some(Thinking))),
             ("Stop", (StateChange, Some(Idle))),
@@ -360,6 +382,7 @@ mod tests {
         assert_eq!(events[0].session_id, "s1:a1");
         assert_eq!(events[0].payload.parent_session_id.as_deref(), Some("s1"));
         assert_eq!(events[0].payload.target.as_deref(), Some("cargo test"));
+        assert!(!serde_json::to_string(&events[0].payload.tool_input_key).unwrap().contains("hunter2"));
     }
 
     #[test]

@@ -17,6 +17,7 @@
 - `src/control_socket.rs` — `/ws/terminals/{id}`: connects one browser terminal to a launched agent; `viewers.rs` limits and closes the sockets.
 - `src/terminal/` — Launched agents: `launch.rs` (programs and folders), `tmux.rs` (the private tmux server), `bindings.rs` (what the mouse and keys may do in tmux), `environment.rs` (what agents do not inherit), `attach.rs` (one PTY with `tmux attach` per viewer), `mod.rs` (registry).
 - `src/framing.rs` — Headers on every response that keep other pages from framing the loft.
+- `src/calls.rs` — Open tool calls of a session, so that a parallel call does not end a wait for approval.
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
 - `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity, `desk/pending.rs` covers launches in progress, and `desk/stopped.rs` keeps removed desks away.

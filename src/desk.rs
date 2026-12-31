@@ -21,6 +21,7 @@ pub(crate) use self::stopped::StoppedSessions;
 use self::matching::{
     happened_at, holder, is_unproven, mark_ambiguous, matching_terminal, replaced_in,
 };
+use crate::calls::OpenCalls;
 use crate::model::{
     ActivityState, AgentEvent, AgentSession, ControlMode, ServerMessage, SessionMetrics,
 };
@@ -338,6 +339,7 @@ fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>)
         pending_state: None,
         dwell_window: 0,
         seen_event_ids: VecDeque::new(),
+        open_calls: OpenCalls::default(),
         active_tool_started_at: None,
         session_started_at: None,
         session_folder: None,
@@ -374,6 +376,7 @@ pub(crate) fn enforce_status(session: &mut AgentSession) {
 fn set_state(session: &mut AgentSession, state: ActivityState) {
     session.state = state;
     session.pending_state = None;
+    session.open_calls.clear();
     session.active_tool = None;
     session.active_tool_started_at = None;
 }
