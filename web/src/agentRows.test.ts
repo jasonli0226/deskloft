@@ -37,9 +37,22 @@ test("lists every agent once, with its sub-agents below it, also without pod or 
     rows.slice(first, first + 9).map((row) => row.isSubagent),
     [false, ...Array(8).fill(true)]
   );
-  assert.equal(rows[first].name, "m10");
-  assert.equal(rows[first].detail, "Claude Code · ~/projects/m10");
-  assert.match(rows[first + 1].name, /^helper/);
+  assert.equal(rows[first].name, "Claude Code · m10");
+  assert.equal(rows[first].detail, "~/projects/m10");
+  assert.match(rows[first + 1].detail, /^helper/);
+});
+
+test("a row names the task", () => {
+  const main = session("m", { taskName: "Fix login" });
+  const helper = session("s", { parentSessionId: "m", taskName: "Find the bug" });
+  const rows = allAgentRows(computeLoftLayout([main, helper], false));
+  assert.deepEqual(
+    rows.map((row) => [row.name, row.detail]),
+    [
+      ["Claude Code · m", "Fix login · ~/projects/m"],
+      ["Claude Code · s", "Find the bug"],
+    ]
+  );
 });
 
 test("an agent without a desk shows the state of the sub-agent that needs the user", () => {

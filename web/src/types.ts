@@ -53,6 +53,8 @@ export interface AgentSession {
   hostId: string;
   agentKind: AgentKind;
   displayName: string;
+  /** What the agent works on, if the hub knows it. */
+  taskName?: string;
   controlMode: ControlMode;
   parentSessionId?: string;
   workspacePath: string;

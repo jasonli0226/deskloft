@@ -96,7 +96,7 @@ body,
 
 .desk-label {
   transform: translate(-50%, -100%);
-  max-width: 220px;
+  max-width: 260px;
   padding: 4px 9px;
   border-radius: 10px;
   border: 1.5px solid var(--state);
@@ -110,8 +110,14 @@ body,
 }
 
 .desk-label-urgent {
+  max-width: 320px;
   border-width: 2px;
   box-shadow: 0 0 12px var(--state);
+}
+
+/* Sub-agents sit close to each other and to their parent. */
+.desk-label-short {
+  max-width: 165px;
 }
 
 .desk-label-dot {
@@ -133,6 +139,7 @@ body,
 }
 
 .desk-label-title,
+.desk-label-task,
 .desk-label-activity {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -330,18 +337,17 @@ body,
 
 .agent-row-name {
   flex: none;
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 170px;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
 .agent-row-detail {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: #94a3b8;
 }
 
@@ -647,6 +653,13 @@ body,
   font-weight: 700;
   color: #f8fafc;
   word-break: break-word;
+}
+
+.drawer-task {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
 }
 
 .inspector-timing {

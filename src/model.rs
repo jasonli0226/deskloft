@@ -118,6 +118,9 @@ pub struct AgentSession {
     pub host_id: String,
     pub agent_kind: AgentKind,
     pub display_name: String,
+    /// What the agent works on, if its own files tell. Only the hub sets this, never an event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_name: Option<String>,
     pub control_mode: ControlMode,
     pub parent_session_id: Option<String>,
     pub workspace_path: String,

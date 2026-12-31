@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toggleSessionMuted, useSessionMuted } from "../alerts/mutedSessions";
 import { ControlTab } from "../control/ControlTab";
 import { useInspectorTabs } from "../control/useInspectorTabs";
+import { fullName, taskOf, titleOf } from "../scene/deskLabelModel";
 import { dismissSession } from "../sessionsApi";
 import { useLabStore } from "../store";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
@@ -192,6 +193,7 @@ export function InspectorPanel({
   );
   const accent = AGENT_ACCENT[session.agentKind];
   const stateColor = STATE_COLOR[session.state];
+  const task = taskOf(session);
 
   return (
     <aside
@@ -333,13 +335,14 @@ export function InspectorPanel({
         </div>
 
         <div className="inspector-title-row">
-          <h2 ref={titleRef} className="drawer-title" tabIndex={-1}>{session.displayName}</h2>
+          <h2 ref={titleRef} className="drawer-title" tabIndex={-1}>{titleOf(session)}</h2>
           <div className="inspector-timing">
             <span>Up {uptimeText}</span>
             <span className="timing-sep">·</span>
             <span>Active {lastActiveText}</span>
           </div>
         </div>
+        {task && <p className="drawer-task">{task}</p>}
 
         {parent && (
           <button
@@ -347,7 +350,7 @@ export function InspectorPanel({
             className="link-chip"
             onClick={() => onSelectSession(parent.sessionId)}
           >
-            ↑ Parent: {parent.displayName}
+            ↑ Parent: {fullName(parent)}
           </button>
         )}
 

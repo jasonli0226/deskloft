@@ -145,6 +145,8 @@ To prevent visual flickering when tools fire rapidly, the reducer applies a mini
 
 Claude Code sub-agents are separate sessions (`<session>:<agent>`) linked by `parentSessionId`. They often run in the background, so they keep working when the parent goes `idle` and end only when they stop or the parent goes `offline`. Finished ones are removed after `30s`.
 
+The optional `taskName` of a session says what the agent works on. The hub takes it from the files of Claude Code (`src/claude_sessions/names.rs`), redacts it, and never accepts it from an event. Labels show agent, project and task, so that agents in the same project can be told apart.
+
 ---
 
 ## 4. Agent Adapter & Command Matrix

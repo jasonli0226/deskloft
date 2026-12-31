@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentSession } from "../types.ts";
-import { describeDeskLabel, projectName } from "./deskLabelModel.ts";
+import { describeDeskLabel, fullName, taskOf, titleOf } from "./deskLabelModel.ts";
 
 function session(overrides: Partial<AgentSession> = {}): AgentSession {
   return {
@@ -11,6 +11,8 @@ function session(overrides: Partial<AgentSession> = {}): AgentSession {
     displayName: "Claude Code",
     controlMode: "readonly",
     workspacePath: "~/projects/infra",
+    gitBranch: "main",
+    taskName: "Fix login",
     state: "terminal",
     activeTool: "Bash",
     activeTarget: "cargo test",
@@ -25,29 +27,47 @@ function session(overrides: Partial<AgentSession> = {}): AgentSession {
 const roomy = { selected: false, crowded: false };
 const crowded = { selected: false, crowded: true };
 
-test("names the project, and the agent only without one", () => {
-  assert.equal(projectName(session()), "infra");
-  assert.equal(projectName(session({ workspacePath: "~/projects/infra/" })), "infra");
-  assert.equal(projectName(session({ workspacePath: "/" })), "Claude Code");
+const helper = session({
+  parentSessionId: "s0",
+  displayName: "general-purpose",
+  taskName: "Find the bug",
 });
 
-test("shows the project, the state and the tool", () => {
-  assert.deepEqual(describeDeskLabel(session(), roomy), {
-    title: "infra",
-    status: "running",
-    activity: "Bash · cargo test",
-  });
+test("names the agent and its project", () => {
+  assert.equal(titleOf(session()), "Claude Code · infra");
+  assert.equal(titleOf(session({ workspacePath: "~/projects/infra/" })), "Claude Code · infra");
+  assert.equal(titleOf(session({ workspacePath: "/" })), "Claude Code");
+  assert.equal(titleOf(session({ displayName: "jas (reviewer)" })), "jas (reviewer) · infra");
+  // The display name of a sub-agent is its type.
+  assert.equal(titleOf(helper), "Claude Code · infra");
+});
+
+test("names the task, or else the branch or the type of the sub-agent", () => {
+  assert.equal(taskOf(session()), "Fix login");
+  assert.equal(taskOf(session({ taskName: undefined })), "main");
+  assert.equal(taskOf(session({ taskName: undefined, gitBranch: undefined })), null);
+  assert.equal(taskOf(helper), "Find the bug");
+  assert.equal(taskOf({ ...helper, taskName: undefined }), "general-purpose");
+  // The hub sends `null` for a branch that it does not know.
+  const unknown = { taskName: undefined, gitBranch: null } as unknown as Partial<AgentSession>;
+  assert.equal(taskOf(session(unknown)), null);
+});
+
+test("joins agent, project and task where there is one line", () => {
+  assert.equal(fullName(session()), "Claude Code · infra · Fix login");
+  assert.equal(fullName(session({ taskName: undefined, gitBranch: undefined })), "Claude Code · infra");
+});
+
+const full = { title: "Claude Code · infra", task: "Fix login", activity: "Bash · cargo test" };
+
+test("shows the agent, the project, the task, the state and the tool", () => {
+  assert.deepEqual(describeDeskLabel(session(), roomy), { ...full, status: "running" });
   const idle = describeDeskLabel(session({ state: "idle" }), { ...roomy, idleStatus: "napping" });
-  assert.deepEqual(idle, { title: "infra", status: "napping", activity: null });
+  assert.deepEqual(idle, { ...full, status: "napping", activity: null });
 });
 
 test("a crowded room keeps the whole label only where the user is needed or looks", () => {
-  assert.deepEqual(describeDeskLabel(session(), crowded), {
-    title: "infra",
-    status: null,
-    activity: null,
-  });
-  const full = { title: "infra", activity: "Bash · cargo test" };
+  assert.deepEqual(describeDeskLabel(session(), crowded), { ...full, status: null, activity: null });
   for (const [state, status] of [["waiting_approval", "needs approval"], ["error", "error"]] as const) {
     assert.deepEqual(describeDeskLabel(session({ state }), crowded), { ...full, status });
   }
@@ -58,14 +78,20 @@ test("a crowded room keeps the whole label only where the user is needed or look
   assert.deepEqual(selected, { ...full, status: "running" });
 });
 
-test("sub-agents show their own name, because they share the project", () => {
-  const helper = session({ parentSessionId: "s0", displayName: "reviewer" });
+test("sub-agents are marked, and show only the task in a crowded room", () => {
+  const title = "↳ Claude Code · infra";
   assert.deepEqual(describeDeskLabel(helper, roomy), {
-    title: "↳ reviewer",
+    title,
+    task: "Find the bug",
     status: "running",
     activity: null,
   });
-  assert.equal(describeDeskLabel(helper, crowded).title, null);
+  assert.deepEqual(describeDeskLabel(helper, crowded), {
+    title: null,
+    task: "↳ Find the bug",
+    status: null,
+    activity: null,
+  });
   const asks = describeDeskLabel({ ...helper, state: "waiting_approval" }, crowded);
-  assert.deepEqual([asks.title, asks.status], ["↳ reviewer", "needs approval"]);
+  assert.deepEqual([asks.title, asks.task, asks.status], [title, "Find the bug", "needs approval"]);
 });

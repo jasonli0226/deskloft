@@ -328,6 +328,7 @@ fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>)
         host_id,
         agent_kind: meta.agent_kind,
         display_name: default_display_name(meta.agent_kind).to_string(),
+        task_name: None,
         control_mode: ControlMode::Tmux,
         parent_session_id: None,
         workspace_path: redact_text(&meta.workspace.to_string_lossy()),

@@ -6,6 +6,7 @@
 //! are skipped.
 
 mod correct;
+mod names;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -16,6 +17,7 @@ use std::time::Duration as StdDuration;
 use chrono::{DateTime, Duration, Utc};
 use futures_util::FutureExt;
 use serde::Deserialize;
+use serde_json::Value;
 use tokio::time::MissedTickBehavior;
 
 use crate::model::AgentEvent;
@@ -50,6 +52,9 @@ struct SessionFile {
     status: Status,
     #[serde(with = "chrono::serde::ts_milliseconds")]
     status_updated_at: DateTime<Utc>,
+    /// Any type, because a file with an unexpected name still tells the status.
+    #[serde(default)]
+    name: Value,
 }
 
 /// `$CLAUDE_CONFIG_DIR/sessions`, or `~/.claude/sessions`.
@@ -108,11 +113,23 @@ impl Watcher {
         self.ended.retain(|(pid, id)| {
             files.iter().any(|file| file.pid == *pid && file.session_id == *id)
         });
+        let session_names = names::session_names(&files);
         for file in files {
             if now - file.status_updated_at >= HOOK_GRACE {
                 self.compare(store, file, now).await;
             }
         }
+        store.name_tasks(&self.host_id, session_names).await;
+        self.name_subagents(store).await
+    }
+
+    /// Returns whether the files could be read.
+    async fn name_subagents(&self, store: &LabStore) -> bool {
+        let unnamed = store.unnamed_subagents(&self.host_id).await;
+        let projects = self.sessions_dir.with_file_name("projects");
+        let read = tokio::task::spawn_blocking(move || names::subagent_names(&projects, unnamed));
+        let Ok(found) = read.await else { return false };
+        store.name_tasks(&self.host_id, found).await;
         true
     }
 
