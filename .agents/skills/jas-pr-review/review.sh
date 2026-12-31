@@ -38,8 +38,11 @@ fi
 
 git fetch --quiet origin main
 if [[ "$target" =~ ^[0-9]+$ ]]; then
-  git fetch --quiet origin "refs/pull/$target/head"
-  head="$(git rev-parse FETCH_HEAD)"
+  # Not FETCH_HEAD: a parallel review from the same worktree overwrites it.
+  pr_ref="refs/jas-review/$$"
+  git fetch --quiet --no-write-fetch-head origin "+refs/pull/$target/head:$pr_ref"
+  head="$(git rev-parse --verify "$pr_ref")"
+  git update-ref -d "$pr_ref"
   description="$(gh pr view "$target" --json title,body --jq '"# " + .title + "\n\n" + .body')"
 else
   head="$(git rev-parse --verify "$target^{commit}")"
