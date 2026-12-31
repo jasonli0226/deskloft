@@ -38,8 +38,11 @@ fi
 
 git fetch --quiet origin main
 if [[ "$target" =~ ^[0-9]+$ ]]; then
-  git fetch --quiet origin "refs/pull/$target/head"
-  head="$(git rev-parse FETCH_HEAD)"
+  # Not FETCH_HEAD: a parallel review from the same worktree overwrites it.
+  pr_ref="refs/jas-review/$$"
+  git fetch --quiet --no-write-fetch-head origin "+refs/pull/$target/head:$pr_ref"
+  head="$(git rev-parse --verify "$pr_ref")"
+  git update-ref -d "$pr_ref"
   description="$(gh pr view "$target" --json title,body --jq '"# " + .title + "\n\n" + .body')"
 else
   head="$(git rev-parse --verify "$target^{commit}")"
@@ -47,19 +50,28 @@ else
 fi
 base="$(git merge-base origin/main "$head")"
 
+# DeskLoft labels a desk with the workspace folder, so the checkout names repository and target.
+# The name comes from the remote, because a linked worktree's folder is named after its topic.
+if [[ "$target" =~ ^[0-9]+$ ]]; then label="pr-$target"; else label="ref-$target"; fi
+repo="$(basename "$(git remote get-url origin)" .git)"
+# A git ref can contain slashes and other odd characters: keep one short, safe path component.
+folder="$(printf '%s' "$repo-$label" | LC_ALL=C tr -cs 'A-Za-z0-9._' '-' | cut -c 1-80)"
+
 # A throwaway checkout, so that no agent's worktree is read or changed.
+# The temporary folder is unique, so parallel reviews can use the same checkout name.
 work="$(mktemp -d)"
+tree="$work/$folder"
 cleanup() {
-  git worktree remove --force "$work/tree" 2>/dev/null || true
+  git worktree remove --force "$tree" 2>/dev/null || true
   rm -rf "$work"
 }
 trap cleanup EXIT
-git worktree add --quiet --detach "$work/tree" "$head"
-mkdir "$work/tree/.jas-review"
-printf '%s\n' "$description" > "$work/tree/.jas-review/pr.md"
-git diff "$base" "$head" > "$work/tree/.jas-review/pr.diff"
-if [[ -n "$notes" ]]; then cp "$notes" "$work/tree/.jas-review/notes.md"; fi
-if [[ ! -s "$work/tree/.jas-review/pr.diff" ]]; then
+git worktree add --quiet --detach "$tree" "$head"
+mkdir "$tree/.jas-review"
+printf '%s\n' "$description" > "$tree/.jas-review/pr.md"
+git diff "$base" "$head" > "$tree/.jas-review/pr.diff"
+if [[ -n "$notes" ]]; then cp "$notes" "$tree/.jas-review/notes.md"; fi
+if [[ ! -s "$tree/.jas-review/pr.diff" ]]; then
   echo "error: nothing to review between main and $head" >&2
   exit 2
 fi
@@ -69,7 +81,7 @@ MAX_OUTPUT_TOKENS=32000
 
 # The project is not trusted: a pull request must not configure its own reviewer.
 status=0
-(cd "$work/tree" && jas run --read-only --model "$MODEL" --wrap-up --timeout "$TIMEOUT" \
+(cd "$tree" && jas run --read-only --model "$MODEL" --wrap-up --timeout "$TIMEOUT" \
   --max-output-tokens "$MAX_OUTPUT_TOKENS" \
   --name "review $target" --output-schema "$skill_dir/findings.schema.json" \
   -o "$work/result.json" "$(cat "$skill_dir/prompt.md")") > "$work/jas.log" 2>&1 || status=$?
