@@ -100,14 +100,14 @@ fn builds_then_runs_the_hub_from_another_directory() {
     );
 }
 
+/// The hub itself says when the hooks need attention.
 #[test]
-fn prints_the_hook_command_for_the_chosen_port_without_running_it() {
+fn leaves_the_claude_code_hooks_alone() {
     let tools = Tools::new();
-    let port = free_port();
-    let output = tools.run(&[&format!("--port={port}")]);
+    let output = tools.run(&["--port", &free_port()]);
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains(&format!("install-hooks --port {port}")), "{stdout}");
+    assert!(!stdout.contains("install-hooks"), "{stdout}");
     assert!(!tools.log().iter().any(|line| line.contains("install-hooks")));
 }
 

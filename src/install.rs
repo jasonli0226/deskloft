@@ -98,7 +98,7 @@ fn update_token(
     Ok(())
 }
 
-fn default_settings_path() -> Result<PathBuf, String> {
+pub fn default_settings_path() -> Result<PathBuf, String> {
     let dir = match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?).join(".claude"),
@@ -106,7 +106,7 @@ fn default_settings_path() -> Result<PathBuf, String> {
     Ok(dir.join("settings.json"))
 }
 
-fn read_settings(path: &Path) -> Result<Value, String> {
+pub fn read_settings(path: &Path) -> Result<Value, String> {
     if !path.exists() {
         return Ok(json!({}));
     }
@@ -190,6 +190,18 @@ pub fn with_hooks(settings: &Value, command: Option<&str>) -> Result<Value, Stri
     Ok(Value::Object(next))
 }
 
+/// Ports that the DeskLoft hooks for `event` send to.
+pub fn hook_ports(settings: &Value, event: &str) -> Vec<u16> {
+    let groups = settings["hooks"][event].as_array().into_iter().flatten();
+    groups
+        .flat_map(|group| group["hooks"].as_array().into_iter().flatten())
+        .filter_map(|hook| {
+            let (_, port) = hook["command"].as_str()?.split_once(COMMAND_MARKER)?;
+            port.split_whitespace().next()?.parse().ok()
+        })
+        .collect()
+}
+
 fn is_deskloft_group(group: &Value) -> bool {
     group["hooks"].as_array().is_some_and(|hooks| {
         !hooks.is_empty()
@@ -202,8 +214,12 @@ fn is_deskloft_group(group: &Value) -> bool {
 /// Builds the shell command. `|| true` matters: exit code 2, which argument parsing errors
 /// produce, would make Claude Code block the tool call.
 pub fn hook_command(exe: &str, port: u16) -> String {
-    let quoted = exe.replace('\'', r"'\''");
-    format!("'{quoted}' hook --port {port} || true")
+    format!("{} hook --port {port} || true", quoted(exe))
+}
+
+/// Quotes a path for the shell.
+pub fn quoted(path: &str) -> String {
+    format!("'{}'", path.replace('\'', r"'\''"))
 }
 
 #[cfg(test)]

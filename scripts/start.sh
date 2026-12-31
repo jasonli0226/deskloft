@@ -96,8 +96,7 @@ check_port "$port"
 
 echo
 echo "DeskLoft: http://127.0.0.1:$port (Ctrl+C stops it)"
-echo "To show Claude Code sessions, preview the hooks and then add --write:"
-printf '  cargo run --release --manifest-path %q -- install-hooks --port %s\n\n' "$manifest" "$port"
+echo
 
 # `cargo run` finds the binary also when a custom target directory is set.
 exec cargo run --quiet --release --manifest-path "$manifest" -- \

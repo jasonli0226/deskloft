@@ -58,7 +58,7 @@ Open **`http://127.0.0.1:4517`** in your browser. The script:
 - Builds the web UI and the release binary, then runs the hub. It works from any directory.
 - Passes further options to `deskloft hub`, for example `--port 4600` (see [Hub CLI Flags](#hub-cli-flags)). It sets `--static-dir` itself.
 - Stops with a message when the port is already in use. It does not stop the other process.
-- Prints the `install-hooks` command for Claude Code, but does not change your settings.
+- Does not change your Claude Code settings. The hub prints the `install-hooks` command when the [hooks](#claude-code) are missing or outdated.
 
 The script does not put `deskloft` on your `PATH`. For that, follow the manual steps.
 
@@ -243,7 +243,7 @@ DeskLoft observes Claude Code via native lifecycle and tool hooks.
 - **Custom hub port:** Pass `--port <PORT>` to both `deskloft hub --port <PORT>` and `deskloft install-hooks --port <PORT> --write`.
 - **Custom settings file:** Pass `--settings /path/to/settings.json`.
 - **Token-protected hub:** Run `deskloft install-hooks --write` with `DESKLOFT_TOKEN` set, or pass `--token <token>`. The token is stored in `~/.config/deskloft/hook-token-<port>` (or under `$XDG_CONFIG_HOME`), which only you can read, and never in the Claude Code settings. Run the command again when the token changes. A `DESKLOFT_TOKEN` in the environment of Claude Code takes precedence. `--remove --write` deletes the stored token; for a custom port, pass the same `--port`.
-- **After an update:** Run `deskloft install-hooks --write` again, because a new version can need more hooks. Without the `PostToolBatch` hook, a session stays in `waiting_approval` until the end of the turn after you reject a call and let Claude continue.
+- **After an update:** Run `deskloft install-hooks --write` again, because a new version can need more hooks. At startup, the hub prints this command when hooks are missing, outdated, or send to another port. It never changes your settings, and it does not check them with `--demo` or `--no-watch`. Without the `PostToolBatch` hook, a session stays in `waiting_approval` until the end of the turn after you reject a call and let Claude continue.
 - **Uninstall hooks:** Run `deskloft install-hooks --remove --write`.
 - **When the hub is stopped:** Hooks exit silently within a short timeout and never block Claude Code.
 - **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent. A failed tool or turn also sends a short error message (`errorMessage`, at most 400 characters), which can quote command output. It is redacted inside the hook, and the hub drops it when `--lan` is enabled. Redaction only covers known patterns, so the message can still contain other printed values, such as a bare password.
