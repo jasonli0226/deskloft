@@ -272,7 +272,7 @@ export function CoffeeMugProp({ seedOffset }: { seedOffset: number }) {
   });
 
   return (
-    <group position={[0.01, -0.265, 0.115]} rotation={[1.06, 0, 0.14]}>
+    <group position={[-0.068, -0.052, 0.032]} rotation={[Math.PI / 2, 0, 0]}>
       {/* Warm ceramic mug body */}
       <mesh castShadow>
         <cylinderGeometry args={[0.056, 0.046, 0.115, 16]} />
