@@ -5,6 +5,7 @@ import { useInspectorTabs } from "../control/useInspectorTabs";
 import { dismissSession } from "../sessionsApi";
 import { useLabStore } from "../store";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
+import { ApprovalDetails } from "./ApprovalDetails";
 import { InspectorOverviewTab } from "./InspectorOverviewTab";
 import { InspectorSubagentsTab } from "./InspectorSubagentsTab";
 import { InspectorTimelineTab } from "./InspectorTimelineTab";
@@ -159,7 +160,7 @@ export function InspectorPanel({
     }
   };
 
-  const banner = useMemo(() => describeFocusBanner(session), [session]);
+  const banner = useMemo(() => describeFocusBanner(session, parent), [session, parent]);
   const startedMs = Date.parse(session.startedAt);
   const uptimeText = Number.isNaN(startedMs)
     ? "—"
@@ -336,8 +337,15 @@ export function InspectorPanel({
             <code className="focus-tool-chip">{banner.toolLabel}</code>
           )}
         </div>
-        {banner.detail && (
+        {banner.detail && !banner.approval?.command && (
           <div className="focus-banner-detail">{banner.detail}</div>
+        )}
+        {banner.approval && (
+          <ApprovalDetails
+            approval={banner.approval}
+            nowMs={nowMs}
+            onOpenControl={activeTab === "control" ? null : () => setTab("control")}
+          />
         )}
         {banner.errorReason && (
           <div className="focus-banner-reason">

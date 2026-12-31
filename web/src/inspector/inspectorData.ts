@@ -4,6 +4,7 @@ import type {
   AgentKind,
   AgentSession,
 } from "../types.ts";
+import { urgentSince } from "../scene/agentGroups.ts";
 
 export const INSPECTOR_MIN_WIDTH = 380;
 export const INSPECTOR_DEFAULT_WIDTH = 480;
@@ -54,6 +55,36 @@ export interface FocusBannerModel {
   detail: string | null;
   /** Reason of the latest error, only while the session is in `error`. */
   errorReason: string | null;
+  /** Only while the session waits for approval. */
+  approval: ApprovalBannerModel | null;
+}
+
+export interface ApprovalBannerModel {
+  description: string | null;
+  /** The whole command, or `null` if the hub did not send it. */
+  command: string | null;
+  since: string;
+  /** Where to answer, or `null` if the Control tab has the terminal of the agent. */
+  answerIn: string | null;
+}
+
+function whereToAnswer(session: AgentSession, parent: AgentSession | null): string | null {
+  if (session.terminalId) return null;
+  // Sub-agents ask in the terminal of their parent.
+  if (parent?.terminalId) return `Answer in the Control tab of ${parent.displayName}`;
+  return `Answer in the terminal on ${session.hostId}`;
+}
+
+function describeApproval(
+  session: AgentSession,
+  parent: AgentSession | null
+): ApprovalBannerModel {
+  return {
+    description: session.approval?.description ?? null,
+    command: session.approval?.detail ?? null,
+    since: urgentSince(session),
+    answerIn: whereToAnswer(session, parent),
+  };
 }
 
 export const NO_ERROR_DETAILS = "No details reported by the agent";
@@ -186,7 +217,10 @@ export function extractRecentTargets(
   return ordered.slice(0, limit);
 }
 
-export function describeFocusBanner(session: AgentSession): FocusBannerModel {
+export function describeFocusBanner(
+  session: AgentSession,
+  parent: AgentSession | null = null
+): FocusBannerModel {
   const toolLabel = session.activeTool?.trim() || null;
   const detail = session.activeTarget?.trim() || null;
 
@@ -197,6 +231,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       toolLabel,
       detail: detail ?? "Waiting for user confirmation in the agent session",
       errorReason: null,
+      approval: describeApproval(session, parent),
     };
   }
   if (session.state === "error") {
@@ -206,6 +241,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       toolLabel,
       detail,
       errorReason: latestErrorReason(session),
+      approval: null,
     };
   }
   if (session.state === "idle") {
@@ -215,6 +251,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       toolLabel: null,
       detail: "Standing by for the next prompt or sub-agent task",
       errorReason: null,
+      approval: null,
     };
   }
   if (session.state === "offline") {
@@ -224,6 +261,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
       toolLabel: null,
       detail: "Process ended or timed out",
       errorReason: null,
+      approval: null,
     };
   }
   return {
@@ -232,6 +270,7 @@ export function describeFocusBanner(session: AgentSession): FocusBannerModel {
     toolLabel,
     detail: detail ?? (toolLabel ? `Running ${toolLabel}` : "Processing current step"),
     errorReason: null,
+    approval: null,
   };
 }
 

@@ -128,6 +128,34 @@ test("describeFocusBanner emphasizes waiting_approval and error states", () => {
   assert.equal(idle.toolLabel, null);
 });
 
+test("describeFocusBanner shows the whole command that waits, and where to answer", () => {
+  const since = "2026-12-29T10:01:00Z";
+  const waiting = makeSession({
+    state: "waiting_approval",
+    activeTool: "Bash",
+    activeTarget: "git push",
+    approval: { since, description: "Push the branch", detail: "git push --force origin main" },
+  });
+  assert.deepEqual(describeFocusBanner(waiting).approval, {
+    description: "Push the branch",
+    command: "git push --force origin main",
+    since,
+    answerIn: "Answer in the terminal on ubuntu-dev",
+  });
+
+  const launched = { ...waiting, terminalId: "t1", terminalStatus: "running" as const };
+  assert.equal(describeFocusBanner(launched).approval?.answerIn, null);
+  assert.equal(
+    describeFocusBanner(waiting, launched).approval?.answerIn,
+    "Answer in the Control tab of Claude Code"
+  );
+  assert.equal(describeFocusBanner({ ...waiting, state: "terminal" }).approval, null);
+
+  const unknown = describeFocusBanner({ ...waiting, approval: undefined }).approval;
+  assert.equal(unknown?.command, null);
+  assert.equal(unknown?.since, waiting.lastEventAt);
+});
+
 test("describeFocusBanner explains the latest error only while in error", () => {
   const recentActivity: ActivityLogItem[] = [
     { timestamp: "2026-12-29T10:00:00Z", state: "error", errorMessage: "old" },

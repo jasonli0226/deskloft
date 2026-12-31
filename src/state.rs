@@ -9,7 +9,7 @@ use crate::classify::classify_tool;
 use crate::desk::{allowed_state, enforce_status, Launch, PendingLaunches, StoppedSessions};
 use crate::model::{
     ActivityLogItem, ActivityState, AgentEvent, AgentKind, AgentSession, ControlMode, EventKind,
-    ServerMessage, SessionMetrics,
+    PendingApproval, ServerMessage, SessionMetrics,
 };
 use crate::redact::redact_event;
 
@@ -273,6 +273,7 @@ impl LabStore {
                     if matches!(next_state, ActivityState::Idle | ActivityState::Offline) {
                         session.active_tool = None;
                         session.open_calls.clear();
+                        session.approval = None;
                     }
                     changed.push(session.clone());
                 }
@@ -392,6 +393,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             recent_activity: Vec::new(),
             terminal_id: None,
             terminal_status: None,
+            approval: None,
             pending_state: None,
             dwell_window: 0,
             seen_event_ids: VecDeque::new(),
@@ -558,6 +560,14 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     if let Some(call) = waiting {
         session.active_tool = call.tool;
         session.active_target = call.target;
+        session.approval = call.approval;
+    } else if session.state != ActivityState::WaitingApproval {
+        session.approval = None;
+    } else if session.approval.is_none()
+        || matches!(event.kind, EventKind::ApprovalRequested | EventKind::ToolStart)
+    {
+        // The agent does not identify its calls, so the latest request counts.
+        session.approval = Some(PendingApproval::from_event(event));
     }
 
     if let Some(started_at) = completed_tool_started_at {

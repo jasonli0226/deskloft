@@ -27,6 +27,7 @@ export function isUrgent(session: AgentSession): boolean {
  * `lastEventAt` on, so that would make a long wait look short.
  */
 export function urgentSince(session: AgentSession): string {
+  if (session.approval) return session.approval.since;
   const items = session.recentActivity.filter((item) => item.state === session.state);
   return items.at(-1)?.timestamp ?? session.lastEventAt;
 }

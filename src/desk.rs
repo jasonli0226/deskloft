@@ -341,6 +341,7 @@ fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>)
         recent_activity: Vec::new(),
         terminal_id: Some(meta.terminal_id.to_string()),
         terminal_status: None,
+        approval: None,
         pending_state: None,
         dwell_window: 0,
         seen_event_ids: VecDeque::new(),
@@ -384,6 +385,7 @@ fn set_state(session: &mut AgentSession, state: ActivityState) {
     session.open_calls.clear();
     session.active_tool = None;
     session.active_tool_started_at = None;
+    session.approval = None;
 }
 
 /// The state that a session may show instead of `state`, given the status of its terminal.
