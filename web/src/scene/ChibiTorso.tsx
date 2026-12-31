@@ -8,8 +8,8 @@ function getSharedTorsoGeometry(): THREE.LatheGeometry {
     const profile = sampleTorsoProfile().map(
       ([r, y]) => new THREE.Vector2(r, y)
     );
+    // Keep LatheGeometry's analytic constructor normals so the phi=0/2pi seam shades smoothly.
     sharedTorsoGeometry = new THREE.LatheGeometry(profile, 32);
-    sharedTorsoGeometry.computeVertexNormals();
   }
   return sharedTorsoGeometry;
 }
