@@ -31,6 +31,8 @@ import type { LoungeSpot } from "./loungeSpots";
 
 interface AgentAvatarProps {
   session: AgentSession;
+  /** The main agent of the desk: this agent, or the one it helps. */
+  deskSessionId: string;
   deskPosition: [number, number, number];
   loungeSpot: LoungeSpot;
   seatIndex?: number;
@@ -120,6 +122,7 @@ function ChibiArm({ side, color, armRef, children }: ChibiArmProps) {
 
 export function AgentAvatar({
   session,
+  deskSessionId,
   deskPosition,
   loungeSpot,
   seatIndex = 0,
@@ -502,6 +505,9 @@ export function AgentAvatar({
 
       {/* Overhead label travels with the buddy! */}
       <DeskLabel
+        id={session.sessionId}
+        desk={deskSessionId}
+        makesWay={deskSessionId !== session.sessionId}
         label={label}
         tooltip={fullName(session)}
         accentColor={color}

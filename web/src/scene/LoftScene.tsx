@@ -10,6 +10,7 @@ import { DeskStation, EmptyDeskStation } from "./DeskStation";
 import { visibleSessions, type LoftLayout, type SubagentPlacement } from "./layout.ts";
 import { FreezeScene } from "./FreezeScene";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
+import { LabelPlacer } from "./LabelPlacer";
 import { LoungePoufs } from "./LoungePoufs";
 import { LOUNGE_ORIGIN, LOUNGE_SPOTS } from "./loungeSpots";
 import { LoftArchitecture, LoungeArea } from "./OfficeProps";
@@ -206,59 +207,65 @@ export function LoftScene({
         <EmptyDeskStation key={`standby-${idx}`} position={pos} />
       ))}
 
-      {/* Primary Agent Desks + Independent Walking Chibi Buddies */}
-      {layout.primaryDesks.map((desk, idx) => {
-        const spotIndex = idleOrder.get(desk.session.sessionId) ?? idx;
-        const loungeSpot = LOUNGE_SPOTS[spotIndex];
-        return (
-          <group key={desk.key}>
-            <DeskStation
-              session={desk.session}
-              position={desk.position}
-              selected={desk.session.sessionId === selectedSessionId}
-              screenBoost={palette.screenBoost}
-              onSelect={() => onSelectSession(desk.session.sessionId)}
-            />
-            <AgentAvatar
-              session={desk.session}
-              deskPosition={desk.position}
-              loungeSpot={loungeSpot}
-              seatIndex={spotIndex}
-              selected={desk.session.sessionId === selectedSessionId}
-              crowded={crowded}
-              onSelect={() => onSelectSession(desk.session.sessionId)}
-            />
-            {desk.withoutPod.length > 0 && (
-              <DeskLabel
-                label={{
-                  title: `+${desk.withoutPod.length} sub-agents`,
-                  task: null,
-                  status: null,
-                  activity: null,
-                }}
-                accentColor={AGENT_ACCENT[desk.session.agentKind]}
-                stateColor={STATE_COLOR.idle}
-                position={[desk.position[0], 0.42, desk.position[2] + 0.95]}
+      <LabelPlacer>
+        {/* Primary Agent Desks + Independent Walking Chibi Buddies */}
+        {layout.primaryDesks.map((desk, idx) => {
+          const spotIndex = idleOrder.get(desk.session.sessionId) ?? idx;
+          const loungeSpot = LOUNGE_SPOTS[spotIndex];
+          return (
+            <group key={desk.key}>
+              <DeskStation
+                session={desk.session}
+                position={desk.position}
+                selected={desk.session.sessionId === selectedSessionId}
+                screenBoost={palette.screenBoost}
                 onSelect={() => onSelectSession(desk.session.sessionId)}
               />
-            )}
-          </group>
-        );
-      })}
+              <AgentAvatar
+                session={desk.session}
+                deskSessionId={desk.session.sessionId}
+                deskPosition={desk.position}
+                loungeSpot={loungeSpot}
+                seatIndex={spotIndex}
+                selected={desk.session.sessionId === selectedSessionId}
+                crowded={crowded}
+                onSelect={() => onSelectSession(desk.session.sessionId)}
+              />
+              {desk.withoutPod.length > 0 && (
+                <DeskLabel
+                  id={`${desk.key}+`}
+                  desk={desk.session.sessionId}
+                  label={{
+                    title: `+${desk.withoutPod.length} sub-agents`,
+                    task: null,
+                    status: null,
+                    activity: null,
+                  }}
+                  accentColor={AGENT_ACCENT[desk.session.agentKind]}
+                  stateColor={STATE_COLOR.idle}
+                  position={[desk.position[0], 0.42, desk.position[2] + 0.95]}
+                  onSelect={() => onSelectSession(desk.session.sessionId)}
+                />
+              )}
+            </group>
+          );
+        })}
 
-      {/* Compact Sub-Agent Hot-Desk Pods linked by glowing tether arcs */}
-      {layout.subagentPods.map((pod) => (
-        <SubagentPod
-          key={pod.session.sessionId}
-          session={pod.session}
-          parentPosition={pod.parentPosition}
-          podPosition={pod.podPosition}
-          selected={pod.session.sessionId === selectedSessionId}
-          screenBoost={palette.screenBoost}
-          crowded={crowded || hasSiblings(pod, layout)}
-          onSelect={() => onSelectSession(pod.session.sessionId)}
-        />
-      ))}
+        {/* Compact Sub-Agent Hot-Desk Pods linked by glowing tether arcs */}
+        {layout.subagentPods.map((pod) => (
+          <SubagentPod
+            key={pod.session.sessionId}
+            session={pod.session}
+            parentSessionId={pod.parentSessionId}
+            parentPosition={pod.parentPosition}
+            podPosition={pod.podPosition}
+            selected={pod.session.sessionId === selectedSessionId}
+            screenBoost={palette.screenBoost}
+            crowded={crowded || hasSiblings(pod, layout)}
+            onSelect={() => onSelectSession(pod.session.sessionId)}
+          />
+        ))}
+      </LabelPlacer>
 
       <CameraRig
         room={room}
