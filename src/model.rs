@@ -282,6 +282,8 @@ pub enum ServerMessage {
     SessionRemoved {
         session_id: String,
     },
+    /// Sent at a fixed interval, so that the page notices a connection that broke silently.
+    Heartbeat,
 }
 
 impl ServerMessage {
@@ -295,7 +297,7 @@ impl ServerMessage {
             Self::SessionUpsert { session } => {
                 Self::SessionUpsert { session: session.without_local_details() }
             }
-            removed @ Self::SessionRemoved { .. } => removed,
+            other @ (Self::SessionRemoved { .. } | Self::Heartbeat) => other,
         }
     }
 }

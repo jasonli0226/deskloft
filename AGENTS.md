@@ -51,6 +51,7 @@
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `web/src/control/` — Launched agents in the browser: control API and token, terminal links and selection, the New agent dialog, and the Inspector's Control tab with xterm.js in its own chunk. Never log or store terminal data here.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
+- `web/src/silenceWatch.ts` — Timer that reports a hub connection without any message, also after sleep and in throttled tabs.
 - `web/src/auth.ts` — Hub token in the browser: session storage and the WebSocket subprotocol, never a URL.
 - `docs/design-spec.md` — System design spec and roadmap.
 - `docs/setup-guide.md` — User setup manual, per-agent configuration, UI controls, and troubleshooting.

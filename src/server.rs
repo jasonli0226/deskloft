@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -9,6 +11,7 @@ use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::time::{interval, Interval, MissedTickBehavior};
 use tower_http::services::ServeDir;
 
 use crate::auth;
@@ -25,6 +28,9 @@ const MAX_EVENT_BYTES: usize = 256 * 1024;
 const SOCKET_PROTOCOL: &str = "deskloft.v1";
 /// Followed by the hub token in hex; see `auth::offers_token`.
 const TOKEN_PROTOCOL_PREFIX: &str = "deskloft.token.";
+/// The page takes the hub for lost after three of these without any message. Must match
+/// `HEARTBEAT_INTERVAL_MS` in `web/src/silenceWatch.ts`.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct AppState {
@@ -184,13 +190,25 @@ async fn snapshot_message(store: &LabStore) -> ServerMessage {
     }
 }
 
+/// The first heartbeat is due at once: it tells the page that this hub sends them.
+fn heartbeats() -> Interval {
+    let mut heartbeats = interval(HEARTBEAT_INTERVAL);
+    heartbeats.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    heartbeats
+}
+
 /// Returns the next message to forward to a client, or `None` once the store is gone.
 /// A client that fell behind is resubscribed and resynced with a full snapshot.
 async fn next_message(
     rx: &mut broadcast::Receiver<ServerMessage>,
+    heartbeats: &mut Interval,
     store: &LabStore,
 ) -> Option<ServerMessage> {
-    match rx.recv().await {
+    let received = tokio::select! {
+        received = rx.recv() => received,
+        _ = heartbeats.tick() => return Some(ServerMessage::Heartbeat),
+    };
+    match received {
         Ok(msg) => Some(msg),
         Err(RecvError::Lagged(skipped)) => {
             tracing::warn!(skipped, "WebSocket client lagged; resyncing");
@@ -220,7 +238,8 @@ async fn handle_socket(socket: WebSocket, store: LabStore, with_details: bool) {
     }
 
     let send_task = tokio::spawn(async move {
-        while let Some(msg) = next_message(&mut rx, &store).await {
+        let mut heartbeats = heartbeats();
+        while let Some(msg) = next_message(&mut rx, &mut heartbeats, &store).await {
             if let Ok(payload) = encode_message(msg, with_details) {
                 if sender.send(Message::Text(payload.into())).await.is_err() {
                     break;
@@ -360,7 +379,10 @@ mod tests {
             store.ingest(event).await;
         }
 
-        let Some(ServerMessage::Snapshot { sessions, .. }) = next_message(&mut rx, &store).await
+        let mut heartbeats = heartbeats();
+        heartbeats.tick().await;
+        let Some(ServerMessage::Snapshot { sessions, .. }) =
+            next_message(&mut rx, &mut heartbeats, &store).await
         else {
             panic!("expected a snapshot after lagging");
         };
@@ -370,6 +392,39 @@ mod tests {
         );
         // Stale buffered upserts must not roll the client back after the snapshot.
         assert!(rx.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn quiet_and_busy_clients_get_heartbeats_at_the_interval() {
+        let store = LabStore::new(false);
+        let mut rx = store.subscribe();
+        let mut heartbeats = heartbeats();
+        let start = tokio::time::Instant::now();
+        for beat in 0..3 {
+            let message = next_message(&mut rx, &mut heartbeats, &store).await;
+            assert!(matches!(message, Some(ServerMessage::Heartbeat)), "{message:?}");
+            assert_eq!(start.elapsed(), HEARTBEAT_INTERVAL * beat);
+
+            store.ingest(serde_json::from_value(failed_command()).unwrap()).await;
+            store.remove_session("s1").await;
+            while !rx.is_empty() {
+                let message = next_message(&mut rx, &mut heartbeats, &store).await;
+                assert!(!matches!(message, Some(ServerMessage::Heartbeat)), "{message:?}");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_blocked_client_gets_no_burst_of_heartbeats() {
+        let store = LabStore::new(false);
+        let mut rx = store.subscribe();
+        let mut heartbeats = heartbeats();
+        next_message(&mut rx, &mut heartbeats, &store).await;
+        tokio::time::advance(HEARTBEAT_INTERVAL * 5).await;
+        next_message(&mut rx, &mut heartbeats, &store).await;
+        let start = tokio::time::Instant::now();
+        next_message(&mut rx, &mut heartbeats, &store).await;
+        assert_eq!(start.elapsed(), HEARTBEAT_INTERVAL);
     }
 
     async fn health_body(token: Option<&str>, auth: Option<&str>) -> serde_json::Value {
@@ -783,8 +838,15 @@ mod tests {
             let mut event: AgentEvent = serde_json::from_value(failed_command()).unwrap();
             event.event_id = format!("live-{shown}");
             store.ingest(event).await;
-            let update = socket.next().await.unwrap().unwrap().into_text().unwrap();
-            let update: serde_json::Value = serde_json::from_str(&update).unwrap();
+            // The first heartbeat and the update can come in any order.
+            let mut frames = Vec::new();
+            for _ in 0..2 {
+                let frame = socket.next().await.unwrap().unwrap().into_text().unwrap();
+                frames.push(serde_json::from_str::<serde_json::Value>(&frame).unwrap());
+            }
+            let heartbeat = serde_json::json!({ "kind": "heartbeat" });
+            assert!(frames.contains(&heartbeat), "{frames:?}");
+            let update = frames.iter().find(|frame| frame["kind"] == "session_upsert").unwrap();
             assert_details(&update["session"], shown, "update");
         }
         server.abort();

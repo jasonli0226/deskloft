@@ -72,10 +72,14 @@ export interface AgentSession {
   approval?: PendingApproval;
 }
 
-export type ServerMessage =
+/** A message that changes the loft. */
+export type LoftMessage =
   | { kind: "snapshot"; sessions: AgentSession[]; demo_mode: boolean }
   | { kind: "session_upsert"; session: AgentSession }
   | { kind: "session_removed"; session_id: string };
+
+/** `heartbeat` only shows that the hub is still there. */
+export type ServerMessage = LoftMessage | { kind: "heartbeat" };
 
 export const AGENT_ACCENT: Record<AgentKind, string> = {
   "claude-code": "#ff5f45",
