@@ -21,6 +21,7 @@ import { EmptyState } from "./EmptyState";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
+import { SettingsMenu } from "./SettingsMenu";
 import { SourceWarning } from "./SourceStatus";
 import { TokenPrompt } from "./TokenPrompt";
 import { LoftScene } from "./scene/LoftScene";
@@ -235,7 +236,7 @@ export function App() {
             style={{ background: connected ? "#22c55e" : "#ef4444" }}
           />
           <span>{connected ? "Connected" : "Reconnecting…"}</span>
-          <span style={{ color: "#94a3b8" }}>|</span>
+          <span className="hud-separator">|</span>
           <span className={connectionLost ? "stale-count" : undefined}>
             {workingCount} working{visibleCount === 0 && " · 0 agents"}
           </span>
@@ -252,34 +253,36 @@ export function App() {
           <SourceWarning health={health} />
           <NewAgentButton />
 
-          <div className="theme-switch" role="group" aria-label="Scene lighting">
-            {TIME_MODES.map((m) => (
+          <SettingsMenu>
+            <div className="theme-switch" role="group" aria-label="Scene lighting">
+              {TIME_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`theme-btn ${timeMode === m.id ? "active" : ""}`}
+                  aria-pressed={timeMode === m.id}
+                  onClick={() => setTimeMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <AlertToggle />
+
+            {hideableCount > 0 && (
               <button
-                key={m.id}
                 type="button"
-                className={`theme-btn ${timeMode === m.id ? "active" : ""}`}
-                aria-pressed={timeMode === m.id}
-                onClick={() => setTimeMode(m.id)}
+                className="icon-pill-btn"
+                onClick={toggleShowOffline}
+                title="Toggle recently exited offline desks"
               >
-                {m.label}
+                {showOffline
+                  ? `Hide offline (${hideableCount})`
+                  : `Show offline (${layout.hiddenOfflineCount})`}
               </button>
-            ))}
-          </div>
-
-          <AlertToggle />
-
-          {hideableCount > 0 && (
-            <button
-              type="button"
-              className="icon-pill-btn"
-              onClick={toggleShowOffline}
-              title="Toggle recently exited offline desks"
-            >
-              {showOffline
-                ? `Hide offline (${hideableCount})`
-                : `Show offline (${layout.hiddenOfflineCount})`}
-            </button>
-          )}
+            )}
+          </SettingsMenu>
 
           {layout.withoutDesk.length > 0 && (
             <AgentMenu

@@ -165,6 +165,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
 ### Layout & Navigation
 - **Responsive width & resize:** Default `480px` (clamped `min(520px, 46vw)`), draggable left-edge resize (`380px–780px`), and a `Compact / Wide` toggle so long paths, commands, and logs do not truncate.
 - **Agent stepping:** Header `‹` / `›` controls (and `[` / `]` hotkeys) step across active agents without returning to the 3D scene; `Esc` / `0` resets to overview.
+- **Narrow windows:** Below 900 px the panel is a bottom sheet over 60% of the height, and the scene shrinks to the space above it. The limit is in `narrowScreen.ts` and `index.css`.
 - **Keyboard and focus:** The focus moves to the title on opening and returns on closing. Arrow keys move through the tabs without opening them, because **Control** connects to a terminal. The resize handle takes arrow keys.
 - **Tabbed body:**
   - **Overview:** Live focus banner, session metadata, activity breakdown, recent files/commands, and parent/child links.

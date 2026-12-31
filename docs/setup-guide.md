@@ -591,6 +591,11 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
   - Browser notifications require `localhost` or HTTPS; over plain HTTP on a LAN, only the audio chime plays.
 - **Offline Desks (`Show offline (N) / Hide offline (N)`):** Exited desks are hidden by default to prevent clutter and removed automatically 15 minutes after their last event (30 seconds for finished sub-agents). Desks of [launched agents](#desks-of-launched-agents) stay until you remove them. Toggle this button to inspect recently exited sessions.
 
+### Narrow Windows and Phones
+- **Below 1180 px:** Lighting, alerts and offline desks move into the **`Settings ▾`** menu of the top bar.
+- **Below 900 px:** The approval and error buttons get a row of their own, and the Inspector is a sheet at the bottom with the scene above it. It has no width controls, and terminals have no **Expand** button.
+- With up to four agents, a phone does not show all desks at once. Drag the scene, or open agents from the **`N agents ▾`** list.
+
 ### Many Agents
 The room grows with the number of main agents, and the overview camera moves back to show all of it:
 

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
 import type { AgentRow } from "./agentRows";
 import { STATE_LABEL } from "./inspector/inspectorData";
 import { STATE_COLOR } from "./types";
+import { useDisclosure } from "./useDisclosure";
 
 interface AgentMenuProps {
   /** Text of the button that opens the list. */
@@ -21,43 +21,17 @@ export function AgentMenu({
   selectedSessionId,
   onSelect,
 }: AgentMenuProps) {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    // Capture, because the 3D controls may stop the event.
-    document.addEventListener("pointerdown", closeOutside, true);
-    return () => document.removeEventListener("pointerdown", closeOutside, true);
-  }, [open]);
-
-  const close = () => {
-    // The focused row goes away. The Inspector gives the focus back to this button when it closes.
-    buttonRef.current?.focus();
-    setOpen(false);
-  };
+  // The Inspector gives the focus back to the button when it closes.
+  const { open, toggle, close, rootRef, buttonRef, onKeyDown } = useDisclosure<HTMLDivElement>();
 
   return (
-    <div
-      className="agent-menu"
-      ref={menuRef}
-      onKeyDown={(event) => {
-        if (!open || event.key !== "Escape") return;
-        // Otherwise the loft would also close the Inspector.
-        event.stopPropagation();
-        close();
-      }}
-    >
+    <div className="agent-menu" ref={rootRef} onKeyDown={onKeyDown}>
       <button
         ref={buttonRef}
         type="button"
         className="icon-pill-btn"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         title={description}
       >
         {label}
