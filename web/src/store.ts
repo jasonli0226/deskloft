@@ -68,6 +68,8 @@ interface LabStoreState extends Selection {
   hudVisible: boolean;
   idleOverrides: Record<string, IdleActivity>;
   selectSession: (sessionId: string | null) => void;
+  /** Also brings back a hidden HUD, because the Inspector is a part of it. */
+  openSession: (sessionId: string) => void;
   /** Selects the desk of a launched terminal now, or when it arrives. */
   selectTerminal: (terminalId: string) => void;
   applyMessage: (msg: ServerMessage) => void;
@@ -120,6 +122,8 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   idleOverrides: {},
 
   selectSession: (sessionId) => set((s) => selectDesk(s.sessions, sessionId)),
+  openSession: (sessionId) =>
+    set((s) => ({ ...selectDesk(s.sessions, sessionId), hudVisible: true })),
   selectTerminal: (terminalId) =>
     set((s) => selectTerminalDesk(s.sessions, s, terminalId)),
   setConnected: (connected) =>
