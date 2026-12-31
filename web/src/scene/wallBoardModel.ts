@@ -6,6 +6,7 @@ import {
   groupOf,
   isUrgent,
   mostUrgent,
+  urgentSince,
   type StateGroup,
 } from "./agentGroups.ts";
 
@@ -57,7 +58,7 @@ function toRow(main: AgentSession, shown: AgentSession, nowMs: number): BoardRow
   const subagents = main.metrics.activeSubagents;
   let trailing = "";
   if (isUrgent(shown)) {
-    trailing = formatWait(nowMs - Date.parse(shown.lastEventAt));
+    trailing = formatWait(nowMs - Date.parse(urgentSince(shown)));
   } else if (group === "working" && subagents > 0) {
     trailing = `+${subagents}`;
   }
