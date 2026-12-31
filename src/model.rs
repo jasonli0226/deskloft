@@ -85,6 +85,28 @@ pub struct ActivityLogItem {
     pub error_message: Option<String>,
 }
 
+/// A request that the user has not answered yet. Its tool is `AgentSession::active_tool`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingApproval {
+    pub since: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The whole command, if the agent sends it; see `without_local_details`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl PendingApproval {
+    pub fn from_event(event: &AgentEvent) -> Self {
+        Self {
+            since: event.timestamp,
+            description: event.payload.description.clone(),
+            detail: event.payload.detail.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSession {
@@ -110,6 +132,9 @@ pub struct AgentSession {
     /// Set together with `terminal_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_status: Option<TerminalStatus>,
+    /// What the agent waits for. Only set in `WaitingApproval`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<PendingApproval>,
     /// State held back by the dwell window, applied once the window has passed.
     #[serde(skip)]
     pub pending_state: Option<ActivityState>,
@@ -142,6 +167,9 @@ impl AgentSession {
         for item in &mut self.recent_activity {
             item.detail = None;
             item.error_message = None;
+        }
+        if let Some(approval) = &mut self.approval {
+            approval.detail = None;
         }
         self
     }

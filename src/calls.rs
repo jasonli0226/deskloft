@@ -1,7 +1,7 @@
 //! Open tool calls of a session. Calls can run in parallel, so the end of one call must not end
 //! the wait for the approval of another one.
 
-use crate::model::{ActivityState, AgentEvent, EventKind};
+use crate::model::{ActivityState, AgentEvent, EventKind, PendingApproval};
 
 /// Far above real use; keeps a misbehaving client from growing a session without bound.
 const MAX_OPEN_CALLS: usize = 64;
@@ -15,13 +15,14 @@ pub struct OpenCall {
     input_key: Option<String>,
     pub tool: Option<String>,
     pub target: Option<String>,
-    waiting: bool,
+    /// Set while the call waits for the user.
+    pub approval: Option<PendingApproval>,
 }
 
 impl OpenCalls {
     /// The call that has waited longest for the user. Agents ask about that one first.
     pub fn waiting(&self) -> Option<&OpenCall> {
-        self.0.iter().find(|call| call.waiting)
+        self.0.iter().find(|call| call.approval.is_some())
     }
 
     pub fn clear(&mut self) {
@@ -62,7 +63,7 @@ impl OpenCalls {
             input_key: payload.tool_input_key.clone(),
             tool: payload.tool_name.clone(),
             target: payload.target.clone(),
-            waiting,
+            approval: waiting.then(|| PendingApproval::from_event(event)),
         });
     }
 
@@ -72,17 +73,20 @@ impl OpenCalls {
         // Two calls can have the same input. Then each request belongs to another one of them.
         let index = self
             .position_by_id(event)
-            .or_else(|| self.0.iter().position(|call| same_input(call) && !call.waiting))
+            .or_else(|| self.0.iter().position(|call| same_input(call) && call.approval.is_none()))
             .or_else(|| self.0.iter().position(same_input));
         match index {
-            Some(index) => self.0[index].waiting = true,
+            Some(index) => {
+                // A repeated request does not restart the wait.
+                self.0[index].approval.get_or_insert_with(|| PendingApproval::from_event(event));
+            }
             None => self.open(event, true),
         }
     }
 
     fn resolve(&mut self, event: &AgentEvent) {
         let was_waiting =
-            self.position_by_id(event).is_some_and(|index| self.0.remove(index).waiting);
+            self.position_by_id(event).is_some_and(|index| self.0.remove(index).approval.is_some());
         if was_waiting {
             return;
         }
@@ -185,6 +189,64 @@ mod tests {
         assert_eq!(ended.recent_activity.last().unwrap().state, ActivityState::Thinking);
         let approved = replay.hook("PostToolUse", read("t1", "/etc/hostname")).await;
         assert_eq!((approved.state, approved.active_tool), (ActivityState::Thinking, None));
+    }
+
+    fn push(id: &str, branch: &str) -> Value {
+        json!({"tool_use_id": id, "tool_name": "Bash", "tool_input": {
+            "command": format!("git push --force origin {branch}"),
+            "description": format!("Push {branch}"),
+        }})
+    }
+
+    fn command(session: &AgentSession) -> Option<&str> {
+        session.approval.as_ref()?.detail.as_deref()
+    }
+
+    #[tokio::test]
+    async fn the_approval_names_the_whole_command_of_the_call_that_waits() {
+        let mut replay = Replay::new();
+        for (id, branch) in [("t1", "one"), ("t2", "two")] {
+            replay.hook("PreToolUse", push(id, branch)).await;
+            replay.hook("PermissionRequest", request(push(id, branch))).await;
+        }
+        let since = replay.now - Duration::milliseconds(20);
+        let both = replay.hook("PreToolUse", read("t3", "a.txt")).await;
+        // Both have the same short target, so only the approval tells them apart.
+        assert_eq!(both.active_target.as_deref(), Some("git push"));
+        assert_eq!(command(&both), Some("git push --force origin one"));
+        let approval = both.approval.unwrap();
+        assert_eq!(approval.description.as_deref(), Some("Push one"));
+        assert_eq!(approval.since, since, "other calls do not restart the wait");
+
+        let one_left = replay.hook("PostToolUse", push("t1", "one")).await;
+        assert_eq!(command(&one_left), Some("git push --force origin two"));
+        // No hook tells that the user rejected the second one.
+        let settled = replay.hook("PostToolBatch", json!({})).await;
+        assert_eq!((settled.state, settled.approval), (ActivityState::Thinking, None));
+        replay.hook("PreToolUse", push("t4", "four")).await;
+        let next = replay.hook("PermissionRequest", request(push("t4", "four"))).await;
+        assert_eq!(command(&next), Some("git push --force origin four"));
+        let stopped = replay.hook("Stop", json!({})).await;
+        assert_eq!(stopped.approval, None);
+    }
+
+    #[tokio::test]
+    async fn approvals_without_call_ids_show_the_latest_request() {
+        let mut replay = Replay::new();
+        let ask = |detail: &str| EventPayload {
+            tool_name: Some("bash".into()),
+            detail: Some(detail.into()),
+            ..Default::default()
+        };
+        replay.send(EventKind::ApprovalRequested, ask("rm a")).await;
+        let latest = replay.send(EventKind::ApprovalRequested, ask("rm b")).await;
+        assert_eq!(command(&latest), Some("rm b"));
+        for kind in [EventKind::StateChange, EventKind::SubagentEnd] {
+            let waiting = replay.send(kind, EventPayload::default()).await;
+            assert_eq!(waiting.approval, latest.approval, "{kind:?}");
+        }
+        let running = replay.send(EventKind::ToolEnd, EventPayload::default()).await;
+        assert_eq!(running.approval, None);
     }
 
     #[tokio::test]

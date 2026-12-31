@@ -48,6 +48,15 @@ test("later events of a waiting agent do not shorten its wait", () => {
   assert.deepEqual(ids(approvals), ["older", "newer"]);
 });
 
+test("the request that waits tells the start of the wait", () => {
+  const parallel = {
+    ...session("parallel", "waiting_approval", 20),
+    approval: { since: at(1) },
+  };
+  const { approvals } = attentionQueue([session("other", "waiting_approval", 5), parallel]);
+  assert.deepEqual(ids(approvals), ["parallel", "other"]);
+});
+
 test("the next agent follows the selected one and starts again after the last", () => {
   const queue = ["one", "two", "three"].map((id) => session(id, "waiting_approval"));
   assert.equal(nextInQueue(queue, null), "one");

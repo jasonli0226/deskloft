@@ -661,6 +661,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn remote_requests_do_not_get_the_command_that_waits() {
+        let mut event = failed_command();
+        event["type"] = "approval_requested".into();
+        for (host, shown) in [("127.0.0.1:4517", true), ("192.168.1.10:4517", false)] {
+            let store = LabStore::new(false);
+            store.ingest(serde_json::from_value(event.clone()).unwrap()).await;
+            let token = Some("secret-token".into());
+            let app = build_router(AppState { store, auth_token: token, control: None }, None);
+            let request = Request::get("/api/v1/state")
+                .header("host", host)
+                .header(header::AUTHORIZATION, "Bearer secret-token");
+            let response = app.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let sessions: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let approval = &sessions[0]["approval"];
+            assert_eq!(approval["description"], "Run the tests");
+            assert_eq!(approval.get("detail").is_some(), shown, "{host}");
+        }
+    }
+
+    #[tokio::test]
     async fn sockets_get_details_only_from_this_machine() {
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 

@@ -38,6 +38,14 @@ export interface ActivityLogItem {
   errorMessage?: string;
 }
 
+/** A request that the user has not answered yet. */
+export interface PendingApproval {
+  since: string;
+  description?: string;
+  /** The whole redacted command. The hub leaves it out for other machines. */
+  detail?: string;
+}
+
 export interface AgentSession {
   sessionId: string;
   hostId: string;
@@ -58,6 +66,8 @@ export interface AgentSession {
   /** The launched agent behind this desk. */
   terminalId?: string;
   terminalStatus?: "running" | "exited" | "lost";
+  /** Only set in `waiting_approval`. */
+  approval?: PendingApproval;
 }
 
 export type ServerMessage =
