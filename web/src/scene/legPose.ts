@@ -39,7 +39,7 @@ export interface LegsPoseInput {
 }
 
 /**
- * Hip pivot sits inside the lower pear torso (torso bottom is y=0.407).
+ * Hip pivot sits inside the lower sculpted torso (torso bottom is TORSO_BOTTOM_Y = 0.405).
  * LEG_THIGH_LENGTH + LEG_SHIN_LENGTH + LEG_FOOT_HEIGHT === LEG_HIP_Y so a
  * straight standing leg plants the sole directly on y=0.
  */
