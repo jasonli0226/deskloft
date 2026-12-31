@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { moveSessionMutes, setSessionMuted } from "./alerts/mutedSessions.ts";
+import { followMutes } from "./alerts/mutedSessions.ts";
 import { isTokenRefused, loadToken, saveToken, socketProtocols } from "./auth.ts";
 import {
   followSelection,
@@ -173,8 +173,7 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
       ...followSelection(state, sessions, msg),
     };
     // Before subscribers see the new sessions, so that an approval finds the right mutes.
-    moveSessionMutes(moves);
-    for (const sessionId of unlinked) setSessionMuted(sessionId, false);
+    followMutes(state.sessions, sessions, msg.kind !== "snapshot");
     set(next);
   },
 }));

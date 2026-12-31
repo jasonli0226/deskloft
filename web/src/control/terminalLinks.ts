@@ -17,6 +17,9 @@ const LAUNCH_PREFIX = "launch:";
 
 export const isLaunchDesk = (sessionId: string) => sessionId.startsWith(LAUNCH_PREFIX);
 
+export const terminalOfLaunchDesk = (sessionId: string): string | undefined =>
+  isLaunchDesk(sessionId) ? sessionId.slice(LAUNCH_PREFIX.length) || undefined : undefined;
+
 /**
  * Applies that `upserted` is now the only holder of its terminal. The hub reports the end of
  * the previous link in a message of its own, which comes later.

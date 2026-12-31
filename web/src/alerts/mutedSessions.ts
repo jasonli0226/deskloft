@@ -1,33 +1,35 @@
 import { useSyncExternalStore } from "react";
-import type { LinkMove } from "../control/terminalLinks.ts";
+import type { AgentSession } from "../types.ts";
 import { closeNotification } from "./alertEffects.ts";
+import { mutedIds, mutesAfter, newMute, parseMute, withoutMute, type Mute } from "./mutes.ts";
 
 const MUTED_KEY = "deskloft.mutedSessions";
-const MAX_STORED_IDS = 200;
+const MAX_STORED_MUTES = 200;
 
 type Listener = () => void;
+type Sessions = Record<string, AgentSession>;
 
-let mutedSet: Set<string> = loadMuted();
+let mutes: Mute[] = loadMutes();
+let mutedSet: Set<string> = mutedIds(mutes);
+/** The sessions of the last message, which tell the terminal of a session that gets muted. */
+let known: Sessions = {};
 const listeners = new Set<Listener>();
 
-function loadMuted(): Set<string> {
+function loadMutes(): Mute[] {
   try {
     const raw = window.localStorage.getItem(MUTED_KEY);
-    if (!raw) return new Set();
+    if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(
-      parsed.filter((v): v is string => typeof v === "string" && v.length > 0)
-    );
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(parseMute).filter((mute) => mute !== null);
   } catch {
-    return new Set();
+    return [];
   }
 }
 
-function saveMuted(next: Set<string>): void {
+function saveMutes(next: Mute[]): void {
   try {
-    const list = [...next].slice(-MAX_STORED_IDS);
-    window.localStorage.setItem(MUTED_KEY, JSON.stringify(list));
+    window.localStorage.setItem(MUTED_KEY, JSON.stringify(next.slice(-MAX_STORED_MUTES)));
   } catch {
     // Ignore storage access errors; mute choice remains in memory.
   }
@@ -37,34 +39,33 @@ function emit(): void {
   for (const listener of listeners) listener();
 }
 
+function replaceMutes(next: Mute[]): void {
+  if (JSON.stringify(next) === JSON.stringify(mutes)) return;
+  const previous = mutedSet;
+  mutes = next;
+  mutedSet = mutedIds(next);
+  for (const sessionId of mutedSet) {
+    if (!previous.has(sessionId)) closeNotification(sessionId);
+  }
+  saveMutes(next);
+  emit();
+}
+
 export function isSessionMuted(sessionId: string): boolean {
   return mutedSet.has(sessionId);
 }
 
 export function setSessionMuted(sessionId: string, muted: boolean): void {
-  const currentlyMuted = mutedSet.has(sessionId);
-  if (currentlyMuted === muted) return;
-
-  const next = new Set(mutedSet);
-  if (muted) {
-    next.add(sessionId);
-    closeNotification(sessionId);
-  } else {
-    next.delete(sessionId);
-  }
-  mutedSet = next;
-  saveMuted(next);
-  emit();
+  if (muted && mutedSet.has(sessionId)) return;
+  const mute = newMute(sessionId, known[sessionId]?.terminalId);
+  const others = withoutMute(mutes, mute);
+  replaceMutes(muted ? [...others, mute] : others);
 }
 
-/** The new session of a terminal is muted exactly if the previous one was. */
-export function moveSessionMutes(moves: LinkMove[]): void {
-  const muted = moves.filter((move) => mutedSet.has(move.from));
-  for (const { from, to } of moves) {
-    setSessionMuted(from, false);
-    setSessionMuted(to, false);
-  }
-  for (const { to } of muted) setSessionMuted(to, true);
+/** Keeps the mutes with their agents when the sessions change from `before` to `after`. */
+export function followMutes(before: Sessions, after: Sessions, isLive = false): void {
+  known = after;
+  replaceMutes(mutesAfter(mutes, before, after, isLive));
 }
 
 export function toggleSessionMuted(sessionId: string): boolean {

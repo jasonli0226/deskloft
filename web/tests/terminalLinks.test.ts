@@ -37,7 +37,14 @@ Object.assign(globalThis, {
     },
   },
 });
-const storedMutes = () => JSON.parse(stored.get("deskloft.mutedSessions") ?? "[]") as string[];
+/** The sessions whose stored mute applies. A paused one waits for its terminal. */
+const storedMutes = () => {
+  const mutes = JSON.parse(stored.get("deskloft.mutedSessions") ?? "[]") as {
+    sessionId: string;
+    paused?: boolean;
+  }[];
+  return mutes.filter((mute) => !mute.paused).map((mute) => mute.sessionId);
+};
 
 const store = () => useLabStore.getState();
 const upsert = (s: AgentSession) => store().applyMessage({ kind: "session_upsert", session: s });
