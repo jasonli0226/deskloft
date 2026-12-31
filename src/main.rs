@@ -32,6 +32,8 @@ mod sources;
 mod state;
 mod tail;
 mod terminal;
+#[cfg(test)]
+mod test_stub;
 mod unconfirmed;
 mod watch;
 

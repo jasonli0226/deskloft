@@ -1,13 +1,13 @@
 //! Agents are fake programs in a temporary folder. Real ones are never on the test's `PATH`.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Instant;
 
 use super::tmux::test_server::TestServer;
 use super::*;
+use crate::test_stub::write_stub;
 
 mod listing;
 
@@ -25,8 +25,7 @@ pub(crate) fn setup() -> Option<(TestServer, Terminals)> {
     fs::create_dir(server.dir.join("bin")).unwrap();
     for (name, script) in [("jas", RUNS), ("codex", EXITS), ("pi", RUNS)] {
         let file = server.dir.join("bin").join(name);
-        fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        write_stub(&file, &format!("#!/bin/sh\n{script}\n"));
     }
     let terminals = registry(&server, server.tmux.clone());
     Some((server, terminals))
