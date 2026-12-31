@@ -148,12 +148,9 @@ export function resolveIdleActivity(opts: {
   );
 }
 
-export function idleBadgeText(
-  activity: IdleActivity,
-  isSubagent: boolean
-): string {
-  const prefix = isSubagent ? "IDLE" : "LOUNGE";
-  return `${prefix} · ${IDLE_ACTIVITY_META[activity].badge}`;
+/** Short text for the desk label. */
+export function idleStatus(activity: IdleActivity): string {
+  return IDLE_ACTIVITY_META[activity].badge.toLowerCase();
 }
 
 export function idleActivityExpression(

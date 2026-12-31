@@ -9,7 +9,7 @@ import {
   handheldPhoneTiltX,
   hashSessionSeed,
   idleActivityExpression,
-  idleBadgeText,
+  idleStatus,
   idleCycleDurationMs,
   pickIdleActivity,
   resolveIdleActivity,
@@ -95,12 +95,11 @@ test("produces deterministic staggered cycle durations within expected bounds", 
 });
 
 test("formats overhead badge labels for primary lounge agents vs sub-agents", () => {
-  assert.equal(idleBadgeText("sleeping", false), "LOUNGE · NAPPING");
-  assert.equal(idleBadgeText("phone", false), "LOUNGE · PHONE");
-  assert.equal(idleBadgeText("coffee", false), "LOUNGE · COFFEE");
-  assert.equal(idleBadgeText("music", false), "LOUNGE · VIBING");
-  assert.equal(idleBadgeText("stretch", false), "LOUNGE · STRETCH");
-  assert.equal(idleBadgeText("sleeping", true), "IDLE · NAPPING");
+  assert.equal(idleStatus("sleeping"), "napping");
+  assert.equal(idleStatus("phone"), "phone");
+  assert.equal(idleStatus("coffee"), "coffee");
+  assert.equal(idleStatus("music"), "vibing");
+  assert.equal(idleStatus("stretch"), "stretch");
 });
 
 test("maps idle activities and blink/yawn phases to appropriate face expressions", () => {

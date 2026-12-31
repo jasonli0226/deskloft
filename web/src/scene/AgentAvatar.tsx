@@ -7,13 +7,16 @@ import {
   STATE_COLOR,
   type AgentSession,
 } from "../types";
+import { AGENT_KIND_LABEL } from "../inspector/inspectorData";
+import { DeskLabel } from "./DeskLabel";
+import { describeDeskLabel, labelName } from "./deskLabelModel";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
 import {
   computeIdlePose,
   handheldPhoneTiltX,
   hashSessionSeed,
-  idleBadgeText,
   idleCycleDurationMs,
+  idleStatus,
   resolveIdleActivity,
 } from "./idleActivity";
 import {
@@ -25,7 +28,6 @@ import {
   SleepingZzzParticles,
 } from "./IdleProps";
 import type { LoungeSpot } from "./loungeSpots";
-import { StatusBadge3D } from "./StatusBadge3D";
 
 interface AgentAvatarProps {
   session: AgentSession;
@@ -33,6 +35,9 @@ interface AgentAvatarProps {
   loungeSpot: LoungeSpot;
   seatIndex?: number;
   scale?: number;
+  selected: boolean;
+  /** Whether labels must leave space for each other. */
+  crowded: boolean;
   onSelect: () => void;
 }
 
@@ -42,18 +47,6 @@ interface ChibiArmProps {
   armRef: React.RefObject<THREE.Group | null>;
   children?: React.ReactNode;
 }
-
-const STATE_BADGE: Record<AgentSession["state"], string> = {
-  offline: "OFFLINE",
-  idle: "LOUNGE · IDLE",
-  thinking: "THINKING…",
-  reading: "READING",
-  coding: "CODING",
-  terminal: "SHELL",
-  browsing: "BROWSING",
-  waiting_approval: "? APPROVAL",
-  error: "! ERROR",
-};
 
 function ChibiArm({ side, color, armRef, children }: ChibiArmProps) {
   const sign = side === "left" ? -1 : 1;
@@ -131,6 +124,8 @@ export function AgentAvatar({
   loungeSpot,
   seatIndex = 0,
   scale = 1,
+  selected,
+  crowded,
   onSelect,
 }: AgentAvatarProps) {
   const moverRef = useRef<THREE.Group>(null);
@@ -394,11 +389,11 @@ export function AgentAvatar({
     return null;
   }
 
-  const subtitle =
-    session.state !== "idle"
-      ? [session.activeTool, session.activeTarget].filter(Boolean).join(" · ") ||
-        undefined
-      : undefined;
+  const label = describeDeskLabel(session, {
+    selected,
+    crowded,
+    idleStatus: showIdleProps ? idleStatus(idleActivity) : undefined,
+  });
 
   return (
     <group
@@ -502,19 +497,15 @@ export function AgentAvatar({
         />
       )}
 
-      {/* Overhead 3D Billboard Status Pill travels with the buddy! */}
-      <StatusBadge3D
-        label={`${session.parentSessionId ? "↳ " : ""}${session.displayName} · ${
-          session.state === "idle" && showIdleProps
-            ? idleBadgeText(idleActivity, Boolean(session.parentSessionId))
-            : STATE_BADGE[session.state]
-        }`}
-        subtitle={subtitle}
+      {/* Overhead label travels with the buddy! */}
+      <DeskLabel
+        label={label}
+        tooltip={`${labelName(session)} · ${AGENT_KIND_LABEL[session.agentKind]}`}
         accentColor={color}
         stateColor={stateColor}
         urgent={isUrgent}
-        growWithDistance={!session.parentSessionId && session.state !== "idle"}
-        position={[0, 1.9 * scale + (scale < 1 ? 0.16 : 0), 0]}
+        position={[0, 1.75 * scale + (scale < 1 ? 0.16 : 0), 0]}
+        onSelect={onSelect}
       />
     </group>
   );
