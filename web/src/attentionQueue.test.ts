@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   attentionQueue,
@@ -6,6 +7,7 @@ import {
   describeApprovals,
   describeErrors,
   nextInQueue,
+  pageTitle,
 } from "./attentionQueue.ts";
 import type { ActivityState, AgentSession } from "./types.ts";
 
@@ -86,4 +88,12 @@ test("labels use the singular for one agent", () => {
   assert.equal(describeApprovals(2), "2 need approval");
   assert.equal(describeErrors(1), "1 error");
   assert.equal(describeErrors(3), "3 errors");
+});
+
+test("the tab title starts with what the user must know", () => {
+  const plain = pageTitle(0, false);
+  const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.ok(page.includes(`<title>${plain}</title>`), "same title before the page has loaded");
+  assert.equal(pageTitle(2, false), `(2) ${plain}`);
+  assert.equal(pageTitle(2, true), `Hub lost · ${plain}`);
 });

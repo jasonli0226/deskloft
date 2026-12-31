@@ -192,3 +192,13 @@ test("the loft is as old as the lost connection, not as the last attempt", (t) =
   store().setConnected(true);
   assert.equal(store().lostAt, null);
 });
+
+test("opening a session brings back a hidden HUD, but selecting it does not", () => {
+  snapshot(session("s1"), session("s2"));
+  store().toggleHud();
+  store().selectSession("s1");
+  assert.equal(store().hudVisible, false);
+  store().openSession("s2");
+  assert.equal(selected(), "s2");
+  assert.equal(store().hudVisible, true);
+});

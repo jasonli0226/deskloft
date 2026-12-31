@@ -6,6 +6,7 @@ import {
   describeApprovals,
   describeErrors,
   nextInQueue,
+  pageTitle,
 } from "./attentionQueue";
 import { AlertToggle } from "./alerts/AlertToggle";
 import { KeyHoldNotice } from "./control/KeyHoldNotice";
@@ -44,6 +45,7 @@ export function App() {
   const hudVisible = useLabStore((s) => s.hudVisible);
 
   const selectSession = useLabStore((s) => s.selectSession);
+  const openSession = useLabStore((s) => s.openSession);
   const setTimeMode = useLabStore((s) => s.setTimeMode);
   const toggleShowOffline = useLabStore((s) => s.toggleShowOffline);
   const toggleHud = useLabStore((s) => s.toggleHud);
@@ -98,6 +100,10 @@ export function App() {
   const { approvals, errors } = useMemo(() => attentionQueue(sessions), [sessions]);
   const workingCount = useMemo(() => countWorking(sessions), [sessions]);
 
+  useEffect(() => {
+    document.title = pageTitle(approvals.length, connectionLost);
+  }, [approvals.length, connectionLost]);
+
   // Offline desks that the toggle can hide; those of launched terminals always stay.
   const hideableCount = useMemo(
     () => sessions.length - visibleSessions(sessions, false).length,
@@ -118,9 +124,12 @@ export function App() {
   const selectNextOf = useCallback(
     (queue: AgentSession[]) => {
       const next = nextInQueue(queue, selectedSessionId);
-      if (next) selectSession(next);
+      if (!next) return;
+      // The user needs the Inspector to see what an approval is about.
+      if (approvals.some((s) => s.sessionId === next)) openSession(next);
+      else selectSession(next);
     },
-    [selectedSessionId, selectSession]
+    [approvals, selectedSessionId, selectSession, openSession]
   );
 
   const jumpToNextUrgent = useCallback(
@@ -210,9 +219,9 @@ export function App() {
 
   return (
     <>
-      {/* Keep the HUD bar mounted (hidden via CSS) so AlertToggle stays active when HUD is hidden */}
-      <div className={`hud-bar${hudVisible ? "" : " hud-hidden"}`}>
-        <div className="hud-pill">
+      {/* Keep the pill mounted (hidden via CSS) so AlertToggle stays active when HUD is hidden */}
+      <div className="hud-bar">
+        <div className={`hud-pill${hudVisible ? "" : " hud-hidden"}`}>
           <span className="brand">DeskLoft</span>
           <span
             className="dot"
@@ -274,7 +283,7 @@ export function App() {
         </div>
 
         <div className="alert-group">
-          {errors.length > 0 && (
+          {hudVisible && errors.length > 0 && (
             <button className="alert-btn alert-btn-quiet" onClick={() => selectNextOf(errors)}>
               {describeErrors(errors.length)}
             </button>

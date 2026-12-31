@@ -31,10 +31,6 @@ body,
   z-index: 20;
 }
 
-.hud-hidden {
-  display: none;
-}
-
 .hud-pill {
   pointer-events: auto;
   display: inline-flex;
@@ -47,6 +43,10 @@ body,
   border: 1px solid rgba(148, 163, 184, 0.22);
   font-size: 13px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.hud-pill.hud-hidden {
+  display: none;
 }
 
 .brand {
@@ -110,6 +110,8 @@ body,
 }
 
 .alert-group {
+  /* On the right also when the pill is hidden. */
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;

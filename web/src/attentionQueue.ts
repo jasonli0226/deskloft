@@ -1,6 +1,9 @@
 import { compareUrgency, groupOf } from "./scene/agentGroups.ts";
 import type { AgentSession } from "./types";
 
+/** The same as in `index.html`. */
+const APP_TITLE = "DeskLoft — 3D Agent Workspace";
+
 export interface AttentionQueue {
   /** Agents that wait for the user, the longest wait first. */
   approvals: AgentSession[];
@@ -31,4 +34,11 @@ export function describeApprovals(count: number): string {
 
 export function describeErrors(count: number): string {
   return count === 1 ? "1 error" : `${count} errors`;
+}
+
+/** Browsers cut long titles, so what the user must know comes first. */
+export function pageTitle(approvalCount: number, connectionLost: boolean): string {
+  // The count is out of date without a connection.
+  if (connectionLost) return `Hub lost · ${APP_TITLE}`;
+  return approvalCount > 0 ? `(${approvalCount}) ${APP_TITLE}` : APP_TITLE;
 }

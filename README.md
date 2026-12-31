@@ -127,7 +127,7 @@ Click **Alerts off** in the top bar to enable approval alerts. When an agent wai
 | `1` – `9` | Focus primary desk #1–#9 and open the Agent Inspector |
 | `[` / `]` | Step to previous / next visible agent |
 | `Esc` / `0` | Close inspector and return camera to Overview |
-| `H` | Hide / restore HUD overlays (approval alerts stay active) |
+| `H` | Hide / restore HUD overlays (approval alerts and the approvals button stay) |
 
 ## Running Tests
 

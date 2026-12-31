@@ -575,7 +575,7 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
 | `1` – `9` | Focus primary desk #1–#9 |
 | `[` / `]` | Step to previous / next visible agent in the inspector |
 | `Esc` or `0` | Close inspector and reset camera to Overview |
-| `H` | Hide / restore HUD overlays (approval alerts remain active while hidden) |
+| `H` | Hide / restore HUD overlays (approval alerts and the approvals button stay; opening an approval restores the HUD) |
 
 ### Top Bar Controls
 - **New agent:** [Launches an agent](#launch-an-agent) in a folder. Without `--control`, the dialog tells you how to turn it on. In demo mode, the button is only there if the hub also runs with `--control`.
@@ -605,6 +605,9 @@ The screen on the back wall shows who needs you right now, most urgent first:
 - **Live Focus Banner:** Highlights the active `tool · target` and switches to amber for `waiting_approval` or red for `error`. In `waiting_approval` it shows the description, the full command (redacted, and cut after 320 characters), how long the agent has waited, and where to answer: the terminal on its host, or a button to the **Control** tab for launched agents. The command is missing with `--lan`, on other machines, and for agents that do not report it. In `error` it also shows the reason with a Copy button, or "No details reported by the agent" when there is none, which is always the case with `--lan` and on other machines.
 - **Overview & Quick Actions:** Shows live KPIs (click **Errors** to open the timeline with only the errors, also after the agent has moved on), one-click copy buttons (`cd <workspace>`, `claude --resume` / `codex resume` for top-level sessions, session ID, PID), Markdown/JSON activity export, full environment metadata, proportional activity breakdown, and **Recent Files & Commands** (click any row to expand every matching call and copy the target).
 - **Filterable Timeline & Sub-Agents:** Filter the timeline by `All`, `Coding`, `Terminal`, `Reading`, `Errors`, or `Approvals`; consecutive identical states collapse with a `×N` badge, and clicking any row expands full details (error message with Copy, redacted description, wrapped target and loopback-only redacted command detail with Copy, tool, state, exact timestamp, tool/step duration, exit code, and collapsed occurrences). The hub retains up to 150 recent entries per session. Sessions with parent, child, or sibling sub-agents expose a **Sub-Agents** tab with live elapsed times and one-click jump.
+
+### Approvals in Other Tabs and Without the HUD
+The tab title starts with the number of agents that need approval, for example `(2) DeskLoft`, or with `Hub lost` when the page has no connection. When the HUD is hidden, the button with the number of approvals stays. Opening an approval with the button, `Space` or a notification brings the HUD back, so that the Inspector shows what the agent asks for.
 
 ### Lost Hub Connection
 When the page loses the hub, the loft turns dark and gray, all agents stop moving, and a notice shows the age of the data ("Last update 12s ago"). The states are the last known ones, so check your agents in their terminals. The page reconnects by itself, and then shows the current states.
