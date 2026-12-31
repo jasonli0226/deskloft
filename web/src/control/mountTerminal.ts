@@ -14,6 +14,7 @@ import {
   isScrolledBack,
 } from "./terminalInput";
 import { connectTerminal, type TerminalPhase } from "./terminalSocket";
+import { prefersReducedMotion } from "../reducedMotion";
 
 const FIT_DELAY_MS = 50;
 const FONT_SIZE = 13;
@@ -35,7 +36,7 @@ export interface MountedTerminal {
 function createTerminal(): Terminal {
   const terminal = new Terminal({
     allowProposedApi: true, // For `unicode`.
-    cursorBlink: true,
+    cursorBlink: !prefersReducedMotion(),
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace',
     macOptionClickForcesSelection: true,
     scrollback: 0, // tmux keeps the history.

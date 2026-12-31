@@ -8,7 +8,10 @@ import {
   nextInQueue,
   pageTitle,
 } from "./attentionQueue";
+import { AgentMenu } from "./AgentMenu";
+import { allAgentRows, waitingAgentRows } from "./agentRows";
 import { AlertToggle } from "./alerts/AlertToggle";
+import { ApprovalAnnouncer } from "./alerts/ApprovalAnnouncer";
 import { KeyHoldNotice } from "./control/KeyHoldNotice";
 import { useLaunchStore } from "./control/launchStore";
 import { NewAgentButton } from "./control/NewAgentButton";
@@ -18,7 +21,6 @@ import { EmptyState } from "./EmptyState";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
-import { OverflowMenu } from "./OverflowMenu";
 import { SourceWarning } from "./SourceStatus";
 import { TokenPrompt } from "./TokenPrompt";
 import { LoftScene } from "./scene/LoftScene";
@@ -114,6 +116,8 @@ export function App() {
   );
 
   const visibleCount = sessions.length - layout.hiddenOfflineCount;
+  const agentCount = `${visibleCount} ${visibleCount === 1 ? "agent" : "agents"}`;
+  const agentRows = useMemo(() => allAgentRows(layout), [layout]);
 
   const resetCamera = useCallback(() => {
     selectSession(null);
@@ -233,9 +237,17 @@ export function App() {
           <span>{connected ? "Connected" : "Reconnecting…"}</span>
           <span style={{ color: "#94a3b8" }}>|</span>
           <span className={connectionLost ? "stale-count" : undefined}>
-            {workingCount} working · {visibleCount}{" "}
-            {visibleCount === 1 ? "agent" : "agents"}
+            {workingCount} working{visibleCount === 0 && " · 0 agents"}
           </span>
+          {visibleCount > 0 && (
+            <AgentMenu
+              label={`${agentCount} ▾`}
+              description="All agents"
+              rows={agentRows}
+              selectedSessionId={selectedSessionId}
+              onSelect={selectSession}
+            />
+          )}
           {demoMode && <span className="demo-tag">DEMO</span>}
           <SourceWarning health={health} />
           <NewAgentButton />
@@ -246,6 +258,7 @@ export function App() {
                 key={m.id}
                 type="button"
                 className={`theme-btn ${timeMode === m.id ? "active" : ""}`}
+                aria-pressed={timeMode === m.id}
                 onClick={() => setTimeMode(m.id)}
               >
                 {m.label}
@@ -268,11 +281,15 @@ export function App() {
             </button>
           )}
 
-          <OverflowMenu
-            agents={layout.withoutDesk}
-            selectedSessionId={selectedSessionId}
-            onSelect={selectSession}
-          />
+          {layout.withoutDesk.length > 0 && (
+            <AgentMenu
+              label={`+${layout.withoutDesk.length} more`}
+              description="Agents without a desk"
+              rows={waitingAgentRows(layout.withoutDesk)}
+              selectedSessionId={selectedSessionId}
+              onSelect={selectSession}
+            />
+          )}
 
           {selectedSessionId && (
             <button
@@ -310,8 +327,12 @@ export function App() {
         </button>
       )}
 
+      <ApprovalAnnouncer approvals={approvals} />
+
       {/* 3D Procedural Office Loft */}
       <Canvas
+        role="img"
+        aria-label={`3D office with ${agentCount}. The agent menu lists them all.`}
         className={connectionLost ? "loft loft-stale" : "loft"}
         shadows
         dpr={[1, 2]}

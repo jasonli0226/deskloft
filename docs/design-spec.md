@@ -165,6 +165,7 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
 ### Layout & Navigation
 - **Responsive width & resize:** Default `480px` (clamped `min(520px, 46vw)`), draggable left-edge resize (`380px–780px`), and a `Compact / Wide` toggle so long paths, commands, and logs do not truncate.
 - **Agent stepping:** Header `‹` / `›` controls (and `[` / `]` hotkeys) step across active agents without returning to the 3D scene; `Esc` / `0` resets to overview.
+- **Keyboard and focus:** The focus moves to the title on opening and returns on closing. Arrow keys move through the tabs without opening them, because **Control** connects to a terminal. The resize handle takes arrow keys.
 - **Tabbed body:**
   - **Overview:** Live focus banner, session metadata, activity breakdown, recent files/commands, and parent/child links.
   - **Timeline:** Full-width, filterable activity log with wrapped targets, step duration deltas, and relative + exact timestamps.

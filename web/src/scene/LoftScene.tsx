@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ContactShadows, Grid, RoundedBox } from "@react-three/drei";
+import { useReducedMotion } from "../reducedMotion";
 import { useLabStore } from "../store";
 import { AgentAvatar } from "./AgentAvatar";
 import { CameraRig } from "./CameraRig";
@@ -102,6 +103,7 @@ export function LoftScene({
     return deskOfHidden?.position ?? null;
   }, [selectedSessionId, layout, idleOrder]);
 
+  const reducedMotion = useReducedMotion();
   const crowded = layout.primaryDesks.length > CROWDED_ABOVE;
   const shownSessions = useMemo(
     () => visibleSessions(sessions, showOffline),
@@ -110,7 +112,7 @@ export function LoftScene({
 
   return (
     <>
-      <FreezeScene frozen={connectionLost} />
+      <FreezeScene frozen={connectionLost || reducedMotion} />
       <color attach="background" args={[palette.bgColor]} />
       <fog attach="fog" args={[palette.bgColor, FOG_NEAR + 2 * growth, FOG_FAR + 3 * growth]} />
 

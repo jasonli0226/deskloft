@@ -8,9 +8,11 @@ import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
 import { ApprovalDetails } from "./ApprovalDetails";
 import { InspectorOverviewTab } from "./InspectorOverviewTab";
 import { InspectorSubagentsTab } from "./InspectorSubagentsTab";
+import { InspectorTabList, TAB_PANEL_ID, tabId, type TabItem } from "./InspectorTabList";
 import { InspectorTimelineTab } from "./InspectorTimelineTab";
 import {
   AGENT_KIND_LABEL,
+  INSPECTOR_MAX_WIDTH,
   INSPECTOR_WIDE_WIDTH,
   NO_ERROR_DETAILS,
   STATE_LABEL,
@@ -21,7 +23,9 @@ import {
   formatErrorRate,
   formatRelativeTime,
 } from "./inspectorData";
+import { widthForKey } from "./tabKeys";
 import { useCopyFeedback } from "./useCopyFeedback";
+import { useInspectorFocus } from "./useInspectorFocus";
 
 const WIDTH_STORAGE_KEY = "deskloft.inspectorWidth";
 
@@ -84,6 +88,7 @@ export function InspectorPanel({
   const activeSessionRef = useRef(session.sessionId);
   activeSessionRef.current = session.sessionId;
 
+  const { panelRef, titleRef } = useInspectorFocus();
   const { copiedKey, copy } = useCopyFeedback();
   const isMuted = useSessionMuted(session.sessionId);
 
@@ -133,6 +138,10 @@ export function InspectorPanel({
     };
   }, [dragging]);
 
+  const widthLimits = {
+    min: clampInspectorWidth(0, window.innerWidth),
+    max: clampInspectorWidth(INSPECTOR_MAX_WIDTH, window.innerWidth),
+  };
   const isWide = width >= 600;
   const toggleWidthMode = () => {
     const viewport = window.innerWidth;
@@ -169,6 +178,14 @@ export function InspectorPanel({
   const subagentCount = childrenSessions.length || session.metrics.activeSubagents;
   const subagentTabCount =
     childrenSessions.length || siblings.length || (parent ? 1 : 0);
+  const tabs: TabItem[] = [
+    { id: "overview", label: "Overview" },
+    { id: "timeline", label: "Timeline", count: session.recentActivity.length },
+    ...(hasSubagentTab
+      ? [{ id: "subagents" as const, label: "Sub-Agents", count: subagentTabCount }]
+      : []),
+    ...(session.terminalId ? [{ id: "control" as const, label: "Control" }] : []),
+  ];
   const errorRate = formatErrorRate(
     session.metrics.toolCalls,
     session.metrics.errors
@@ -178,6 +195,7 @@ export function InspectorPanel({
 
   return (
     <aside
+      ref={panelRef}
       className={`drawer${dragging ? " drawer-resizing" : ""}`}
       style={{ width: panelWidth }}
       aria-label="Agent Inspector"
@@ -188,6 +206,17 @@ export function InspectorPanel({
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize inspector panel"
+          aria-valuenow={width}
+          aria-valuemin={widthLimits.min}
+          aria-valuemax={widthLimits.max}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            const next = widthForKey(e.key, width, widthLimits);
+            if (next === null) return;
+            e.preventDefault();
+            setWidth(next);
+            saveWidth(next);
+          }}
           onPointerDown={(e) => {
             e.preventDefault();
             setDragging(true);
@@ -304,7 +333,7 @@ export function InspectorPanel({
         </div>
 
         <div className="inspector-title-row">
-          <h2 className="drawer-title">{session.displayName}</h2>
+          <h2 ref={titleRef} className="drawer-title" tabIndex={-1}>{session.displayName}</h2>
           <div className="inspector-timing">
             <span>Up {uptimeText}</span>
             <span className="timing-sep">·</span>
@@ -364,63 +393,22 @@ export function InspectorPanel({
         )}
       </section>
 
-      {/* Tabs */}
-      <nav
-        className="inspector-tabs"
-        role="tablist"
-        aria-label="Inspector sections"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "overview"}
-          className={`inspector-tab${activeTab === "overview" ? " active" : ""}`}
-          onClick={() => setTab("overview")}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "timeline"}
-          className={`inspector-tab${activeTab === "timeline" ? " active" : ""}`}
-          onClick={() => {
-            setErrorsOpenedFor(null);
-            setTab("timeline");
-          }}
-        >
-          Timeline
-          <span className="tab-count">{session.recentActivity.length}</span>
-        </button>
-        {hasSubagentTab && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "subagents"}
-            className={`inspector-tab${
-              activeTab === "subagents" ? " active" : ""
-            }`}
-            onClick={() => setTab("subagents")}
-          >
-            Sub-Agents
-            <span className="tab-count">{subagentTabCount}</span>
-          </button>
-        )}
-        {session.terminalId && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "control"}
-            className={`inspector-tab${activeTab === "control" ? " active" : ""}`}
-            onClick={() => setTab("control")}
-          >
-            Control
-          </button>
-        )}
-      </nav>
+      <InspectorTabList
+        tabs={tabs}
+        activeTab={activeTab}
+        onChoose={(tab) => {
+          if (tab === "timeline") setErrorsOpenedFor(null);
+          setTab(tab);
+        }}
+      />
 
       {/* Tab Body */}
-      <div className="inspector-body">
+      <div
+        className="inspector-body"
+        id={TAB_PANEL_ID}
+        role="tabpanel"
+        aria-labelledby={tabId(activeTab)}
+      >
         {activeTab === "overview" && (
           <InspectorOverviewTab
             key={session.sessionId}

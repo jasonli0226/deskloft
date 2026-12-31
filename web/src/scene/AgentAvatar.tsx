@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { useReducedMotion } from "../reducedMotion";
 import { useLabStore } from "../store";
 import {
   AGENT_ACCENT,
@@ -149,6 +150,8 @@ export function AgentAvatar({
     (s) => s.idleOverrides[session.sessionId] ?? null
   );
   const connectionLost = useLabStore((s) => s.lostAt !== null);
+  const reducedMotion = useReducedMotion();
+  const holdsPose = connectionLost || reducedMotion;
   const seedOffset = useMemo(
     () => (hashSessionSeed(session.sessionId) % 1000) * 0.013,
     [session.sessionId]
@@ -176,13 +179,13 @@ export function AgentAvatar({
   const faceTexture = getFaceTexture(expr);
 
   useEffect(() => {
-    if (connectionLost) return;
+    if (holdsPose) return;
     const id = window.setInterval(() => {
       setBlinking(true);
       window.setTimeout(() => setBlinking(false), 140);
     }, 3400 + Math.random() * 1800);
     return () => window.clearInterval(id);
-  }, [connectionLost]);
+  }, [holdsPose]);
 
   // Automatically rotate idle activities while lounging unless user pinned one
   useEffect(() => {
@@ -199,13 +202,13 @@ export function AgentAvatar({
       return;
     }
     wasIdleRef.current = true;
-    if (idleOverride || connectionLost) return;
+    if (idleOverride || holdsPose) return;
     const dwellMs = idleCycleDurationMs(session.sessionId);
     const id = window.setInterval(() => {
       setIdleCycle((c) => c + 1);
     }, dwellMs);
     return () => window.clearInterval(id);
-  }, [session.state, session.sessionId, idleOverride, connectionLost]);
+  }, [session.state, session.sessionId, idleOverride, holdsPose]);
 
   useEffect(() => {
     if (idleActivity !== "stretch" && wasYawningRef.current) {
@@ -241,13 +244,14 @@ export function AgentAvatar({
     const dx = targetX - moverRef.current.position.x;
     const dz = targetZ - moverRef.current.position.z;
     const dist = Math.hypot(dx, dz);
-    const isWalking = dist > 0.08;
+    const isWalking = !reducedMotion && dist > 0.08;
     if (isWalking !== wasWalkingRef.current) {
       wasWalkingRef.current = isWalking;
       setWalking(isWalking);
     }
 
-    const step = Math.min(1, delta * 3.2);
+    // Without motion, the agent is at once where it belongs.
+    const step = reducedMotion ? 1 : Math.min(1, delta * 3.2);
     moverRef.current.position.x = THREE.MathUtils.lerp(
       moverRef.current.position.x,
       targetX,
@@ -269,7 +273,7 @@ export function AgentAvatar({
     let diff = desiredYaw - moverRef.current.rotation.y;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    moverRef.current.rotation.y += diff * Math.min(1, delta * 6.5);
+    moverRef.current.rotation.y += diff * (reducedMotion ? 1 : Math.min(1, delta * 6.5));
 
     // Gentle idle breathing squash-and-stretch (respecting optional sub-agent scale)
     const breathe = Math.sin(t * 2.4) * 0.022;
