@@ -10,6 +10,7 @@ import {
 } from "../types";
 import { ChibiArm, applyArmJoints, type ChibiArmRefs } from "./ChibiArm";
 import { ChibiLeg, applyLegJoints, type ChibiLegRefs } from "./ChibiLeg";
+import { ChibiTorso } from "./ChibiTorso";
 import { DeskLabel } from "./DeskLabel";
 import { describeDeskLabel, fullName } from "./deskLabelModel";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
@@ -381,23 +382,8 @@ export function AgentAvatar({
       }}
     >
       <group ref={bodyRef}>
-        {/* Cute Pear / Bean Vinyl Torso */}
-        <mesh position={[0, 0.66, 0]} scale={[1.05, 1.15, 0.9]} castShadow>
-          <sphereGeometry args={[0.22, 24, 20]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.3}
-            metalness={0.02}
-            clearcoat={0.28}
-            clearcoatRoughness={0.3}
-          />
-        </mesh>
-
-        {/* Subtle Glowing Chest Emblem */}
-        <mesh position={[0, 0.68, 0.195]}>
-          <torusGeometry args={[0.055, 0.012, 10, 20]} />
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.5} />
-        </mesh>
+        {/* Clean Minimal Sculpted Vinyl Torso */}
+        <ChibiTorso color={color} />
 
         {/* Big Oversized Pillowy Squircle Head */}
         <group ref={headRef} position={[0, 1.2, 0.02]}>
