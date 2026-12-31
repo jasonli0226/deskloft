@@ -8,10 +8,12 @@ import {
   STATE_COLOR,
   type AgentSession,
 } from "../types";
+import { ChibiArm, applyArmJoints, type ChibiArmRefs } from "./ChibiArm";
+import { ChibiLeg, applyLegJoints, type ChibiLegRefs } from "./ChibiLeg";
 import { DeskLabel } from "./DeskLabel";
 import { describeDeskLabel, fullName } from "./deskLabelModel";
-import { ChibiLeg, applyLegJoints, type ChibiLegRefs } from "./ChibiLeg";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
+import { computeArmsPose } from "./armPose";
 import { computeLegsPose, type AvatarPosture } from "./legPose";
 import {
   computeIdlePose,
@@ -45,83 +47,6 @@ interface AgentAvatarProps {
   onSelect: () => void;
 }
 
-interface ChibiArmProps {
-  side: "left" | "right";
-  color: string;
-  armRef: React.RefObject<THREE.Group | null>;
-  children?: React.ReactNode;
-}
-
-function ChibiArm({ side, color, armRef, children }: ChibiArmProps) {
-  const sign = side === "left" ? -1 : 1;
-
-  return (
-    <group ref={armRef} position={[sign * 0.23, 0.77, 0.04]}>
-      <mesh castShadow>
-        <sphereGeometry args={[0.072, 16, 14]} />
-        <meshPhysicalMaterial
-          color={color}
-          roughness={0.28}
-          metalness={0.02}
-          clearcoat={0.32}
-          clearcoatRoughness={0.28}
-        />
-      </mesh>
-
-      <mesh position={[sign * 0.02, -0.11, 0]} rotation={[0, 0, sign * 0.14]} castShadow>
-        <cylinderGeometry args={[0.058, 0.072, 0.22, 16]} />
-        <meshPhysicalMaterial
-          color={color}
-          roughness={0.28}
-          metalness={0.02}
-          clearcoat={0.32}
-          clearcoatRoughness={0.28}
-        />
-      </mesh>
-
-      <group position={[sign * 0.045, -0.25, 0.015]} rotation={[0.18, 0, sign * 0.08]}>
-        <mesh scale={[1.05, 1.15, 0.74]} castShadow>
-          <sphereGeometry args={[0.086, 18, 16]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.26}
-            metalness={0.02}
-            clearcoat={0.34}
-            clearcoatRoughness={0.26}
-          />
-        </mesh>
-
-        <mesh position={[sign * 0.01, -0.068, 0.008]} scale={[0.92, 0.85, 0.65]} castShadow>
-          <sphereGeometry args={[0.064, 16, 14]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.26}
-            metalness={0.02}
-            clearcoat={0.34}
-            clearcoatRoughness={0.26}
-          />
-        </mesh>
-
-        <mesh
-          position={[-sign * 0.072, -0.015, 0.022]}
-          rotation={[0.25, 0, -sign * 0.85]}
-          castShadow
-        >
-          <capsuleGeometry args={[0.028, 0.052, 8, 12]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.26}
-            metalness={0.02}
-            clearcoat={0.34}
-            clearcoatRoughness={0.26}
-          />
-        </mesh>
-      </group>
-      {children}
-    </group>
-  );
-}
-
 export function AgentAvatar({
   session,
   deskSessionId,
@@ -136,8 +61,20 @@ export function AgentAvatar({
   const moverRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
-  const rightArmRef = useRef<THREE.Group>(null);
+  const leftShoulderRef = useRef<THREE.Group>(null);
+  const leftElbowRef = useRef<THREE.Group>(null);
+  const leftWristRef = useRef<THREE.Group>(null);
+  const rightShoulderRef = useRef<THREE.Group>(null);
+  const rightElbowRef = useRef<THREE.Group>(null);
+  const rightWristRef = useRef<THREE.Group>(null);
+  const leftArmRefs = useMemo<ChibiArmRefs>(
+    () => ({ shoulder: leftShoulderRef, elbow: leftElbowRef, wrist: leftWristRef }),
+    []
+  );
+  const rightArmRefs = useMemo<ChibiArmRefs>(
+    () => ({ shoulder: rightShoulderRef, elbow: rightElbowRef, wrist: rightWristRef }),
+    []
+  );
   const leftHipRef = useRef<THREE.Group>(null);
   const leftKneeRef = useRef<THREE.Group>(null);
   const leftAnkleRef = useRef<THREE.Group>(null);
@@ -237,13 +174,7 @@ export function AgentAvatar({
 
   useFrame(({ clock }, delta) => {
     const t = clock.getElapsedTime();
-    if (
-      !moverRef.current ||
-      !bodyRef.current ||
-      !headRef.current ||
-      !leftArmRef.current ||
-      !rightArmRef.current
-    ) {
+    if (!moverRef.current || !bodyRef.current || !headRef.current) {
       return;
     }
 
@@ -304,22 +235,27 @@ export function AgentAvatar({
     bodyRef.current.position.y = 0;
 
     headRef.current.rotation.set(0, 0, 0);
-    leftArmRef.current.rotation.set(-0.55, 0, -0.18);
-    rightArmRef.current.rotation.set(-0.55, 0, 0.18);
 
     const posture: AvatarPosture = isWalking
       ? "walking"
       : inLounge && !loungeSpot.seated
         ? "standing"
         : "seated";
-    const legBlend = !wasInitialized || holdsPose ? 1 : Math.min(1, delta * 10);
+    const jointBlend = !wasInitialized || holdsPose ? 1 : Math.min(1, delta * 10);
 
     if (isWalking) {
       // Cute bouncy waddle between desk and lounge!
       bodyRef.current.position.y = Math.abs(Math.sin(t * 10)) * 0.11;
-      leftArmRef.current.rotation.x = Math.sin(t * 10) * 0.55;
-      rightArmRef.current.rotation.x = -Math.sin(t * 10) * 0.55;
       headRef.current.rotation.z = Math.sin(t * 10) * 0.08;
+      const arms = computeArmsPose({
+        walking: true,
+        state: session.state,
+        t,
+        seedOffset,
+        reducedMotion: holdsPose,
+      });
+      applyArmJoints(leftArmRefs, arms.left, jointBlend);
+      applyArmJoints(rightArmRefs, arms.right, jointBlend);
       const legs = computeLegsPose({
         posture: "walking",
         state: session.state,
@@ -327,21 +263,18 @@ export function AgentAvatar({
         seedOffset,
         reducedMotion: holdsPose,
       });
-      applyLegJoints(leftLegRefs, legs.left, legBlend);
-      applyLegJoints(rightLegRefs, legs.right, legBlend);
+      applyLegJoints(leftLegRefs, legs.left, jointBlend);
+      applyLegJoints(rightLegRefs, legs.right, jointBlend);
       return;
     }
 
+    let sipAmount = 0;
     let stretchAmount = 0;
+    let phoneTap = 0;
 
     switch (session.state) {
       case "coding":
       case "terminal": {
-        const speed = session.state === "coding" ? 14 : 9.5;
-        leftArmRef.current.rotation.x = -1.08 + Math.sin(t * speed) * 0.18;
-        leftArmRef.current.rotation.z = 0.24;
-        rightArmRef.current.rotation.x = -1.08 + Math.cos(t * speed) * 0.18;
-        rightArmRef.current.rotation.z = -0.24;
         headRef.current.rotation.x = 0.09 + Math.sin(t * 4.5) * 0.035;
         headRef.current.rotation.z = Math.sin(t * 2.8) * 0.055;
         break;
@@ -350,42 +283,28 @@ export function AgentAvatar({
       case "browsing": {
         headRef.current.rotation.y = Math.sin(t * 1.9) * 0.3;
         headRef.current.rotation.x = 0.05;
-        leftArmRef.current.rotation.x = -0.82;
-        leftArmRef.current.rotation.z = 0.16;
-        rightArmRef.current.rotation.x = -1.02;
-        rightArmRef.current.rotation.z = -0.14 + Math.sin(t * 2.6) * 0.12;
         break;
       }
       case "thinking": {
         headRef.current.rotation.z = Math.sin(t * 2.0) * 0.1;
         headRef.current.rotation.x = -0.06;
-        leftArmRef.current.rotation.x = -0.85;
-        leftArmRef.current.rotation.z = 0.18;
-        rightArmRef.current.rotation.x = -1.92 + Math.sin(t * 2.0) * 0.05;
-        rightArmRef.current.rotation.z = -0.52;
         break;
       }
       case "waiting_approval": {
         bodyRef.current.position.y = Math.abs(Math.sin(t * 6.2)) * 0.15;
-        leftArmRef.current.rotation.x = -2.65;
-        leftArmRef.current.rotation.z = -0.45 + Math.sin(t * 9) * 0.28;
-        rightArmRef.current.rotation.x = -2.65;
-        rightArmRef.current.rotation.z = 0.45 - Math.sin(t * 9) * 0.28;
         headRef.current.rotation.z = Math.sin(t * 5) * 0.12;
         break;
       }
       case "error": {
         headRef.current.rotation.x = 0.14;
         headRef.current.rotation.z = Math.sin(t * 9) * 0.11;
-        leftArmRef.current.rotation.x = -2.1;
-        leftArmRef.current.rotation.z = 0.42;
-        rightArmRef.current.rotation.x = -2.1;
-        rightArmRef.current.rotation.z = -0.42;
         break;
       }
       case "idle": {
         const pose = computeIdlePose(idleActivity, t, seedOffset);
+        sipAmount = pose.sipAmount;
         stretchAmount = pose.stretchAmount;
+        phoneTap = pose.phoneTap;
         bodyRef.current.scale.set(
           scale * (1 - pose.breathe * 0.5),
           scale * (1 + pose.breathe),
@@ -396,16 +315,6 @@ export function AgentAvatar({
           pose.headRot[0],
           pose.headRot[1],
           pose.headRot[2]
-        );
-        leftArmRef.current.rotation.set(
-          pose.leftArmRot[0],
-          pose.leftArmRot[1],
-          pose.leftArmRot[2]
-        );
-        rightArmRef.current.rotation.set(
-          pose.rightArmRot[0],
-          pose.rightArmRot[1],
-          pose.rightArmRot[2]
         );
 
         if (snoreBubbleRef.current) {
@@ -426,6 +335,20 @@ export function AgentAvatar({
         break;
     }
 
+    const arms = computeArmsPose({
+      walking: false,
+      state: session.state,
+      idleActivity: inLounge ? idleActivity : undefined,
+      t,
+      seedOffset,
+      reducedMotion: holdsPose,
+      sipAmount,
+      stretchAmount,
+      phoneTap,
+    });
+    applyArmJoints(leftArmRefs, arms.left, jointBlend);
+    applyArmJoints(rightArmRefs, arms.right, jointBlend);
+
     const legs = computeLegsPose({
       posture,
       state: session.state,
@@ -435,8 +358,8 @@ export function AgentAvatar({
       reducedMotion: holdsPose,
       stretchAmount,
     });
-    applyLegJoints(leftLegRefs, legs.left, legBlend);
-    applyLegJoints(rightLegRefs, legs.right, legBlend);
+    applyLegJoints(leftLegRefs, legs.left, jointBlend);
+    applyLegJoints(rightLegRefs, legs.right, jointBlend);
   });
 
   if (session.state === "offline") {
@@ -522,8 +445,8 @@ export function AgentAvatar({
         )}
 
         {/* Expressive Vinyl Arms & Sculpted Mitten Hands */}
-        <ChibiArm side="left" color={color} armRef={leftArmRef} />
-        <ChibiArm side="right" color={color} armRef={rightArmRef}>
+        <ChibiArm side="left" color={color} refs={leftArmRefs} />
+        <ChibiArm side="right" color={color} refs={rightArmRefs}>
           {showIdleProps && idleActivity === "coffee" && (
             <CoffeeMugProp seedOffset={seedOffset} />
           )}

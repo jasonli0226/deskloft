@@ -79,18 +79,18 @@ export function SubagentPod({
         )}
 
         {/* Compact Round Side Desk */}
-        <group position={[0, 0, 0.25]}>
-          <mesh position={[0, 0.56, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.42, 0.42, 0.055, 24]} />
+        <group position={[0, 0, 0.32]}>
+          <mesh position={[0, 0.49, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.35, 0.35, 0.055, 24]} />
             <meshStandardMaterial color="#e6ccb2" roughness={0.58} />
           </mesh>
-          <mesh position={[0, 0.28, 0]} castShadow>
-            <cylinderGeometry args={[0.04, 0.09, 0.56, 12]} />
+          <mesh position={[0, 0.245, 0]} castShadow>
+            <cylinderGeometry args={[0.04, 0.09, 0.49, 12]} />
             <meshStandardMaterial color="#475569" metalness={0.45} roughness={0.4} />
           </mesh>
 
           {/* Compact Open Laptop facing the sub-agent */}
-          <group position={[0, 0.59, 0.04]}>
+          <group position={[0, 0.52, 0.02]}>
             <RoundedBox args={[0.34, 0.016, 0.24]} radius={0.006} smoothness={2} castShadow>
               <meshStandardMaterial color="#e2e8f0" metalness={0.55} roughness={0.28} />
             </RoundedBox>
