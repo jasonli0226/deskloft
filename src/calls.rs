@@ -47,6 +47,8 @@ impl OpenCalls {
             return self.clear();
         }
         match event.kind {
+            // Adapters can report a call again once it is the one to show.
+            EventKind::ToolStart if self.position_by_id(event).is_some() => {}
             EventKind::ToolStart => self.open(event, desired == WaitingApproval),
             EventKind::ApprovalRequested => self.request(event),
             _ => self.resolve(event),
