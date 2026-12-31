@@ -119,7 +119,7 @@ impl LabStore {
         warn_about_limit(evicted);
     }
 
-    fn redacted(&self, raw_event: &AgentEvent) -> AgentEvent {
+    pub(crate) fn redacted(&self, raw_event: &AgentEvent) -> AgentEvent {
         let mut event = redact_event(raw_event);
         if self.lan_mode {
             // Command previews and error messages stay on loopback only, so raw arguments and
@@ -134,7 +134,7 @@ impl LabStore {
     /// the removal or the end of a launched desk, and no later message would correct it.
     /// Returns how many sessions were removed because of the limit. The caller logs this after
     /// it releases the lock, because writing a log can block.
-    fn apply_all(
+    pub(crate) fn apply_all(
         &self,
         sessions: &mut BTreeMap<String, AgentSession>,
         events: &[AgentEvent],

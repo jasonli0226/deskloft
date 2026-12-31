@@ -185,7 +185,7 @@ flowchart LR
 | `--token <SECRET>` | none | Bearer token required for `/api/v1/state`, `/api/v1/events`, and `/ws` (or set `DESKLOFT_TOKEN`) |
 | `--control` | `false` | Launch and control agents in tmux, on this machine only. Not with `--lan`. Uses its own token from `DESKLOFT_CONTROL_TOKEN`, or generates one (see [Launching & Controlling Agents](#5-launching--controlling-agents)) |
 | `--demo` | `false` | Spawn 4 simulated agents and disable local transcript watchers |
-| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity, Codex, `jas`, and Pi) |
+| `--no-watch` | `false` | Disable automatic local transcript watchers (Antigravity, Claude Code session files, Codex, `jas`, and Pi) |
 | `--static-dir <DIR>` | `./web/dist` if present | Directory of built frontend files to serve |
 
 The hub writes its logs to stderr.
@@ -246,6 +246,7 @@ DeskLoft observes Claude Code via native lifecycle and tool hooks.
 - **After an update:** Run `deskloft install-hooks --write` again, because a new version can need more hooks. At startup, the hub prints this command when hooks are missing, outdated, or send to another port. It never changes your settings, and it does not check them with `--demo` or `--no-watch`. `deskloft install-hooks --ask` asks before it installs, and only when the hooks need it; `scripts/start.sh` does this for you. Without the `PostToolBatch` hook, a session stays in `waiting_approval` until the end of the turn after you reject a call and let Claude continue.
 - **Uninstall hooks:** Run `deskloft install-hooks --remove --write`.
 - **When the hub is stopped:** Hooks exit silently within a short timeout and never block Claude Code.
+- **After a hub restart or a lost hook:** The hub also reads the session files in `~/.claude/sessions` (or under `$CLAUDE_CONFIG_DIR`), read-only. Running sessions, also those that wait for approval, get their desk back a few seconds after the hub starts. Such a desk shows the state, but the tool only after the next hook. Sub-agents return with their next hook. This covers interactive sessions on the machine of the hub that were not launched from DeskLoft. It needs a Claude Code version that writes these files (tested with 2.1.358). Pass `--no-watch` to turn it off.
 - **Privacy:** Hooks forward only tool names, workspace/relative file paths, URL hostnames, sub-agent types, and summarized command names (e.g. `cargo test`). Prompts, command arguments, search patterns, and file contents are never sent. A failed tool or turn also sends a short error message (`errorMessage`, at most 400 characters), which can quote command output. It is redacted inside the hook, and the hub drops it when `--lan` is enabled. Redaction only covers known patterns, so the message can still contain other printed values, such as a bare password.
 
 ---

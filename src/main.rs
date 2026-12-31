@@ -3,6 +3,7 @@ mod auth;
 mod calls;
 mod classify;
 mod claude;
+mod claude_sessions;
 mod codex;
 mod command_summary;
 mod control;

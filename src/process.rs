@@ -61,6 +61,13 @@ pub fn claude_ancestor_pid() -> Option<u32> {
     None
 }
 
+/// Whether `pid` is a running Claude Code process.
+pub fn is_claude(pid: u32) -> bool {
+    run_ps(&["-o", "ppid=,args=", "-p", &pid.to_string()])
+        .and_then(|line| parse_ancestor(&line))
+        .is_some_and(|(_, is_claude)| is_claude)
+}
+
 /// `ps` exits with 1 and prints nothing when no process matches; other failures are `None`.
 fn run_ps(args: &[&str]) -> Option<String> {
     let output = Command::new("ps").args(args).output().ok()?;

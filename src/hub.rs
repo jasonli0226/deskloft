@@ -22,7 +22,7 @@ use crate::state::{LabStore, LocalProcesses};
 use crate::terminal::tmux::Tmux;
 use crate::terminal::{Terminals, REFRESH_INTERVAL};
 use crate::{
-    antigravity, codex, hook, hook_check, install, jas, pi, process, watch, DEFAULT_PORT,
+    antigravity, claude_sessions, codex, hook, hook_check, install, jas, pi, process, watch, DEFAULT_PORT,
 };
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
@@ -53,7 +53,7 @@ pub struct HubArgs {
     #[arg(long, default_value_t = false)]
     demo: bool,
 
-    /// Do not read local agent transcripts (Antigravity, Codex, jas, Pi)
+    /// Do not read local agent data (Antigravity, Claude Code sessions, Codex, jas, Pi)
     #[arg(long, default_value_t = false)]
     no_watch: bool,
 
@@ -185,6 +185,9 @@ async fn refresh_periodically(store: LabStore, terminals: Terminals) {
 }
 
 fn spawn_watchers(store: &LabStore) {
+    if let Some(sessions) = claude_sessions::sessions_dir() {
+        tokio::spawn(claude_sessions::watch(store.clone(), sessions));
+    }
     if let Some(sessions) = jas::sessions_dir() {
         let logs = jas::JasLogs::new(sessions, hook::host_name());
         tokio::spawn(watch::watch(store.clone(), logs));

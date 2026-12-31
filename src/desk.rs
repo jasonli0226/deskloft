@@ -112,6 +112,11 @@ impl LabStore {
         is_unproven(event, sessions, &self.launches())
     }
 
+    /// Whether `pid` is a launched agent that is still running.
+    pub(crate) fn is_launched_process(&self, pid: u32) -> bool {
+        self.launches().iter().any(|launch| launch.terminal.pid == Some(pid))
+    }
+
     async fn folders_of_new_desks(&self, terminals: &[Terminal]) -> HashMap<Uuid, FolderFacts> {
         let known = desks_by_terminal(&*self.sessions.read().await);
         let lookups = terminals
