@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type ComponentRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { useReducedMotion } from "../reducedMotion";
 import { cameraFocusForTarget } from "./layout.ts";
 import {
   OVERVIEW_CAMERA_POS,
@@ -35,6 +36,7 @@ export function CameraRig({
   resetNonce,
 }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsHandle>(null);
+  const reducedMotion = useReducedMotion();
   const camera = useThree((state) => state.camera);
   const aspect = useThree((state) => state.size.width / Math.max(1, state.size.height));
   const overview = useMemo(() => overviewCamera(room, aspect), [room, aspect]);
@@ -91,7 +93,7 @@ export function CameraRig({
     const delta = (now - lastFrameAt.current) / 1000;
     lastFrameAt.current = now;
     if (!animating.current || !controlsRef.current) return;
-    const step = Math.min(1, delta * 5.2);
+    const step = reducedMotion ? 1 : Math.min(1, delta * 5.2);
     camera.position.lerp(desiredPos.current, step);
     controlsRef.current.target.lerp(desiredTarget.current, step);
     controlsRef.current.update();
@@ -108,7 +110,7 @@ export function CameraRig({
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enableDamping
+      enableDamping={!reducedMotion}
       dampingFactor={0.08}
       minDistance={3.8}
       maxDistance={maxDistance.current}

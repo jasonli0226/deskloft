@@ -577,6 +577,12 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
 | `Esc` or `0` | Close inspector and reset camera to Overview |
 | `H` | Hide / restore HUD overlays (approval alerts and the approvals button stay; opening an approval restores the HUD) |
 
+### Keyboard, Screen Readers and Reduced Motion
+- **All agents without the 3D scene:** The **`N agents ▾`** button in the top bar lists every agent with its project and state, sub-agents below their parent. Choose one to open it in the Inspector. `Esc` closes the list.
+- **Inspector:** The focus moves to its title when it opens, and back to the button that opened it when it closes. In the tabs, `←` / `→`, `Home` and `End` move the focus, and `Enter` opens the tab. The left edge can have the focus too: `←` / `→` change the width.
+- **Announcements:** Screen readers read each new approval with the project and the tool.
+- **Reduced motion:** If your system asks for less motion, agents hold still and move to the lounge at once, and the camera jumps instead of flying.
+
 ### Top Bar Controls
 - **New agent:** [Launches an agent](#launch-an-agent) in a folder. Without `--control`, the dialog tells you how to turn it on. In demo mode, the button is only there if the hub also runs with `--control`.
 - **Lighting (`Auto | Day | Evening`):** `Auto` switches to Day between `06:00–17:59` and Evening between `18:00–05:59` local time. Your choice persists in `localStorage`.

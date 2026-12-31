@@ -262,15 +262,15 @@ body,
   color: #f8fafc;
 }
 
-.overflow-menu {
+.agent-menu {
   position: relative;
 }
 
-.overflow-list {
+.agent-menu-list {
   position: absolute;
   top: calc(100% + 14px);
-  right: 0;
-  width: 340px;
+  left: 0;
+  width: 380px;
   max-height: 60vh;
   overflow-y: auto;
   margin: 0;
@@ -282,7 +282,7 @@ body,
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
-.overflow-list button {
+.agent-menu-list button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -297,25 +297,29 @@ body,
   cursor: pointer;
 }
 
-.overflow-list button:hover,
-.overflow-list button.active {
+.agent-menu-list button:hover,
+.agent-menu-list button[aria-current="true"] {
   background: rgba(51, 65, 85, 0.85);
 }
 
-.overflow-list .dot {
+.agent-menu-list .dot {
   flex: none;
 }
 
-.overflow-name {
+.agent-menu-list .agent-row-sub {
+  padding-left: 24px;
+}
+
+.agent-row-name {
   flex: none;
-  max-width: 120px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
 }
 
-.overflow-path {
+.agent-row-detail {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -323,7 +327,7 @@ body,
   color: #94a3b8;
 }
 
-.overflow-state {
+.agent-row-state {
   flex: none;
   color: #cbd5e1;
 }
@@ -489,6 +493,7 @@ body,
 }
 
 .drawer-resize-handle:hover,
+.drawer-resize-handle:focus-visible,
 .drawer-resizing .drawer-resize-handle {
   background: rgba(56, 189, 248, 0.35);
 }
@@ -1844,4 +1849,20 @@ body,
 .token-form p {
   margin: 0;
   color: #fca5a5;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

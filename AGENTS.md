@@ -45,6 +45,8 @@
 - `scripts/start.sh` — Builds from source and runs the hub; tested with stub tools in `tests/start_script.rs`.
 - `web/` — React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) 3D loft client.
 - `web/src/EmptyState.tsx` — Card shown while the loft has no visible agents.
+- `web/src/AgentMenu.tsx` — List of agents in the top bar: the way to every agent without the 3D scene. Rows come from `agentRows.ts`.
+- `web/src/reducedMotion.ts` — Whether the system asks for less motion; new animations must respect it.
 - `web/src/alerts/` — Opt-in chime and browser notifications for `waiting_approval`; the tracker is tested in `web/tests/`.
 - `web/src/control/` — Launched agents in the browser: control API and token, terminal links and selection, the New agent dialog, and the Inspector's Control tab with xterm.js in its own chunk. Never log or store terminal data here.
 - `.agents/skills/jas-pr-review/` — Skill and script for the `jas` review of each pull request.
