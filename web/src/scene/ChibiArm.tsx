@@ -103,9 +103,15 @@ export function ChibiArm({ side, color, refs, children }: ChibiArmProps) {
         </mesh>
 
         <group ref={refs.wrist} position={[0, -ARM_FOREARM_LENGTH, 0]}>
-          <mesh position={[0, 0.008, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <torusGeometry args={[0.043, 0.0095, 10, 18]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.55} />
+          <mesh castShadow>
+            <sphereGeometry args={[0.042, 14, 12]} />
+            <meshPhysicalMaterial
+              color={color}
+              roughness={0.28}
+              metalness={0.02}
+              clearcoat={0.32}
+              clearcoatRoughness={0.28}
+            />
           </mesh>
 
           <mesh
