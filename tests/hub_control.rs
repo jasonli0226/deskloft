@@ -4,7 +4,6 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
@@ -15,6 +14,8 @@ use tokio::net::TcpSocket;
 
 #[path = "hub_control/start.rs"]
 mod start;
+#[path = "../src/test_stub.rs"]
+mod test_stub;
 #[path = "hub_control/viewer.rs"]
 mod viewer;
 
@@ -48,9 +49,7 @@ impl Home {
     fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("deskloft-hub-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
-        let tmux = dir.join("tmux");
-        fs::write(&tmux, FAKE_TMUX).unwrap();
-        fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();
+        test_stub::write_stub(&dir.join("tmux"), FAKE_TMUX);
         Self(dir)
     }
 

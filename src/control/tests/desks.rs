@@ -1,13 +1,13 @@
 //! Desks of agents that are launched and removed through the API.
 
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 
 use super::*;
 use crate::launch_key;
 use crate::model::{ActivityState, ControlMode};
 use crate::terminal::tests::forget;
+use crate::test_stub::write_stub;
 
 mod forged;
 
@@ -144,8 +144,7 @@ async fn only_the_key_of_the_launch_links_a_claude_session() {
     let saved = server.dir.join("claude-env");
     let file = saved.display();
     let script = format!("#!/bin/sh\nenv > {file}.new && mv {file}.new {file}; exec cat\n");
-    std::fs::write(&claude, script).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_stub(&claude, &script);
     let (app, store) = hub(terminals.clone());
     let id = launch(&app, "claude-code").await;
     let launched = terminals.get(id).await.unwrap();

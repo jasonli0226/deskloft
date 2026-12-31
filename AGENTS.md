@@ -20,6 +20,7 @@
 - `src/calls.rs` — Open tool calls of a session, so that a parallel call does not end a wait for approval.
 - `src/classify.rs` — Tool name to activity state classification by whole words.
 - `src/state.rs` — State store, debounce/TTL rules, and broadcast channel.
+- `src/test_stub.rs` — Creates the fake programs that tests run, from a separate process (avoids "Text file busy"). Test code only.
 - `src/unconfirmed.rs` — Marks old approvals of agents that may be gone, because the hub has no process to check.
 - `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity, `desk/pending.rs` covers launches in progress, and `desk/stopped.rs` keeps removed desks away.
 - `src/listener.rs` — TCP listener of the hub; sends small writes at once, so typing feels direct.
