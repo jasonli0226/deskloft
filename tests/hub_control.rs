@@ -3,17 +3,28 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use tokio::net::TcpSocket;
+
+#[path = "hub_control/start.rs"]
+mod start;
 #[path = "hub_control/viewer.rs"]
 mod viewer;
 
 const TOKEN: &str = "control-token-0123456789";
 const TOKEN_LINE: &str = "Control token: ";
+/// The hub logs this only after it has bound its port.
+const LISTENING: &str = "DeskLoft hub listening";
+const ADDRESS_IN_USE: &str = "Address already in use";
+/// How many ports a hub may find taken before the test fails.
+const PORT_ATTEMPTS: usize = 5;
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 /// The hub gives blocking work 5 seconds. The hanging tmux would take a minute.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(12);
@@ -76,10 +87,43 @@ struct Printed {
     stderr: String,
 }
 
+/// Collects the stderr of a program while it runs.
+struct Log {
+    text: Arc<Mutex<String>>,
+    reader: JoinHandle<()>,
+}
+
+impl Log {
+    fn of(stderr: ChildStderr) -> Self {
+        let text = Arc::new(Mutex::new(String::new()));
+        let collected = text.clone();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                let line = line.unwrap();
+                collected.lock().unwrap().push_str(&(line + "\n"));
+            }
+        });
+        Self { text, reader }
+    }
+
+    fn contains(&self, text: &str) -> bool {
+        self.text.lock().unwrap().contains(text)
+    }
+
+    /// Everything the program printed. Waits for its end.
+    fn finish(self) -> String {
+        self.reader.join().unwrap();
+        let text = self.text.lock().unwrap();
+        text.clone()
+    }
+}
+
 /// A running hub, killed on drop.
 struct Hub {
     child: Child,
     port: u16,
+    /// `None` once the hub has ended and its log was read.
+    log: Option<Log>,
 }
 
 impl Hub {
@@ -88,15 +132,50 @@ impl Hub {
     }
 
     fn start_with(home: &Home, control_token: Option<&str>, env: &[(&str, &str)]) -> Self {
-        let port = free_port();
-        let child = home
-            .hub(&["--port", &port.to_string()], control_token)
-            .envs(env.iter().copied())
-            .spawn()
-            .unwrap();
-        let hub = Self { child, port };
-        wait_until("the hub", || hub.control_status("").is_some());
-        hub
+        Self::start_on(free_port, home, control_token, env)
+    }
+
+    /// Starts a hub on a port from `next_port`. The hub must bind the port itself, so another
+    /// process can take it first. Then the hub starts again on the next port.
+    fn start_on(
+        mut next_port: impl FnMut() -> u16,
+        home: &Home,
+        control_token: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> Self {
+        for _ in 0..PORT_ATTEMPTS {
+            let port = next_port();
+            let mut command = home.hub(&["--port", &port.to_string()], control_token);
+            command.envs(env.iter().copied());
+            if let Some(hub) = Self::try_start(command, port) {
+                return hub;
+            }
+        }
+        panic!("all {PORT_ATTEMPTS} ports were taken");
+    }
+
+    /// Returns `None` if the port is taken. Any other failure to start fails the test.
+    fn try_start(mut command: Command, port: u16) -> Option<Self> {
+        let mut child = command.spawn().unwrap();
+        let log = child.stderr.take().map(Log::of);
+        let mut hub = Self { child, port, log };
+        let mut exited = false;
+        wait_until("the hub", || {
+            exited = hub.child.try_wait().unwrap().is_some();
+            // Only the log shows that this hub has the port. Another process could answer, too.
+            exited || (hub.is_listening() && hub.control_status("").is_some())
+        });
+        if !exited {
+            return Some(hub);
+        }
+        let stderr = hub.log.take().unwrap().finish();
+        let taken = format!("cannot listen on 127.0.0.1:{port}: {ADDRESS_IN_USE}");
+        assert!(stderr.contains(&taken), "the hub did not start: {stderr}");
+        None
+    }
+
+    fn is_listening(&self) -> bool {
+        self.log.as_ref().is_some_and(|log| log.contains(LISTENING))
     }
 
     /// The status of `GET /api/v1/control`, or `None` if the hub does not answer.
@@ -138,9 +217,8 @@ impl Hub {
         }
         assert!(self.child.wait().unwrap().success());
         let mut printed = Printed::default();
-        let (stdout, stderr) = (self.child.stdout.take(), self.child.stderr.take());
-        stdout.unwrap().read_to_string(&mut printed.stdout).unwrap();
-        stderr.unwrap().read_to_string(&mut printed.stderr).unwrap();
+        self.child.stdout.take().unwrap().read_to_string(&mut printed.stdout).unwrap();
+        printed.stderr = self.log.take().unwrap().finish();
         printed
     }
 }
@@ -152,8 +230,23 @@ impl Drop for Hub {
     }
 }
 
+/// A port that no other process can take while this value lives. The socket is bound but does
+/// not listen, so connections to it are refused.
+struct ReservedPort {
+    number: u16,
+    _socket: TcpSocket,
+}
+
+fn reserve_port() -> ReservedPort {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let number = socket.local_addr().unwrap().port();
+    ReservedPort { number, _socket: socket }
+}
+
+/// A port that is free now, but that another process can take at any time.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    reserve_port().number
 }
 
 fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
@@ -193,7 +286,7 @@ fn a_generated_token_goes_to_stdout_and_logs_to_stderr() {
     let token = line.strip_suffix('\n').unwrap();
     assert_eq!(token.len(), 64, "{printed:?}");
     assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    assert!(printed.stderr.contains("DeskLoft hub listening"), "{printed:?}");
+    assert!(printed.stderr.contains(LISTENING), "{printed:?}");
     assert!(!printed.stderr.contains(token));
 }
 
@@ -201,8 +294,9 @@ fn a_generated_token_goes_to_stdout_and_logs_to_stderr() {
 #[test]
 fn the_hook_prints_nothing_to_stdout() {
     let home = Home::new();
+    let port = reserve_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_deskloft"))
-        .args(["hook", "--verbose", "--port", &free_port().to_string()])
+        .args(["hook", "--verbose", "--port", &port.number.to_string()])
         .env_clear()
         .envs([("PATH", "/usr/bin:/bin"), ("RUST_LOG", "trace")])
         .env("HOME", &home.0)
@@ -264,6 +358,7 @@ fn a_hanging_tmux_does_not_keep_the_hub_alive() {
 #[test]
 fn bad_options_stop_the_start() {
     let home = Home::new();
+    let port = reserve_port();
     for (args, token) in [
         (vec!["--lan", "--token", "hub-token"], Some(TOKEN)),
         (vec!["--token", TOKEN], Some(TOKEN)),
@@ -272,7 +367,7 @@ fn bad_options_stop_the_start() {
         (vec![], Some("0123456789abcdéf")),
     ] {
         let mut hub = home.hub(&args, token);
-        hub.args(["--port", &free_port().to_string()]);
+        hub.args(["--port", &port.number.to_string()]);
         let output = run_briefly(hub);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         let printed = printed(&output);
