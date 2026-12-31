@@ -12,6 +12,7 @@ use crate::model::{
     PendingApproval, ServerMessage, SessionMetrics,
 };
 use crate::redact::redact_event;
+use crate::sources::Sources;
 
 const MIN_STATE_DWELL: std::time::Duration = std::time::Duration::from_millis(800);
 const IDLE_AFTER_SECS: i64 = 30;
@@ -57,6 +58,7 @@ pub struct LabStore {
     pub(crate) stopped: Arc<std::sync::Mutex<StoppedSessions>>,
     /// Launches that `launches` does not have yet. No other lock is taken while this one is held.
     pub(crate) pending: PendingLaunches,
+    pub(crate) sources: Sources,
     pub(crate) tx: broadcast::Sender<ServerMessage>,
     demo_mode: bool,
     lan_mode: bool,
@@ -75,6 +77,7 @@ impl LabStore {
             launches: Arc::default(),
             stopped: Arc::default(),
             pending: PendingLaunches::default(),
+            sources: Sources::default(),
             tx,
             demo_mode,
             lan_mode,

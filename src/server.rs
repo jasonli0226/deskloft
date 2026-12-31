@@ -5,6 +5,7 @@ use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use tokio::sync::broadcast::{self, error::RecvError};
@@ -14,8 +15,9 @@ use crate::auth;
 use crate::control::{control_router, Control};
 use crate::framing::forbid_framing;
 use crate::launch_key::LaunchKey;
-use crate::model::{AgentEvent, AgentSession, ServerMessage};
+use crate::model::{AgentEvent, AgentKind, AgentSession, ServerMessage};
 use crate::origin::{guard_origin, is_direct_and_local};
+use crate::sources::SourceHealth;
 use crate::state::{Dismissal, LabStore};
 
 /// Events carry short summaries only, so real ones stay far below this.
@@ -39,6 +41,12 @@ struct HealthResponse {
     /// Left out for callers without the token.
     #[serde(skip_serializing_if = "Option::is_none")]
     active_sessions: Option<usize>,
+    /// Left out for callers without the token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sources: Option<Vec<SourceHealth>>,
+    /// When the last Claude Code hook came in. Left out if there was none since the start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_hook_at: Option<DateTime<Utc>>,
 }
 
 pub fn build_router(state: AppState, static_dir: Option<String>) -> Router {
@@ -80,15 +88,24 @@ async fn health_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Json<HealthResponse> {
-    let active_sessions = if is_authorized(state.auth_token.as_deref(), &headers) {
-        Some(state.store.snapshot().await.len())
-    } else {
-        None
-    };
+    let sources = state.store.sources.health(Utc::now());
+    let status = if sources.iter().all(|source| source.ok) { "ok" } else { "degraded" };
+    let demo_mode = state.store.demo_mode();
+    if !is_authorized(state.auth_token.as_deref(), &headers) {
+        return Json(HealthResponse {
+            status,
+            demo_mode,
+            active_sessions: None,
+            sources: None,
+            last_hook_at: None,
+        });
+    }
     Json(HealthResponse {
-        status: "ok",
-        demo_mode: state.store.demo_mode(),
-        active_sessions,
+        status,
+        demo_mode,
+        active_sessions: Some(state.store.snapshot().await.len()),
+        sources: Some(sources),
+        last_hook_at: state.store.sources.last_hook_at(),
     })
 }
 
@@ -130,6 +147,9 @@ async fn ingest_handler(
 ) -> Result<(StatusCode, Json<Option<AgentSession>>), StatusCode> {
     if !is_authorized(state.auth_token.as_deref(), &headers) {
         return Err(StatusCode::UNAUTHORIZED);
+    }
+    if event.agent_kind == AgentKind::ClaudeCode {
+        state.store.sources.hook_received();
     }
     // Only the hub decides which sessions it can control.
     event.payload.control_mode = None;
@@ -382,6 +402,54 @@ mod tests {
         let authorized = health_body(Some("secret-token"), Some("Bearer secret-token")).await;
         assert_eq!(authorized["active_sessions"], 0);
         assert_eq!(health_body(None, None).await["active_sessions"], 0);
+    }
+
+    #[tokio::test]
+    async fn health_reports_sources_and_the_last_hook() {
+        let store = LabStore::new(false);
+        store.sources.register("Codex").polled();
+        store.sources.register("Pi").failed();
+        let state =
+            AppState { store, auth_token: Some("secret-token".into()), control: None };
+        let app = build_router(state, None);
+        let health = |auth: Option<&'static str>| {
+            let request = Request::get("/api/v1/health").header("host", "127.0.0.1:4517");
+            let request = match auth {
+                Some(auth) => request.header(header::AUTHORIZATION, auth),
+                None => request,
+            };
+            let app = app.clone();
+            async move {
+                let response = app.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+            }
+        };
+        let auth = Some("Bearer secret-token");
+
+        let anonymous = health(None).await;
+        assert_eq!(anonymous["status"], "degraded");
+        assert!(anonymous.get("sources").is_none());
+        let before = health(auth).await;
+        assert_eq!(before["sources"][0]["name"], "Codex");
+        assert_eq!(before["sources"][0]["ok"], true);
+        assert!(before["sources"][0]["last_poll_at"].is_string());
+        assert_eq!(before["sources"][1]["ok"], false);
+        assert!(before.get("last_hook_at").is_none());
+
+        for (kind, counts) in [("custom", false), ("claude-code", true)] {
+            let mut event = failed_command();
+            event["agentKind"] = kind.into();
+            let request = Request::post("/api/v1/events")
+                .header("host", "127.0.0.1:4517")
+                .header("content-type", "application/json")
+                .header(header::AUTHORIZATION, "Bearer secret-token")
+                .body(Body::from(event.to_string()))
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap();
+            assert_eq!(health(auth).await.get("last_hook_at").is_some(), counts, "{kind}");
+        }
+        assert!(health(None).await.get("last_hook_at").is_none());
     }
 
     #[tokio::test]

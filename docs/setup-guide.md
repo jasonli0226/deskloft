@@ -609,6 +609,11 @@ The screen on the back wall shows who needs you right now, most urgent first:
 ### Approvals in Other Tabs and Without the HUD
 The tab title starts with the number of agents that need approval, for example `(2) DeskLoft`, or with `Hub lost` when the page has no connection. When the HUD is hidden, the button with the number of approvals stays. Opening an approval with the button, `Space` or a notification brings the HUD back, so that the Inspector shows what the agent asks for.
 
+### Sources That Stop Working
+The hub watches the logs of each kind of agent. If one of these sources fails or hangs, its agents are missing from the loft. The top bar then says `Not watching: Codex`, for example. The hub tries a failed source again after 5 seconds, and its log tells the reason. A source that hangs writes nothing to the log and needs a restart of the hub.
+
+An empty loft lists the sources that work and the time of the last Claude Code hook. The same details are in `/api/v1/health` (`sources`, `last_hook_at`); its `status` is `degraded` while a source does not work.
+
 ### Lost Hub Connection
 When the page loses the hub, the loft turns dark and gray, all agents stop moving, and a notice shows the age of the data ("Last update 12s ago"). The states are the last known ones, so check your agents in their terminals. The page reconnects by itself, and then shows the current states.
 

@@ -19,12 +19,14 @@ import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
 import { connectLabSocket, useLabStore } from "./store";
 import { OverflowMenu } from "./OverflowMenu";
+import { SourceWarning } from "./SourceStatus";
 import { TokenPrompt } from "./TokenPrompt";
 import { LoftScene } from "./scene/LoftScene";
 import { computeLoftLayout, visibleSessions, type DeskSlots } from "./scene/layout.ts";
 import { CAMERA_FOV, OVERVIEW_CAMERA_POS } from "./scene/room.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
 import { handleLoftShortcut } from "./shortcuts";
+import { useHubHealth } from "./useHubHealth";
 import type { AgentSession } from "./types";
 
 const TIME_MODES: { id: TimeOfDayMode; label: string }[] = [
@@ -37,6 +39,7 @@ export function App() {
   const sessionsMap = useLabStore((s) => s.sessions);
   const selectedSessionId = useLabStore((s) => s.selectedSessionId);
   const connected = useLabStore((s) => s.connected);
+  const health = useHubHealth(connected);
   const connectionLost = useLabStore((s) => s.lostAt !== null);
   const tokenStatus = useLabStore((s) => s.tokenStatus);
   const demoMode = useLabStore((s) => s.demoMode);
@@ -234,6 +237,7 @@ export function App() {
             {visibleCount === 1 ? "agent" : "agents"}
           </span>
           {demoMode && <span className="demo-tag">DEMO</span>}
+          <SourceWarning health={health} />
           <NewAgentButton />
 
           <div className="theme-switch" role="group" aria-label="Scene lighting">
@@ -331,7 +335,7 @@ export function App() {
 
       <ConnectionLostNotice />
 
-      {hudVisible && connected && visibleCount === 0 && <EmptyState />}
+      {hudVisible && connected && visibleCount === 0 && <EmptyState health={health} />}
 
       {/* Subtle Keyboard Shortcut Strip */}
       {hudVisible && (
