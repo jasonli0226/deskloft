@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { useLabStore } from "../store";
+import { isNarrowScreen } from "../narrowScreen";
 import type { AgentSession } from "../types";
 import {
   chooseTab,
@@ -29,9 +30,10 @@ export function useInspectorTabs(session: AgentSession, hasSubagents: boolean, w
   // React repeats the render at once, so no other tab is shown in between.
   if (tabs !== stored) setTabs(tabs);
 
-  const fullWidth = useSyncExternalStore(subscribeToResize, () => window.innerWidth) - WINDOW_MARGIN;
+  const viewport = useSyncExternalStore(subscribeToResize, () => window.innerWidth);
+  const fullWidth = viewport - WINDOW_MARGIN;
   const activeTab = visibleTab(tabs, session, hasSubagents);
-  const canExpand = activeTab === "control" && fullWidth > width;
+  const canExpand = activeTab === "control" && fullWidth > width && !isNarrowScreen(viewport);
   const isExpanded = canExpand && tabs.expanded;
 
   return {

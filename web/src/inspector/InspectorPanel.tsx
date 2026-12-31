@@ -313,7 +313,7 @@ export function InspectorPanel({
             {!isExpanded && (
               <button
                 type="button"
-                className="toolbar-btn"
+                className="toolbar-btn width-btn"
                 onClick={toggleWidthMode}
                 title={isWide ? "Switch to compact width" : "Expand to wide view"}
               >

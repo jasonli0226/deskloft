@@ -45,6 +45,10 @@ body,
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
+.hud-bar button {
+  white-space: nowrap;
+}
+
 .hud-pill.hud-hidden {
   display: none;
 }
@@ -260,6 +264,20 @@ body,
 .icon-pill-btn:hover {
   background: rgba(51, 65, 85, 0.85);
   color: #f8fafc;
+}
+
+.hud-separator {
+  color: #94a3b8;
+}
+
+/* With enough space, the settings are a part of the top bar. */
+.settings-menu,
+.settings-items {
+  display: contents;
+}
+
+.settings-toggle {
+  display: none;
 }
 
 .agent-menu {
@@ -1864,5 +1882,173 @@ body,
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+}
+
+/* The settings no longer fit next to the approvals. */
+@media (max-width: 1179px) {
+  .settings-menu {
+    display: block;
+    position: relative;
+  }
+
+  .settings-toggle {
+    display: block;
+  }
+
+  .settings-items {
+    display: none;
+  }
+
+  .settings-items.open {
+    position: absolute;
+    top: calc(100% + 14px);
+    left: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    width: max-content;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(15, 23, 42, 0.95);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* Same limit as in `narrowScreen.ts`. */
+@media (max-width: 899px) {
+  .hud-bar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .hud-pill {
+    position: relative;
+    /* Its lists open over the approvals. */
+    z-index: 1;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-radius: 16px;
+  }
+
+  .hud-separator,
+  .shortcut-bar {
+    display: none;
+  }
+
+  .hud-pill button {
+    min-height: 32px;
+  }
+
+  /* The lists are as wide as the bar. */
+  .agent-menu,
+  .settings-menu {
+    position: static;
+  }
+
+  .agent-menu-list,
+  .settings-items.open {
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    width: auto;
+    z-index: 1;
+  }
+
+  .agent-menu-list button {
+    min-height: 40px;
+  }
+
+  .alert-group {
+    margin-left: 0;
+  }
+
+  .alert-group .alert-btn {
+    flex: 1;
+    min-height: 40px;
+  }
+
+  .hud-restore-btn {
+    top: auto;
+    bottom: 16px;
+  }
+
+  .drawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto !important;
+    max-width: none;
+    height: 60dvh;
+    padding: 12px 14px;
+    border-radius: 16px 16px 0 0;
+  }
+
+  /* The scene stays visible between the top bar and the sheet. */
+  body:has(.drawer) .loft {
+    top: 100px;
+    height: calc(40dvh - 84px) !important;
+  }
+
+  .drawer-resize-handle,
+  .width-btn {
+    display: none;
+  }
+
+  .inspector-header-top {
+    padding-right: 48px;
+  }
+
+  .inspector-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .toolbar-btn {
+    min-height: 32px;
+  }
+
+  .drawer .close-btn {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
+
+  /* Leaves space for the tabs below a long command. */
+  .focus-banner {
+    flex: none;
+    max-height: 18dvh;
+    overflow-y: auto;
+  }
+
+  .inspector-tab {
+    padding: 8px 4px;
+  }
+
+  .empty-card {
+    bottom: 16px;
+    width: min(460px, calc(100vw - 16px));
+  }
+
+  .empty-cmd {
+    overflow-wrap: anywhere;
+  }
+
+  .connection-lost {
+    top: auto;
+    bottom: 16px;
+    width: max-content;
+  }
+
+  body:has(.drawer) .connection-lost {
+    bottom: calc(60dvh + 8px);
   }
 }
