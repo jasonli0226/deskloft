@@ -1,7 +1,6 @@
 import type { RefObject } from "react";
 import * as THREE from "three";
 import {
-  LEG_FOOT_HEIGHT,
   LEG_HIP_X,
   LEG_HIP_Y,
   LEG_HIP_Z,
@@ -104,15 +103,6 @@ export function ChibiLeg({ side, color, refs }: ChibiLegProps) {
               clearcoat={0.34}
               clearcoatRoughness={0.26}
             />
-          </mesh>
-
-          <mesh
-            position={[0, -LEG_FOOT_HEIGHT + 0.011, 0.036]}
-            scale={[0.96, 0.2, 1.4]}
-            castShadow
-          >
-            <sphereGeometry args={[0.056, 16, 10]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.55} />
           </mesh>
         </group>
       </group>

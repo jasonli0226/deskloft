@@ -4,13 +4,7 @@ import { ARM_SHOULDER_X, ARM_SHOULDER_Y, ARM_SHOULDER_Z } from "./armPose.ts";
 import { LEG_HIP_X, LEG_HIP_Y } from "./legPose.ts";
 import {
   TORSO_BOTTOM_Y,
-  TORSO_COLLAR_RADIUS,
-  TORSO_COLLAR_TUBE,
-  TORSO_COLLAR_Y,
   TORSO_DEPTH_RATIO,
-  TORSO_HEM_RADIUS,
-  TORSO_HEM_TUBE,
-  TORSO_HEM_Y,
   TORSO_TOP_Y,
   sampleTorsoProfile,
   torsoRadiusAtY,
@@ -75,30 +69,10 @@ test("lower pelvis embeds hips while leaving seated thighs visibly clear", () =>
   );
 });
 
-test("white collar ring sits flush at the head-torso junction", () => {
-  assert.ok(TORSO_COLLAR_Y >= 0.845 && TORSO_COLLAR_Y <= 0.865);
-  const surfaceR = torsoRadiusAtY(TORSO_COLLAR_Y);
+test("neck tapers cleanly into the underside of the head without gaps", () => {
+  const neckJunctionR = torsoRadiusAtY(0.86);
   assert.ok(
-    Math.abs(TORSO_COLLAR_RADIUS - surfaceR) <= 0.008,
-    `collar radius (${TORSO_COLLAR_RADIUS}) should hug torso neckline (${surfaceR})`
-  );
-  // Collar top edge should tuck right up to the underside of the head (~0.873).
-  const collarTop = TORSO_COLLAR_Y + TORSO_COLLAR_TUBE;
-  assert.ok(
-    collarTop >= 0.865 && collarTop <= 0.885,
-    `collar top (${collarTop}) should tuck cleanly under the head junction`
-  );
-});
-
-test("subtle hem rim hugs the lower torso and clears seated thighs", () => {
-  const seatedThighTop = LEG_HIP_Y + 0.061;
-  assert.ok(
-    TORSO_HEM_Y - TORSO_HEM_TUBE > seatedThighTop,
-    `hem rim bottom (${TORSO_HEM_Y - TORSO_HEM_TUBE}) must clear seated thighs (${seatedThighTop})`
-  );
-  const surfaceR = torsoRadiusAtY(TORSO_HEM_Y);
-  assert.ok(
-    Math.abs(TORSO_HEM_RADIUS - surfaceR) <= 0.005,
-    `hem radius (${TORSO_HEM_RADIUS}) should hug torso surface (${surfaceR})`
+    neckJunctionR >= 0.11 && neckJunctionR <= 0.15,
+    `neck radius at head junction (${neckJunctionR}) should transition cleanly into the head`
   );
 });

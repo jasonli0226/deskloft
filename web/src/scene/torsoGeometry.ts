@@ -6,18 +6,13 @@ interface ProfileKnot {
 }
 
 /**
- * Clean minimal vinyl-toy chibi torso profile (revolved around Y and scaled in Z
- * by TORSO_DEPTH_RATIO). Broad upper chest seats the articulated shoulder spheres
- * smoothly while the rounded pelvis clears seated thighs and chairs.
+ * Pure monochrome vinyl-toy chibi torso profile (revolved around Y and scaled
+ * in Z by TORSO_DEPTH_RATIO). Broad upper chest seats the articulated shoulder
+ * spheres smoothly while the rounded pelvis clears seated thighs and chairs.
  */
 export const TORSO_BOTTOM_Y = 0.405;
 export const TORSO_TOP_Y = 0.892;
 export const TORSO_DEPTH_RATIO = 0.86;
-
-export const TORSO_COLLAR_Y = 0.855;
-export const TORSO_COLLAR_TUBE = 0.015;
-export const TORSO_HEM_Y = 0.53;
-export const TORSO_HEM_TUBE = 0.0085;
 
 const PROFILE_KNOTS: readonly ProfileKnot[] = [
   { y: TORSO_BOTTOM_Y, r: 0 },
@@ -25,14 +20,14 @@ const PROFILE_KNOTS: readonly ProfileKnot[] = [
   { y: 0.425, r: 0.122 },
   { y: 0.45, r: 0.15 },
   { y: 0.49, r: 0.194 },
-  { y: TORSO_HEM_Y, r: 0.217 },
+  { y: 0.53, r: 0.217 },
   { y: 0.585, r: 0.216 },
   { y: 0.66, r: 0.218 },
   { y: 0.73, r: 0.222 },
   { y: 0.77, r: 0.22 },
   { y: 0.8, r: 0.202 },
   { y: 0.83, r: 0.168 },
-  { y: TORSO_COLLAR_Y, r: 0.138 },
+  { y: 0.855, r: 0.138 },
   { y: 0.878, r: 0.116 },
   { y: TORSO_TOP_Y, r: 0 },
 ];
@@ -98,9 +93,6 @@ export function torsoSurfaceXAt(y: number, z: number): number {
   if (Math.abs(ratio) >= 1) return 0;
   return rx * Math.sqrt(1 - ratio * ratio);
 }
-
-export const TORSO_COLLAR_RADIUS = torsoRadiusAtY(TORSO_COLLAR_Y) + 0.002;
-export const TORSO_HEM_RADIUS = torsoRadiusAtY(TORSO_HEM_Y) + 0.001;
 
 /** Returns smoothly sampled [radius, y] profile points for Three.js LatheGeometry. */
 export function sampleTorsoProfile(subdivisionsPerSegment = 3): TorsoPoint[] {
