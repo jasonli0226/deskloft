@@ -123,6 +123,7 @@ pub struct AgentSession {
     pub active_tool: Option<String>,
     pub active_target: Option<String>,
     pub started_at: DateTime<Utc>,
+    /// As the client reported it, for display. Rules about time use `heard_at`.
     pub last_event_at: DateTime<Utc>,
     pub metrics: SessionMetrics,
     pub recent_activity: Vec<ActivityLogItem>,
@@ -135,6 +136,9 @@ pub struct AgentSession {
     /// What the agent waits for. Only set in `WaitingApproval`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<PendingApproval>,
+    /// When the last event happened, by the clock of the hub; see `AgentEvent::heard_at`.
+    #[serde(skip)]
+    pub heard_at: DateTime<Utc>,
     /// State held back by the dwell window, applied once the window has passed.
     #[serde(skip)]
     pub pending_state: Option<ActivityState>,
@@ -250,6 +254,15 @@ pub struct AgentEvent {
     pub kind: EventKind,
     #[serde(default)]
     pub payload: EventPayload,
+}
+
+impl AgentEvent {
+    /// When the event happened, by the clock of the hub. The clock of an HTTP client can be
+    /// wrong, so that is when the event came in. Logs that the hub reads are on its own machine.
+    /// Their old events must keep their time, so that sessions that ended long ago expire.
+    pub fn heard_at(&self) -> DateTime<Utc> {
+        if self.payload.from_client { Utc::now() } else { self.timestamp }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

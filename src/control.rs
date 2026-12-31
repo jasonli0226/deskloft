@@ -195,7 +195,7 @@ async fn describe(
 /// Distinct workspaces of the known sessions, newest first. They may not exist here.
 async fn workspaces_by_age(store: &LabStore) -> Vec<String> {
     let mut sessions = store.snapshot().await;
-    sessions.sort_by_key(|session| std::cmp::Reverse(session.last_event_at));
+    sessions.sort_by_key(|session| std::cmp::Reverse(session.heard_at));
     let mut seen = HashSet::new();
     sessions
         .into_iter()
