@@ -175,3 +175,20 @@ test("a snapshot does not move the selection to another terminal either", () => 
   snapshot(session("s1", "t2"), session("launch:t1", "t1"));
   assert.equal(selected(), "launch:t1");
 });
+
+test("the loft is as old as the lost connection, not as the last attempt", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  store().setConnected(false);
+  assert.equal(store().lostAt, null, "there was no connection yet");
+
+  store().setConnected(true);
+  assert.equal(store().lostAt, null);
+  t.mock.timers.setTime(5000);
+  store().setConnected(false);
+  t.mock.timers.setTime(9000);
+  store().setConnected(false);
+  assert.equal(store().lostAt, 5000);
+
+  store().setConnected(true);
+  assert.equal(store().lostAt, null);
+});

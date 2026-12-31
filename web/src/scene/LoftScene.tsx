@@ -5,6 +5,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { CameraRig } from "./CameraRig";
 import { DeskStation, EmptyDeskStation } from "./DeskStation";
 import { visibleSessions, type LoftLayout } from "./layout.ts";
+import { FreezeScene } from "./FreezeScene";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 import { LoungePoufs } from "./LoungePoufs";
 import { LOUNGE_ORIGIN, LOUNGE_SPOTS } from "./loungeSpots";
@@ -43,6 +44,7 @@ export function LoftScene({
 }: LoftSceneProps) {
   const palette = LIGHTING_PALETTES[theme];
   const selectionKey = useLabStore((s) => s.selectionKey);
+  const connectionLost = useLabStore((s) => s.lostAt !== null);
 
   // The room grows to the left and to the front, so its center moves by half of that.
   const { room } = layout;
@@ -99,6 +101,7 @@ export function LoftScene({
 
   return (
     <>
+      <FreezeScene frozen={connectionLost} />
       <color attach="background" args={[palette.bgColor]} />
       <fog attach="fog" args={[palette.bgColor, FOG_NEAR + 2 * growth, FOG_FAR + 3 * growth]} />
 

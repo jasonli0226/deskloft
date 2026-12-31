@@ -50,6 +50,8 @@ export function CameraRig({
   const desiredPos = useRef(new THREE.Vector3(...OVERVIEW_CAMERA_POS));
   const desiredTarget = useRef(new THREE.Vector3(...OVERVIEW_CAMERA_TARGET));
   const animating = useRef(false);
+  /** Real time, because `FreezeScene` can stop the clock of the scene. */
+  const lastFrameAt = useRef(performance.now());
   /** Whether the user is looking at the overview and has not moved the camera. */
   const inOverview = useRef(true);
 
@@ -84,7 +86,10 @@ export function CameraRig({
     if (inOverview.current) showOverview();
   }, [overview]);
 
-  useFrame((_, delta) => {
+  useFrame(() => {
+    const now = performance.now();
+    const delta = (now - lastFrameAt.current) / 1000;
+    lastFrameAt.current = now;
     if (!animating.current || !controlsRef.current) return;
     const step = Math.min(1, delta * 5.2);
     camera.position.lerp(desiredPos.current, step);

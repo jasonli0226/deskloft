@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { RoundedBox } from "@react-three/drei";
+import { useLabStore } from "../store";
 import type { AgentSession } from "../types";
 import type { ResolvedTheme } from "./lightingTheme";
 import { buildWallBoard, type WallBoardModel } from "./wallBoardModel";
@@ -17,9 +18,12 @@ export function WallBoard({
   sessions: AgentSession[];
   theme: ResolvedTheme;
 }) {
-  const [now, setNow] = useState(() => Date.now());
+  const lostAt = useLabStore((s) => s.lostAt);
+  const [clock, setClock] = useState(() => Date.now());
+  // Without a connection nobody knows whether an agent still waits, so its time stops.
+  const now = lostAt ?? clock;
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), CLOCK_INTERVAL_MS);
+    const timer = window.setInterval(() => setClock(Date.now()), CLOCK_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, []);
 

@@ -5,6 +5,7 @@ import { KeyHoldNotice } from "./control/KeyHoldNotice";
 import { useLaunchStore } from "./control/launchStore";
 import { NewAgentButton } from "./control/NewAgentButton";
 import { NewAgentDialog } from "./control/NewAgentDialog";
+import { ConnectionLostNotice } from "./ConnectionLostNotice";
 import { EmptyState } from "./EmptyState";
 import { InspectorPanel } from "./inspector/InspectorPanel";
 import { stepSessionId } from "./inspector/inspectorData";
@@ -27,6 +28,7 @@ export function App() {
   const sessionsMap = useLabStore((s) => s.sessions);
   const selectedSessionId = useLabStore((s) => s.selectedSessionId);
   const connected = useLabStore((s) => s.connected);
+  const connectionLost = useLabStore((s) => s.lostAt !== null);
   const tokenStatus = useLabStore((s) => s.tokenStatus);
   const demoMode = useLabStore((s) => s.demoMode);
   const timeMode = useLabStore((s) => s.timeMode);
@@ -217,7 +219,7 @@ export function App() {
           />
           <span>{connected ? "Connected" : "Reconnecting…"}</span>
           <span style={{ color: "#94a3b8" }}>|</span>
-          <span>
+          <span className={connectionLost ? "stale-count" : undefined}>
             {workingCount} working · {visibleCount}{" "}
             {visibleCount === 1 ? "agent" : "agents"}
           </span>
@@ -291,6 +293,7 @@ export function App() {
 
       {/* 3D Procedural Office Loft */}
       <Canvas
+        className={connectionLost ? "loft loft-stale" : "loft"}
         shadows
         dpr={[1, 2]}
         frameloop={hidden ? "demand" : "always"}
@@ -310,6 +313,8 @@ export function App() {
 
       {/* Onboarding Empty State (Real Hub Mode with 0 visible agents) */}
       <TokenPrompt />
+
+      <ConnectionLostNotice />
 
       {hudVisible && connected && visibleCount === 0 && <EmptyState />}
 
