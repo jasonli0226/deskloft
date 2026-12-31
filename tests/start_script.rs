@@ -6,12 +6,23 @@ use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tokio::net::TcpSocket;
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/start.sh");
 const REPO: &str = env!("CARGO_MANIFEST_DIR");
+
+/// Held while a stub is written and while a process starts. A process that starts during a write
+/// holds a copy of the write handle until it calls `exec`, and Linux refuses to run a stub that is
+/// open for writing ("Text file busy"). Every process in this file must start under this lock.
+static STUB_WRITE_OR_SPAWN: Mutex<()> = Mutex::new(());
+
+fn lock_stub_write_or_spawn() -> MutexGuard<'static, ()> {
+    // The lock guards no data, so a test that failed while holding it must not fail the others.
+    STUB_WRITE_OR_SPAWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Stub `cargo`, `node` and `pnpm` that log their arguments.
 struct Tools {
@@ -31,6 +42,7 @@ impl Tools {
 
     fn stub(&self, name: &str, body: &str) {
         let path = self.dir.join(name);
+        let _lock = lock_stub_write_or_spawn();
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -46,14 +58,22 @@ impl Tools {
 
     fn run_from(&self, dir: &Path, script: &str, args: &[&str]) -> Output {
         // `PATH` holds only the stubs, so tools installed on this machine stay hidden.
-        Command::new("/bin/bash")
+        let mut command = Command::new("/bin/bash");
+        command
             .arg(script)
             .args(args)
             .current_dir(dir)
             .env("PATH", &self.dir)
             .env("STUB_LOG", self.dir.join("log"))
-            .output()
-            .unwrap()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        // `spawn` returns after `exec`. The lock ends there, so the scripts still run in parallel.
+        let lock = lock_stub_write_or_spawn();
+        let child = command.spawn().unwrap();
+        drop(lock);
+        child.wait_with_output().unwrap()
     }
 
     fn log(&self) -> Vec<String> {
