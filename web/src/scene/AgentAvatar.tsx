@@ -153,6 +153,7 @@ export function AgentAvatar({
   const idleOverride = useLabStore(
     (s) => s.idleOverrides[session.sessionId] ?? null
   );
+  const connectionLost = useLabStore((s) => s.lostAt !== null);
   const seedOffset = useMemo(
     () => (hashSessionSeed(session.sessionId) % 1000) * 0.013,
     [session.sessionId]
@@ -180,12 +181,13 @@ export function AgentAvatar({
   const faceTexture = getFaceTexture(expr);
 
   useEffect(() => {
+    if (connectionLost) return;
     const id = window.setInterval(() => {
       setBlinking(true);
       window.setTimeout(() => setBlinking(false), 140);
     }, 3400 + Math.random() * 1800);
     return () => window.clearInterval(id);
-  }, []);
+  }, [connectionLost]);
 
   // Automatically rotate idle activities while lounging unless user pinned one
   useEffect(() => {
@@ -202,13 +204,13 @@ export function AgentAvatar({
       return;
     }
     wasIdleRef.current = true;
-    if (idleOverride) return;
+    if (idleOverride || connectionLost) return;
     const dwellMs = idleCycleDurationMs(session.sessionId);
     const id = window.setInterval(() => {
       setIdleCycle((c) => c + 1);
     }, dwellMs);
     return () => window.clearInterval(id);
-  }, [session.state, session.sessionId, idleOverride]);
+  }, [session.state, session.sessionId, idleOverride, connectionLost]);
 
   useEffect(() => {
     if (idleActivity !== "stretch" && wasYawningRef.current) {

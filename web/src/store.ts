@@ -59,6 +59,8 @@ type TokenStatus = "ok" | "missing" | "rejected";
 interface LabStoreState extends Selection {
   sessions: Record<string, AgentSession>;
   connected: boolean;
+  /** When the connection was lost, in ms. `null` while connected, and before the first one. */
+  lostAt: number | null;
   tokenStatus: TokenStatus;
   demoMode: boolean;
   timeMode: TimeOfDayMode;
@@ -109,6 +111,7 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   awaitedTerminalId: null,
   selectionKey: null,
   connected: false,
+  lostAt: null,
   tokenStatus: "ok",
   demoMode: false,
   timeMode: loadInitialTimeMode(),
@@ -119,7 +122,12 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   selectSession: (sessionId) => set((s) => selectDesk(s.sessions, sessionId)),
   selectTerminal: (terminalId) =>
     set((s) => selectTerminalDesk(s.sessions, s, terminalId)),
-  setConnected: (connected) => set({ connected }),
+  setConnected: (connected) =>
+    set((s) => {
+      if (connected) return { connected, lostAt: null };
+      // Failed attempts to reconnect do not make the shown data any newer.
+      return { connected, lostAt: s.connected ? Date.now() : s.lostAt };
+    }),
   setTokenStatus: (tokenStatus) => set({ tokenStatus }),
   submitToken: (token) => {
     saveToken(token);
