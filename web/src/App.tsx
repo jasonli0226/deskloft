@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
+import {
+  attentionQueue,
+  countWorking,
+  describeApprovals,
+  describeErrors,
+  nextInQueue,
+} from "./attentionQueue";
 import { AlertToggle } from "./alerts/AlertToggle";
 import { KeyHoldNotice } from "./control/KeyHoldNotice";
 import { useLaunchStore } from "./control/launchStore";
@@ -17,6 +24,7 @@ import { computeLoftLayout, visibleSessions, type DeskSlots } from "./scene/layo
 import { CAMERA_FOV, OVERVIEW_CAMERA_POS } from "./scene/room.ts";
 import { resolveTheme, type TimeOfDayMode } from "./scene/lightingTheme";
 import { handleLoftShortcut } from "./shortcuts";
+import type { AgentSession } from "./types";
 
 const TIME_MODES: { id: TimeOfDayMode; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -46,8 +54,6 @@ export function App() {
   );
   const [cameraFocusNonce, setCameraFocusNonce] = useState(0);
   const [cameraResetNonce, setCameraResetNonce] = useState(0);
-
-  const urgentCycleRef = useRef(0);
 
   useEffect(() => {
     if (tokenStatus !== "ok") return;
@@ -89,20 +95,8 @@ export function App() {
     deskSlotsRef.current = layout.slots;
   }, [layout]);
 
-  const urgentSessions = useMemo(
-    () =>
-      sessions.filter(
-        (s) => s.state === "waiting_approval" || s.state === "error"
-      ),
-    [sessions]
-  );
-
-  const workingCount = useMemo(
-    () =>
-      sessions.filter((s) => s.state !== "offline" && s.state !== "idle")
-        .length,
-    [sessions]
-  );
+  const { approvals, errors } = useMemo(() => attentionQueue(sessions), [sessions]);
+  const workingCount = useMemo(() => countWorking(sessions), [sessions]);
 
   // Offline desks that the toggle can hide; those of launched terminals always stay.
   const hideableCount = useMemo(
@@ -121,12 +115,18 @@ export function App() {
     setCameraFocusNonce((n) => n + 1);
   }, []);
 
-  const jumpToNextUrgent = useCallback(() => {
-    if (urgentSessions.length === 0) return;
-    const next = urgentSessions[urgentCycleRef.current % urgentSessions.length];
-    urgentCycleRef.current += 1;
-    selectSession(next.sessionId);
-  }, [urgentSessions, selectSession]);
+  const selectNextOf = useCallback(
+    (queue: AgentSession[]) => {
+      const next = nextInQueue(queue, selectedSessionId);
+      if (next) selectSession(next);
+    },
+    [selectedSessionId, selectSession]
+  );
+
+  const jumpToNextUrgent = useCallback(
+    () => selectNextOf([...approvals, ...errors]),
+    [selectNextOf, approvals, errors]
+  );
 
   const visibleSessionIds = useMemo(
     () => [
@@ -153,7 +153,7 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       handleLoftShortcut(e, {
         isDialogOpen: useLaunchStore.getState().isOpen,
-        hasUrgent: urgentSessions.length > 0,
+        hasUrgent: approvals.length + errors.length > 0,
         jumpToNextUrgent,
         resetCamera,
         toggleHud,
@@ -170,7 +170,8 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    urgentSessions,
+    approvals,
+    errors,
     jumpToNextUrgent,
     resetCamera,
     toggleHud,
@@ -272,13 +273,18 @@ export function App() {
           )}
         </div>
 
-        {urgentSessions.length > 0 && (
-          <button className="alert-btn" onClick={jumpToNextUrgent}>
-            {urgentSessions.length === 1
-              ? "1 agent needs attention →"
-              : `${urgentSessions.length} agents need attention →`}
-          </button>
-        )}
+        <div className="alert-group">
+          {errors.length > 0 && (
+            <button className="alert-btn alert-btn-quiet" onClick={() => selectNextOf(errors)}>
+              {describeErrors(errors.length)}
+            </button>
+          )}
+          {approvals.length > 0 && (
+            <button className="alert-btn" onClick={() => selectNextOf(approvals)}>
+              {describeApprovals(approvals.length)} →
+            </button>
+          )}
+        </div>
       </div>
 
       {!hudVisible && (

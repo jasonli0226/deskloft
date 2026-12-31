@@ -22,12 +22,21 @@ export function isUrgent(session: AgentSession): boolean {
   return group === "approval" || group === "error";
 }
 
+/**
+ * When the agent began to wait for the user, or failed. Heartbeats and parallel tool calls move
+ * `lastEventAt` on, so that would make a long wait look short.
+ */
+export function urgentSince(session: AgentSession): string {
+  const items = session.recentActivity.filter((item) => item.state === session.state);
+  return items.at(-1)?.timestamp ?? session.lastEventAt;
+}
+
 /** Orders by group. Within urgent groups, the longest wait comes first. */
 export function compareUrgency(a: AgentSession, b: AgentSession): number {
   const byGroup =
     GROUP_ORDER.indexOf(groupOf(a.state)) - GROUP_ORDER.indexOf(groupOf(b.state));
   if (byGroup !== 0 || !isUrgent(a)) return byGroup;
-  return Date.parse(a.lastEventAt) - Date.parse(b.lastEventAt);
+  return Date.parse(urgentSince(a)) - Date.parse(urgentSince(b));
 }
 
 /** The session whose state the row shows: the main agent, unless a sub-agent is more urgent. */

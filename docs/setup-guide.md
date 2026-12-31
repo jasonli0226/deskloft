@@ -569,7 +569,7 @@ auth | curl -H @- -X DELETE "http://127.0.0.1:4517/api/v1/terminals/<terminalId>
 
 | Key | Action |
 | :--- | :--- |
-| `Space` | Jump to the next agent needing attention (`waiting_approval` or `error`) |
+| `Space` | Jump to the next agent that needs approval, the longest wait first, and then to agents with an error |
 | `1` – `9` | Focus primary desk #1–#9 |
 | `[` / `]` | Step to previous / next visible agent in the inspector |
 | `Esc` or `0` | Close inspector and reset camera to Overview |
@@ -595,7 +595,7 @@ The screen on the back wall shows who needs you right now, most urgent first:
 
 - **Header:** How many main agents need approval, failed, are working or are idle. It turns amber when an agent needs approval, or red when an agent failed and none needs approval.
 - **Rows:** Up to 4 main agents with name, workspace folder and state. `+N more` counts the rest.
-- **Right column:** Time since the last event for agents that need approval or failed (`4m`), or the number of active sub-agents for working ones (`+2`).
+- **Right column:** How long an agent has waited for approval, or the time since it failed (`4m`), or the number of active sub-agents for working ones (`+2`).
 - A sub-agent that needs approval or failed moves its parent's row up. Offline agents are not shown.
 
 ### Agent Inspector Panel
