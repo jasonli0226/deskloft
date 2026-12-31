@@ -10,7 +10,7 @@ use crate::claude::HOOK_EVENTS;
 use crate::install::{self, default_settings_path, hook_ports, quoted, read_settings, Options};
 
 /// Asks whether to install the hooks if they need it. Without a terminal, nobody can answer, so
-/// nothing happens then.
+/// nothing happens then, not even an error about settings that cannot be read.
 pub fn offer(options: Options, terminal: bool, answers: &mut impl BufRead) -> Result<(), String> {
     if !terminal {
         return Ok(());
@@ -19,8 +19,7 @@ pub fn offer(options: Options, terminal: bool, answers: &mut impl BufRead) -> Re
         Some(path) => path,
         None => default_settings_path()?,
     };
-    // The hub reports settings that cannot be read.
-    let Ok(Some(problem)) = check(&settings, options.port) else {
+    let Some(problem) = check(&settings, options.port)? else {
         return Ok(());
     };
     print!("Claude Code hooks {problem} ({}).\nInstall them now? [y/N] ", settings.display());
@@ -152,19 +151,23 @@ mod tests {
         }
     }
 
-    /// Returns whether the answer installed the hooks.
-    fn offer_installs(dir: &ConfigDir, terminal: bool, answer: &str) -> bool {
-        let path = dir.0.join("settings.json");
-        let before = fs::read_to_string(&path).ok();
+    fn offer_in(dir: &ConfigDir, terminal: bool, answer: &str) -> Result<(), String> {
         let options = Options {
-            settings: Some(path.clone()),
+            settings: Some(dir.0.join("settings.json")),
             port: PORT,
             token: None,
             token_file: None,
             remove: false,
             write: false,
         };
-        offer(options, terminal, &mut answer.as_bytes()).unwrap();
+        offer(options, terminal, &mut answer.as_bytes())
+    }
+
+    /// Returns whether the answer installed the hooks.
+    fn offer_installs(dir: &ConfigDir, terminal: bool, answer: &str) -> bool {
+        let path = dir.0.join("settings.json");
+        let before = fs::read_to_string(&path).ok();
+        offer_in(dir, terminal, answer).unwrap();
         let after = fs::read_to_string(&path).ok();
         let installed = after != before;
         assert_eq!(installed, installed && after.unwrap().contains("PostToolBatch"));
@@ -187,10 +190,21 @@ mod tests {
         let dir = ConfigDir::new();
         dir.notice_for(&installed("/other/deskloft", PORT));
         assert!(!offer_installs(&dir, true, "y\n"));
+    }
 
-        // Installing would fail, and the hub reports the reason.
-        fs::write(dir.0.join("settings.json"), "{").unwrap();
-        assert!(!offer_installs(&dir, true, "y\n"));
+    #[test]
+    fn asking_reports_unreadable_settings_only_in_a_terminal() {
+        let dir = ConfigDir::new();
+        let path = dir.0.join("settings.json");
+        let broken = r#"{"env": "hunter2" "#;
+        fs::write(&path, broken).unwrap();
+
+        let error = offer_in(&dir, true, "y\n").unwrap_err();
+        assert!(error.contains("not valid JSON"), "{error}");
+        assert!(!error.contains("hunter2"), "{error}");
+        // Nobody can answer without a terminal, so the settings are not even read.
+        assert_eq!(offer_in(&dir, false, "y\n"), Ok(()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken);
     }
 
     #[test]
