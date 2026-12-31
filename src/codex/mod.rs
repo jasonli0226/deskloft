@@ -164,7 +164,7 @@ impl Source for CodexLogs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AgentKind, EventKind};
+    use crate::model::{ActivityState, AgentKind, EventKind};
     use crate::state::LabStore;
     use crate::terminal::tests::terminal;
     use crate::terminal::TerminalStatus;
@@ -273,6 +273,77 @@ mod tests {
             let linked: Vec<_> = sessions.iter().filter(|s| s.terminal_id.is_some()).collect();
             assert_eq!(linked.len(), 1);
             assert_eq!(linked[0].session_id, desk);
+        }
+    }
+
+    fn command(id: &str, cmd: &str, escalated: bool) -> Value {
+        let permissions = if escalated { "require_escalated" } else { "use_default" };
+        let arguments = json!({"cmd": cmd, "sandbox_permissions": permissions}).to_string();
+        json!({"type": "function_call", "call_id": id, "name": "exec_command", "arguments": arguments})
+    }
+
+    fn output(id: &str, exit_code: i32) -> Value {
+        json!({"type": "function_call_output", "call_id": id,
+            "output": format!("Process exited with code {exit_code}\nOutput:\n")})
+    }
+
+    #[tokio::test]
+    async fn parallel_calls_do_not_end_the_wait_for_an_approval() {
+        const WAITING: ActivityState = ActivityState::WaitingApproval;
+        let fixture = Fixture::new();
+        let store = LabStore::with_lan(false, false);
+        let mut logs = fixture.logs();
+        fixture.start("u1", json!({}));
+        for call in [
+            command("a", "cargo test", false),
+            command("b", "git push", true),
+            command("c", "cargo build", false),
+        ] {
+            fixture.write("u1", "response_item", call);
+        }
+        store.ingest_all(logs.poll(Utc::now() + Duration::seconds(5))).await;
+        let asked = store.snapshot().await.remove(0);
+        assert_eq!((asked.state, asked.active_target.as_deref()), (WAITING, Some("git push")));
+
+        let search = json!({"type": "web_search_call", "status": "completed"});
+        for other in [output("a", 1), search, output("c", 0)] {
+            fixture.write("u1", "response_item", other.clone());
+            store.ingest_all(logs.poll(Utc::now())).await;
+            let session = store.snapshot().await.remove(0);
+            assert_eq!(session.state, WAITING, "{other}");
+            assert_eq!(session.active_target.as_deref(), Some("git push"), "{other}");
+            assert_eq!(session.approval, asked.approval, "the wait does not start again: {other}");
+        }
+
+        fixture.write("u1", "response_item", output("b", 0));
+        store.ingest_all(logs.poll(Utc::now())).await;
+        let answered = store.snapshot().await.remove(0);
+        assert_eq!((answered.state, answered.approval), (ActivityState::Thinking, None));
+    }
+
+    #[tokio::test]
+    async fn an_answered_approval_ends_while_another_call_runs() {
+        for exit_code in [0, 1] {
+            let fixture = Fixture::new();
+            let store = LabStore::with_lan(false, false);
+            let mut logs = fixture.logs();
+            fixture.start("u1", json!({}));
+            fixture.write("u1", "response_item", command("a", "cargo test", false));
+            fixture.write("u1", "response_item", command("b", "git push", true));
+            store.ingest_all(logs.poll(Utc::now() + Duration::seconds(5))).await;
+            assert_eq!(store.snapshot().await[0].state, ActivityState::WaitingApproval);
+
+            fixture.write("u1", "response_item", output("b", exit_code));
+            store.ingest_all(logs.poll(Utc::now())).await;
+            let session = store.snapshot().await.remove(0);
+            assert_ne!(session.state, ActivityState::WaitingApproval, "{exit_code}");
+            assert_eq!(session.approval, None);
+            assert_eq!(session.active_target.as_deref(), Some("cargo test"));
+            let durations: Vec<_> = session.recent_activity.iter()
+                .filter(|item| item.state == ActivityState::Terminal)
+                .map(|item| item.exit_code)
+                .collect();
+            assert_eq!(durations, [None, None], "the other call has not ended");
         }
     }
 

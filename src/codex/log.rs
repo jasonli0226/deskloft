@@ -12,6 +12,8 @@ use crate::model::{ActivityState, EventKind, EventPayload};
 /// Codex does not log prompts. An escalated call without an output after this long is taken
 /// for one; quick commands that were approved by a saved rule finish earlier.
 const APPROVAL_AFTER: Duration = Duration::seconds(3);
+/// Searches have no call ID. Without one, their events would end the wait of another call.
+const SEARCH_CALL_ID: &str = "web_search";
 
 #[derive(Deserialize)]
 struct Line {
@@ -27,6 +29,8 @@ struct Pending {
     since: DateTime<Utc>,
     may_prompt: bool,
     waiting: bool,
+    /// The hub knows this call, so it must hear about its end too.
+    reported: bool,
 }
 
 type Event = (EventKind, EventPayload);
@@ -50,9 +54,11 @@ impl Translator {
             Some("function_call_output" | "custom_tool_call_output") => self.finish_call(item),
             // Logged once the search is done.
             Some("web_search_call") => {
+                let tool_call_id = Some(SEARCH_CALL_ID.to_string());
+                let ended = EventPayload { tool_call_id, ..Default::default() };
                 let tool_name = Some("web_search".to_string());
-                let started = EventPayload { tool_name, ..Default::default() };
-                vec![(EventKind::ToolStart, started), (EventKind::ToolEnd, EventPayload::default())]
+                let started = EventPayload { tool_name, ..ended.clone() };
+                vec![(EventKind::ToolStart, started), (EventKind::ToolEnd, ended)]
             }
             _ => Call::parse(item).map(|call| self.start_call(call, at)).unwrap_or_default(),
         }
@@ -62,7 +68,8 @@ impl Translator {
         self.turn_active = true;
         let shown = self.shown_id();
         let may_prompt = call.escalated && self.asks_user;
-        self.pending.push(Pending { waiting: call.is_question, call, since, may_prompt });
+        let waiting = call.is_question;
+        self.pending.push(Pending { call, since, may_prompt, waiting, reported: false });
         self.show_if_changed(shown)
     }
 
@@ -73,24 +80,16 @@ impl Translator {
         };
         let shown = self.shown_id();
         let finished = self.pending.remove(index);
-        let code = exit_code(&item["output"]);
+        let mut payload = finished.payload();
+        payload.exit_code = exit_code(&item["output"]);
         let mut events = Vec::new();
         if has_failed(&item["output"]) {
-            let mut payload = finished.payload();
-            payload.exit_code = code;
             payload.error_message = printed_output(&item["output"]);
             events.push((EventKind::Error, payload));
+        } else if finished.reported {
+            events.push((EventKind::ToolEnd, payload));
         }
         events.extend(self.show_if_changed(shown));
-        if events.is_empty() && self.pending.is_empty() {
-            events.push((
-                EventKind::ToolEnd,
-                EventPayload {
-                    exit_code: code,
-                    ..Default::default()
-                },
-            ));
-        }
         events
     }
 
@@ -103,9 +102,10 @@ impl Translator {
         self.shown().map(|p| p.call.id.clone())
     }
 
-    fn show_if_changed(&self, previous: Option<String>) -> Vec<Event> {
-        let shown = self.shown().filter(|p| Some(&p.call.id) != previous.as_ref());
-        shown.map(Pending::event).into_iter().collect()
+    fn show_if_changed(&mut self, previous: Option<String>) -> Vec<Event> {
+        let shown = self.shown_id().filter(|id| Some(id) != previous.as_ref());
+        let shown = self.pending.iter_mut().find(|p| Some(&p.call.id) == shown.as_ref());
+        shown.map(Pending::report).into_iter().collect()
     }
 
     fn end_turn(&mut self, error: &Value) -> Vec<Event> {
@@ -162,13 +162,14 @@ impl Translate for Translator {
         let blocked = |p: &&mut Pending| p.may_prompt && !p.waiting && now - p.since >= APPROVAL_AFTER;
         let pending = self.pending.iter_mut().find(blocked)?;
         pending.waiting = true;
-        Some(pending.event())
+        Some(pending.report())
     }
 }
 
 impl Pending {
     fn payload(&self) -> EventPayload {
         EventPayload {
+            tool_call_id: Some(self.call.id.clone()),
             tool_name: Some(self.call.tool.clone()),
             target: self.call.target.clone(),
             description: self.call.description.clone(),
@@ -177,7 +178,8 @@ impl Pending {
         }
     }
 
-    fn event(&self) -> Event {
+    fn report(&mut self) -> Event {
+        self.reported = true;
         let kind = if self.waiting { EventKind::ApprovalRequested } else { EventKind::ToolStart };
         (kind, self.payload())
     }
@@ -245,7 +247,9 @@ mod tests {
         json!({"cmd": command, "sandbox_permissions": "require_escalated"})
     }
 
-    const END: Row = (EventKind::ToolEnd, None, None, None);
+    fn end(target: &str) -> Row {
+        tool(EventKind::ToolEnd, target)
+    }
 
     #[test]
     fn maps_a_turn() {
@@ -261,7 +265,7 @@ mod tests {
             call(&mut t, "a", json!({"cmd": "cargo test hunter2"})),
             [tool(EventKind::ToolStart, "cargo test")]
         );
-        assert_eq!(output(&mut t, "a", 0), [END]);
+        assert_eq!(output(&mut t, "a", 0), [end("cargo test")]);
         assert_eq!(event(&mut t, "task_complete"), [state(ActivityState::Idle)]);
         assert!(!t.turn_active());
     }
@@ -285,8 +289,8 @@ mod tests {
         assert!(call(&mut t, "b", json!({"cmd": "cat"})).is_empty());
         assert!(call(&mut t, "c", json!({"cmd": "wc"})).is_empty());
         assert!(output(&mut t, "b", 0).is_empty());
-        assert_eq!(output(&mut t, "a", 0), [tool(EventKind::ToolStart, "wc")]);
-        assert_eq!(output(&mut t, "c", 0), [END]);
+        assert_eq!(output(&mut t, "a", 0), [end("ls"), tool(EventKind::ToolStart, "wc")]);
+        assert_eq!(output(&mut t, "c", 0), [end("wc")]);
         assert!(output(&mut t, "unknown", 0).is_empty());
     }
 
@@ -298,8 +302,8 @@ mod tests {
         assert_eq!(silence(&mut t, 1), None);
         assert_eq!(silence(&mut t, 5), Some(tool(EventKind::ApprovalRequested, "git push")));
         assert_eq!(silence(&mut t, 9), None, "reported once");
-        assert!(output(&mut t, "a", 0).is_empty(), "still waiting");
-        assert_eq!(output(&mut t, "b", 0), [END]);
+        assert_eq!(output(&mut t, "a", 0), [end("ls")]);
+        assert_eq!(output(&mut t, "b", 0), [end("git push")]);
 
         call(&mut t, "c", json!({"cmd": "sleep"}));
         assert_eq!(silence(&mut t, 60), None, "a slow command is not a prompt");
@@ -332,7 +336,8 @@ mod tests {
             [(EventKind::ApprovalRequested, None, Some("request_user_input".into()), None)]
         );
         assert_eq!(silence(&mut t, 9), None);
-        assert_eq!(output(&mut t, "a", 0), [END]);
+        let ended = (EventKind::ToolEnd, None, Some("request_user_input".into()), None);
+        assert_eq!(output(&mut t, "a", 0), [ended]);
     }
 
     #[test]
@@ -342,7 +347,7 @@ mod tests {
                             "action": {"type": "search", "query": "hunter2"}});
         assert_eq!(
             run(&mut t, "response_item", search),
-            [(EventKind::ToolStart, None, Some("web_search".into()), None), END]
+            [(EventKind::ToolStart, None, Some("web_search".into()), None), (EventKind::ToolEnd, None, None, None)]
         );
     }
 
