@@ -10,7 +10,9 @@ import {
 } from "../types";
 import { DeskLabel } from "./DeskLabel";
 import { describeDeskLabel, fullName } from "./deskLabelModel";
+import { ChibiLeg, applyLegJoints, type ChibiLegRefs } from "./ChibiLeg";
 import { getFaceTexture, stateToExpression } from "./FaceExpression";
+import { computeLegsPose, type AvatarPosture } from "./legPose";
 import {
   computeIdlePose,
   handheldPhoneTiltX,
@@ -136,6 +138,20 @@ export function AgentAvatar({
   const headRef = useRef<THREE.Group>(null);
   const leftArmRef = useRef<THREE.Group>(null);
   const rightArmRef = useRef<THREE.Group>(null);
+  const leftHipRef = useRef<THREE.Group>(null);
+  const leftKneeRef = useRef<THREE.Group>(null);
+  const leftAnkleRef = useRef<THREE.Group>(null);
+  const rightHipRef = useRef<THREE.Group>(null);
+  const rightKneeRef = useRef<THREE.Group>(null);
+  const rightAnkleRef = useRef<THREE.Group>(null);
+  const leftLegRefs = useMemo<ChibiLegRefs>(
+    () => ({ hip: leftHipRef, knee: leftKneeRef, ankle: leftAnkleRef }),
+    []
+  );
+  const rightLegRefs = useMemo<ChibiLegRefs>(
+    () => ({ hip: rightHipRef, knee: rightKneeRef, ankle: rightAnkleRef }),
+    []
+  );
   const snoreBubbleRef = useRef<THREE.Group>(null);
   const phoneRef = useRef<THREE.Group>(null);
   const initializedRef = useRef(false);
@@ -237,7 +253,8 @@ export function AgentAvatar({
     const targetZ = inLounge ? loungeSpot.position[2] : deskPosition[2] - 0.14;
     const targetRotY = inLounge ? loungeSpot.rotationY : 0;
 
-    if (!initializedRef.current) {
+    const wasInitialized = initializedRef.current;
+    if (!wasInitialized) {
       moverRef.current.position.set(targetX, targetY, targetZ);
       moverRef.current.rotation.y = targetRotY;
       initializedRef.current = true;
@@ -290,14 +307,32 @@ export function AgentAvatar({
     leftArmRef.current.rotation.set(-0.55, 0, -0.18);
     rightArmRef.current.rotation.set(-0.55, 0, 0.18);
 
+    const posture: AvatarPosture = isWalking
+      ? "walking"
+      : inLounge && !loungeSpot.seated
+        ? "standing"
+        : "seated";
+    const legBlend = !wasInitialized || holdsPose ? 1 : Math.min(1, delta * 10);
+
     if (isWalking) {
       // Cute bouncy waddle between desk and lounge!
       bodyRef.current.position.y = Math.abs(Math.sin(t * 10)) * 0.11;
       leftArmRef.current.rotation.x = Math.sin(t * 10) * 0.55;
       rightArmRef.current.rotation.x = -Math.sin(t * 10) * 0.55;
       headRef.current.rotation.z = Math.sin(t * 10) * 0.08;
+      const legs = computeLegsPose({
+        posture: "walking",
+        state: session.state,
+        t,
+        seedOffset,
+        reducedMotion: holdsPose,
+      });
+      applyLegJoints(leftLegRefs, legs.left, legBlend);
+      applyLegJoints(rightLegRefs, legs.right, legBlend);
       return;
     }
+
+    let stretchAmount = 0;
 
     switch (session.state) {
       case "coding":
@@ -350,6 +385,7 @@ export function AgentAvatar({
       }
       case "idle": {
         const pose = computeIdlePose(idleActivity, t, seedOffset);
+        stretchAmount = pose.stretchAmount;
         bodyRef.current.scale.set(
           scale * (1 - pose.breathe * 0.5),
           scale * (1 + pose.breathe),
@@ -389,6 +425,18 @@ export function AgentAvatar({
       default:
         break;
     }
+
+    const legs = computeLegsPose({
+      posture,
+      state: session.state,
+      idleActivity: inLounge ? idleActivity : undefined,
+      t,
+      seedOffset,
+      reducedMotion: holdsPose,
+      stretchAmount,
+    });
+    applyLegJoints(leftLegRefs, legs.left, legBlend);
+    applyLegJoints(rightLegRefs, legs.right, legBlend);
   });
 
   if (session.state === "offline") {
@@ -481,15 +529,9 @@ export function AgentAvatar({
           )}
         </ChibiArm>
 
-        {/* Stubby Cute Legs */}
-        <mesh position={[-0.1, 0.42, 0.14]} rotation={[1.25, 0, 0.12]} castShadow>
-          <capsuleGeometry args={[0.058, 0.18, 10, 14]} />
-          <meshPhysicalMaterial color={color} roughness={0.32} clearcoat={0.24} />
-        </mesh>
-        <mesh position={[0.1, 0.42, 0.14]} rotation={[1.25, 0, -0.12]} castShadow>
-          <capsuleGeometry args={[0.058, 0.18, 10, 14]} />
-          <meshPhysicalMaterial color={color} roughness={0.32} clearcoat={0.24} />
-        </mesh>
+        {/* Articulated Vinyl Chibi Legs */}
+        <ChibiLeg side="left" color={color} refs={leftLegRefs} />
+        <ChibiLeg side="right" color={color} refs={rightLegRefs} />
       </group>
 
       {showIdleProps && idleActivity === "sleeping" && (

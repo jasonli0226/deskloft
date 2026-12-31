@@ -19,8 +19,23 @@ function sofaSeatWorld(localX: number, localZ: number): [number, number, number]
 /** Number of spots that belong to the lounge furniture. The others get their own pouf. */
 export const FURNITURE_SPOTS = 4;
 
+/** Forward seat shift on circular poufs so bent knees drape cleanly over the rim. */
+const POUF_SEAT_FORWARD = 0.09;
+
+function poufSeat(x: number, z: number, rotationY: number): LoungeSpot {
+  return {
+    position: [
+      x + POUF_SEAT_FORWARD * Math.sin(rotationY),
+      0.02,
+      z + POUF_SEAT_FORWARD * Math.cos(rotationY),
+    ],
+    rotationY,
+    seated: true,
+  };
+}
+
 /** Poufs at the front and right of the lounge, for x and z. */
-const POUF_SPOTS: [number, number][] = [
+export const POUF_SPOTS: [number, number][] = [
   [4.05, 3.3],
   [5.3, 3.3],
   [2.8, 3.3],
@@ -40,21 +55,13 @@ const POUF_SPOTS: [number, number][] = [
  * on the lounge pouf, the fourth chills by the espresso bar, and the others get extra poufs.
  */
 export const LOUNGE_SPOTS: LoungeSpot[] = [
-  { position: sofaSeatWorld(-0.44, 0.08), rotationY: SOFA_ROT_Y, seated: true },
-  { position: sofaSeatWorld(0.44, 0.08), rotationY: SOFA_ROT_Y, seated: true },
-  {
-    position: [LOUNGE_ORIGIN[0] - 0.95, 0.02, LOUNGE_ORIGIN[2] + 1.45],
-    rotationY: 0.72,
-    seated: true,
-  },
+  { position: sofaSeatWorld(-0.44, 0.22), rotationY: SOFA_ROT_Y, seated: true },
+  { position: sofaSeatWorld(0.44, 0.22), rotationY: SOFA_ROT_Y, seated: true },
+  poufSeat(LOUNGE_ORIGIN[0] - 0.95, LOUNGE_ORIGIN[2] + 1.45, 0.72),
   {
     position: [LOUNGE_ORIGIN[0] - 0.25, 0, LOUNGE_ORIGIN[2] - 1.2],
     rotationY: 0.2,
     seated: false,
   },
-  ...POUF_SPOTS.map(([x, z]): LoungeSpot => ({
-    position: [x, 0.02, z],
-    rotationY: 0.3,
-    seated: true,
-  })),
+  ...POUF_SPOTS.map(([x, z]): LoungeSpot => poufSeat(x, z, 0.3)),
 ];
