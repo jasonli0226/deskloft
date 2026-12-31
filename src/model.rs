@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::calls::OpenCalls;
 use crate::launch_key::KeyHash;
 use crate::terminal::TerminalStatus;
 
@@ -118,6 +119,9 @@ pub struct AgentSession {
     /// Latest event IDs, used to drop redelivered events.
     #[serde(skip)]
     pub seen_event_ids: VecDeque<String>,
+    /// Tool calls that have not ended, as far as the agent identifies its calls.
+    #[serde(skip)]
+    pub open_calls: OpenCalls,
     /// Start timestamp of the currently running tool, used to compute duration on completion.
     #[serde(skip)]
     pub active_tool_started_at: Option<DateTime<Utc>>,
@@ -164,6 +168,15 @@ pub struct EventPayload {
     pub exit_code: Option<i64>,
     #[serde(default)]
     pub error_message: Option<String>,
+    /// The agent's ID of the tool call. With it, other calls do not end a wait for approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    /// Hash of the tool and its input. Finds the call of a request that has no call ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_input_key: Option<String>,
+    /// Every call so far has ended, also those that the user rejected.
+    #[serde(default)]
+    pub calls_settled: bool,
     pub parent_session_id: Option<String>,
     pub workspace_path: Option<String>,
     pub git_branch: Option<String>,

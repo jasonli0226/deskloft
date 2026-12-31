@@ -1,5 +1,6 @@
 mod antigravity;
 mod auth;
+mod calls;
 mod classify;
 mod claude;
 mod codex;

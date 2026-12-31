@@ -121,7 +121,7 @@ stateDiagram-v2
 
     Active --> waiting_approval : approval_requested (immediate bypass)
     Active --> error : tool error (immediate bypass)
-    waiting_approval --> Active : approved / next tool
+    waiting_approval --> Active : last open approval resolved
     error --> Active : retry / next tool
     waiting_approval --> offline : PID exit / session_end
     error --> offline : PID exit / session_end
@@ -139,7 +139,7 @@ stateDiagram-v2
 - `error` — Tool failure, crash, or unhandled error
 
 ### Debouncing & Decay
-To prevent visual flickering when tools fire rapidly, the reducer applies a minimum dwell window (`800ms`, bypassed immediately for `waiting_approval`, `error`, `idle` and `offline`; other states are delayed, not dropped) plus TTL decay timers (`30s` active → `idle`, or `15m` while a tool is running or the process is known to be alive; `10m` idle → `offline`). Sessions with a local PID go `offline` as soon as the process exits, and not before. Offline sessions are removed `15m` after their last event.
+To prevent visual flickering when tools fire rapidly, the reducer applies a minimum dwell window (`800ms`, bypassed immediately for `waiting_approval`, `error`, `idle` and `offline`; other states are delayed, not dropped) plus TTL decay timers (`30s` active → `idle`, or `15m` while a tool is running or the process is known to be alive; `10m` idle → `offline`). When an agent identifies its tool calls (Claude Code hooks, or `toolCallId` in a custom event), `waiting_approval` ends only when the waiting call ends, all calls of the batch are done, or the turn ends. Parallel calls do not end it. Without call IDs, the next tool event ends it. Sessions with a local PID go `offline` as soon as the process exits, and not before. Offline sessions are removed `15m` after their last event.
 
 Claude Code sub-agents are separate sessions (`<session>:<agent>`) linked by `parentSessionId`. They often run in the background, so they keep working when the parent goes `idle` and end only when they stop or the parent goes `offline`. Finished ones are removed after `30s`.
 
