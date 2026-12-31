@@ -30,6 +30,7 @@
 - `src/pi/` — Pi adapter: read-only session log watcher.
 - `src/follow.rs` — Follows one session log: backfill, heartbeats and session details. Shared by the Codex, jas and Pi adapters.
 - `src/watch.rs` — Polling loop shared by transcript adapters.
+- `src/sources.rs` — Which watchers still work, and the time of the last Claude Code hook; reported by `/api/v1/health` and shown in the loft.
 - `src/tail.rs` — Incremental JSONL reader shared by transcript adapters.
 - `src/git.rs` — Repository root and branch lookup without spawning `git`.
 - `src/command_summary.rs` — Reduces shell commands to program + subcommand summaries across chained segments (skipping leading flags like `git -C <dir>`); arguments never enter `target`.

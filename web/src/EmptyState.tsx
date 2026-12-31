@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { NewAgentButton } from "./control/NewAgentButton";
+import type { HubHealth } from "./hubHealth";
+import { SourceList } from "./SourceStatus";
 
 const INSTALL_COMMAND = "deskloft install-hooks --write";
 const COPIED_MS = 1800;
 
 /** Shown while no agent is visible. */
-export function EmptyState() {
+export function EmptyState({ health }: { health: HubHealth | null }) {
   const [isCopied, setIsCopied] = useState(false);
 
   const copy = () => {
@@ -29,6 +31,7 @@ export function EmptyState() {
           {isCopied ? "Copied" : "Copy"}
         </button>
       </div>
+      {health && <SourceList health={health} />}
     </div>
   );
 }

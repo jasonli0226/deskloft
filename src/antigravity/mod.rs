@@ -57,15 +57,19 @@ struct Conversation {
     last_event_at: Option<DateTime<Utc>>,
 }
 
-/// Data directories of the Antigravity app, CLI and IDE.
-pub fn data_dirs() -> Vec<PathBuf> {
+/// Names and data directories of the Antigravity app, CLI and IDE.
+pub fn data_dirs() -> Vec<(&'static str, PathBuf)> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return Vec::new();
     };
-    ["antigravity", CLI_FOLDER, "antigravity-ide"]
-        .iter()
-        .map(|name| home.join(".gemini").join(name))
-        .collect()
+    [
+        ("Antigravity", "antigravity"),
+        ("Antigravity CLI", CLI_FOLDER),
+        ("Antigravity IDE", "antigravity-ide"),
+    ]
+    .into_iter()
+    .map(|(name, folder)| (name, home.join(".gemini").join(folder)))
+    .collect()
 }
 
 impl Watcher {

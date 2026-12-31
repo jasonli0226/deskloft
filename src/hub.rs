@@ -186,24 +186,26 @@ async fn refresh_periodically(store: LabStore, terminals: Terminals) {
 
 fn spawn_watchers(store: &LabStore) {
     if let Some(sessions) = claude_sessions::sessions_dir() {
-        tokio::spawn(claude_sessions::watch(store.clone(), sessions));
+        let reporter = store.sources.register("Claude Code sessions");
+        tokio::spawn(claude_sessions::watch(store.clone(), sessions, reporter));
     }
     if let Some(sessions) = jas::sessions_dir() {
-        let logs = jas::JasLogs::new(sessions, hook::host_name());
-        tokio::spawn(watch::watch(store.clone(), logs));
+        spawn_source(store, "jas", jas::JasLogs::new(sessions, hook::host_name()));
     }
     if let Some(sessions) = codex::sessions_dir() {
-        let logs = codex::CodexLogs::new(sessions, hook::host_name());
-        tokio::spawn(watch::watch(store.clone(), logs));
+        spawn_source(store, "Codex", codex::CodexLogs::new(sessions, hook::host_name()));
     }
     if let Some(sessions) = pi::sessions_dir() {
-        let logs = pi::PiLogs::new(sessions, hook::host_name());
-        tokio::spawn(watch::watch(store.clone(), logs));
+        spawn_source(store, "Pi", pi::PiLogs::new(sessions, hook::host_name()));
     }
-    for root in antigravity::data_dirs() {
-        let watcher = antigravity::Watcher::new(root, hook::host_name());
-        tokio::spawn(watch::watch(store.clone(), watcher));
+    for (name, root) in antigravity::data_dirs() {
+        spawn_source(store, name, antigravity::Watcher::new(root, hook::host_name()));
     }
+}
+
+fn spawn_source(store: &LabStore, name: &'static str, source: impl watch::Source) {
+    let reporter = store.sources.register(name);
+    tokio::spawn(watch::watch(store.clone(), source, reporter));
 }
 
 /// Port 0 stands for a port that is not known here.

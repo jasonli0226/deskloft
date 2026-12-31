@@ -28,6 +28,7 @@ mod pi;
 mod process;
 mod redact;
 mod server;
+mod sources;
 mod state;
 mod tail;
 mod terminal;

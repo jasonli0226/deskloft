@@ -54,12 +54,16 @@ export function loadToken(): string | null {
   }
 }
 
+/** No header for a token that a header cannot hold, so the hub refuses the request. */
+export function bearerHeaders(token: string | null): Record<string, string> {
+  const sendable = token !== null && /^[\x20-\x7e]+$/.test(token);
+  return sendable ? { Authorization: `Bearer ${token}` } : {};
+}
+
 /** Browsers hide why a socket failed, so this asks the HTTP API whether it was the token. */
 export async function isTokenRefused(token: string | null): Promise<boolean> {
-  const sendable = token !== null && /^[\x20-\x7e]+$/.test(token);
-  const headers: HeadersInit = sendable ? { Authorization: `Bearer ${token}` } : {};
   try {
-    const response = await fetch("/api/v1/state", { headers });
+    const response = await fetch("/api/v1/state", { headers: bearerHeaders(token) });
     return response.status === UNAUTHORIZED;
   } catch {
     // The hub is not reachable, which says nothing about the token.

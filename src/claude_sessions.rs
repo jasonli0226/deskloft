@@ -9,15 +9,20 @@ mod correct;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Duration, Utc};
+use futures_util::FutureExt;
 use serde::Deserialize;
+use tokio::time::MissedTickBehavior;
 
 use crate::model::AgentEvent;
 use crate::process::is_claude;
+use crate::sources::Reporter;
 use crate::state::LabStore;
+use crate::watch::RETRY_DELAY;
 use crate::{git, hook, install};
 
 const POLL_INTERVAL: StdDuration = StdDuration::from_secs(1);
@@ -53,12 +58,20 @@ pub fn sessions_dir() -> Option<PathBuf> {
 }
 
 /// Corrects the store until the process exits.
-pub async fn watch(store: LabStore, sessions_dir: PathBuf) {
+pub async fn watch(store: LabStore, sessions_dir: PathBuf, reporter: Reporter) {
     let mut watcher = Watcher::new(sessions_dir, hook::host_name(), is_claude);
     let mut interval = tokio::time::interval(POLL_INTERVAL);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         interval.tick().await;
-        watcher.poll(&store, Utc::now()).await;
+        let polled = AssertUnwindSafe(watcher.poll(&store, Utc::now())).catch_unwind().await;
+        if polled.is_ok_and(|was_read| was_read) {
+            reporter.polled();
+            continue;
+        }
+        reporter.failed();
+        tracing::error!(source = reporter.name(), "watcher failed; trying again");
+        tokio::time::sleep(RETRY_DELAY).await;
     }
 }
 
@@ -85,11 +98,11 @@ impl Watcher {
         }
     }
 
-    async fn poll(&mut self, store: &LabStore, now: DateTime<Utc>) {
+    /// Returns whether the files could be read.
+    async fn poll(&mut self, store: &LabStore, now: DateTime<Utc>) -> bool {
         let folder = self.sessions_dir.clone();
         let Ok(files) = tokio::task::spawn_blocking(move || read_sessions(&folder)).await else {
-            tracing::warn!("cannot read the Claude Code sessions");
-            return;
+            return false;
         };
         self.compared.retain(|id, _| files.iter().any(|file| file.session_id == *id));
         self.ended.retain(|(pid, id)| {
@@ -100,6 +113,7 @@ impl Watcher {
                 self.compare(store, file, now).await;
             }
         }
+        true
     }
 
     async fn compare(&mut self, store: &LabStore, file: SessionFile, now: DateTime<Utc>) {
