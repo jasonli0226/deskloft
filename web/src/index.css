@@ -115,9 +115,27 @@ body,
   box-shadow: 0 0 12px var(--state);
 }
 
+/* The label under the mouse comes to the front, but stays behind the urgent ones. */
+.desk-label-layer:has(.desk-label:hover:not(.desk-label-urgent)) {
+  z-index: 100 !important;
+}
+
+/* From a sub-agent up to its label. `LabelPlacer` scales the height of 1px. */
+.desk-label-pole {
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 2px;
+  height: 1px;
+  transform: scale(0);
+  transform-origin: 0 0;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
 /* Sub-agents sit close to each other and to their parent. */
 .desk-label-short {
-  max-width: 165px;
+  max-width: 230px;
 }
 
 .desk-label-dot {

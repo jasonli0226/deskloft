@@ -7,6 +7,7 @@ import type { Vec3 } from "./room.ts";
 
 interface SubagentPodProps {
   session: AgentSession;
+  parentSessionId: string;
   parentPosition: Vec3;
   podPosition: Vec3;
   selected: boolean;
@@ -17,6 +18,7 @@ interface SubagentPodProps {
 
 export function SubagentPod({
   session,
+  parentSessionId,
   parentPosition,
   podPosition,
   selected,
@@ -122,6 +124,7 @@ export function SubagentPod({
       {/* Scaled-Down Cute Sub-Agent Helper Buddy */}
       <AgentAvatar
         session={session}
+        deskSessionId={parentSessionId}
         deskPosition={podPosition}
         loungeSpot={staticLoungeSpot}
         scale={0.78}
