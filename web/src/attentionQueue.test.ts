@@ -42,6 +42,13 @@ test("approvals come before errors, and the longest wait first", () => {
   assert.deepEqual(ids(errors), ["a-error"]);
 });
 
+test("an agent that may be gone comes after the others that wait", () => {
+  const gone = session("gone", "waiting_approval", 1);
+  gone.approval = { since: at(1), unconfirmed: true };
+  const { approvals } = attentionQueue([gone, session("waits", "waiting_approval", 9)]);
+  assert.deepEqual(ids(approvals), ["waits", "gone"]);
+});
+
 test("later events of a waiting agent do not shorten its wait", () => {
   const { approvals } = attentionQueue([
     session("newer", "waiting_approval", 5),

@@ -13,6 +13,7 @@ use crate::model::{
 };
 use crate::redact::redact_event;
 use crate::sources::Sources;
+use crate::unconfirmed::mark_approvals;
 
 const MIN_STATE_DWELL: std::time::Duration = std::time::Duration::from_millis(800);
 const IDLE_AFTER_SECS: i64 = 30;
@@ -281,6 +282,7 @@ impl LabStore {
                     changed.push(session.clone());
                 }
             }
+            changed.extend(mark_approvals(&mut guard, now, local));
             for session_id in removed {
                 let _ = self.tx.send(ServerMessage::SessionRemoved { session_id });
             }
@@ -315,7 +317,7 @@ pub struct LocalProcesses {
 
 impl LocalProcesses {
     /// Returns `None` for sessions without a PID or on another host.
-    fn is_alive(&self, session: &AgentSession) -> Option<bool> {
+    pub(crate) fn is_alive(&self, session: &AgentSession) -> Option<bool> {
         let pid = session.pid.filter(|_| session.host_id == self.host_id)?;
         Some(self.live.contains(&pid))
     }
@@ -570,6 +572,9 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     {
         // The agent does not identify its calls, so the latest request counts.
         session.approval = Some(PendingApproval::from_event(event));
+    }
+    if let Some(approval) = &mut session.approval {
+        approval.unconfirmed = false;
     }
 
     if let Some(started_at) = completed_tool_started_at {

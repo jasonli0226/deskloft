@@ -4,7 +4,7 @@ import type {
   AgentKind,
   AgentSession,
 } from "../types.ts";
-import { urgentSince } from "../scene/agentGroups.ts";
+import { isUnconfirmed, urgentSince } from "../scene/agentGroups.ts";
 
 export const INSPECTOR_MIN_WIDTH = 380;
 export const INSPECTOR_DEFAULT_WIDTH = 480;
@@ -66,7 +66,12 @@ export interface ApprovalBannerModel {
   since: string;
   /** Where to answer, or `null` if the Control tab has the terminal of the agent. */
   answerIn: string | null;
+  /** Why the approval may be out of date. */
+  doubt: string | null;
 }
+
+export const UNCONFIRMED_APPROVAL =
+  "The agent has been silent for a while, and DeskLoft cannot check whether it still runs. If it has ended, dismiss this desk.";
 
 function whereToAnswer(session: AgentSession, parent: AgentSession | null): string | null {
   if (session.terminalId) return null;
@@ -84,6 +89,7 @@ function describeApproval(
     command: session.approval?.detail ?? null,
     since: urgentSince(session),
     answerIn: whereToAnswer(session, parent),
+    doubt: isUnconfirmed(session) ? UNCONFIRMED_APPROVAL : null,
   };
 }
 
@@ -227,7 +233,7 @@ export function describeFocusBanner(
   if (session.state === "waiting_approval") {
     return {
       tone: "approval",
-      headline: "Needs your approval",
+      headline: isUnconfirmed(session) ? "May need your approval" : "Needs your approval",
       toolLabel,
       detail: detail ?? "Waiting for user confirmation in the agent session",
       errorReason: null,

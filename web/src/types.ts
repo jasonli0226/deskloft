@@ -44,6 +44,8 @@ export interface PendingApproval {
   description?: string;
   /** The whole redacted command. The hub leaves it out for other machines. */
   detail?: string;
+  /** The agent has been silent for long, and the hub cannot check whether it still runs. */
+  unconfirmed?: boolean;
 }
 
 export interface AgentSession {

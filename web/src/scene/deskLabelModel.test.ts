@@ -51,6 +51,9 @@ test("a crowded room keeps the whole label only where the user is needed or look
   for (const [state, status] of [["waiting_approval", "needs approval"], ["error", "error"]] as const) {
     assert.deepEqual(describeDeskLabel(session({ state }), crowded), { ...full, status });
   }
+  const approval = { since: "2026-12-30T00:00:00Z", unconfirmed: true };
+  const gone = describeDeskLabel(session({ state: "waiting_approval", approval }), crowded);
+  assert.deepEqual(gone, { ...full, status: "may need approval" });
   const selected = describeDeskLabel(session(), { selected: true, crowded: true });
   assert.deepEqual(selected, { ...full, status: "running" });
 });

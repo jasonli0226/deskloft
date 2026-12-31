@@ -123,7 +123,7 @@ Click **Alerts off** in the top bar to enable approval alerts. When an agent wai
 
 | Key | Action |
 | :--- | :--- |
-| `Space` | Jump to the next agent that needs approval, the longest wait first, and then to agents with an error |
+| `Space` | Jump to the next agent that needs approval, the longest wait first (agents that [may be gone](docs/setup-guide.md#approvals-of-agents-that-may-be-gone) last), and then to agents with an error |
 | `1` – `9` | Focus primary desk #1–#9 and open the Agent Inspector |
 | `[` / `]` | Step to previous / next visible agent |
 | `Esc` / `0` | Close inspector and return camera to Overview |

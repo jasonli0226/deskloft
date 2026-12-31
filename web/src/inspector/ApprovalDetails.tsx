@@ -18,6 +18,7 @@ export function ApprovalDetails({
       {approval.command && (
         <code className="detail-code focus-banner-command">{approval.command}</code>
       )}
+      {approval.doubt && <div className="focus-banner-text">{approval.doubt}</div>}
       <div className="focus-banner-answer">
         {!Number.isNaN(waitedMs) && <span>Waiting for {formatDuration(waitedMs)}</span>}
         {approval.answerIn && <span>{approval.answerIn}</span>}
