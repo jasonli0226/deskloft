@@ -23,6 +23,7 @@
 - `src/desk.rs` — Desks of launched agents: they follow their terminal instead of the TTL rules. `desk/matching.rs` finds the terminal of a session that reports activity, `desk/pending.rs` covers launches in progress, and `desk/stopped.rs` keeps removed desks away.
 - `src/listener.rs` — TCP listener of the hub; sends small writes at once, so typing feels direct.
 - `src/claude.rs` — Claude Code adapter: hook payload to canonical event mapping with allowlisted targets.
+- `src/claude_sessions.rs` — Claude Code session files (`~/.claude/sessions`): finds sessions and prompts that the hooks missed. `claude_sessions/correct.rs` decides when a file corrects a desk.
 - `src/antigravity/` — Antigravity adapter: read-only transcript watcher, step translation, and summary database lookup.
 - `src/codex/` — Codex adapter: read-only rollout log watcher; infers approval prompts from escalated calls without a result.
 - `src/jas/` — jas adapter: read-only event log watcher; infers approval prompts from requested tools that do not start.

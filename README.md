@@ -37,7 +37,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
 
 | Agent | Integration | Approval Detection | Setup |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | Lifecycle & tool hooks (`deskloft hook`) | Native (`PermissionRequest`) | One-time `deskloft install-hooks --write` |
+| **Claude Code** | Lifecycle & tool hooks (`deskloft hook`), plus session files to recover after a restart | Native (`PermissionRequest`) | One-time `deskloft install-hooks --write` |
 | **Codex CLI** | Read-only `~/.codex/sessions` watcher | Escalated sandbox calls (`3s`) + `request_user_input` | Zero setup |
 | **Google Antigravity** | Read-only `~/.gemini/` transcript & summary DB watcher | Explicit agent questions (`ask_question`) | Zero setup |
 | **[`jas`](https://github.com/jasonli0226/jas-agent) (`jas-agent`)** | Read-only `~/.jas/sessions` event watcher | Inferred (~`2s` when requested tool stalls) | Zero setup |
