@@ -160,7 +160,7 @@ Do not put the token in the address. Links with `?token=` still work: the page t
 
 **Behind an HTTPS proxy:** The proxy must keep the original `Host` header and send `X-Forwarded-Proto: https`. Otherwise the hub answers `403` and the page stays on "Reconnecting…".
 
-**Command details stay on the hub's machine:** Command previews (`detail`) and error messages (`errorMessage`) can contain secrets that redaction does not know. With `--lan`, the hub never stores them. Without `--lan`, for example behind `tailscale serve`, it sends them only to requests that come straight from its own machine. It leaves them out when the `Host` is not a loopback address, or when the request has a forwarding header (`Forwarded` or `X-Forwarded-…`). The hub cannot recognize a tunnel that keeps a loopback `Host` and adds no such header, for example `ssh -L`, so its viewers see both fields.
+**Command details stay on the hub's machine:** Command previews (`detail`) and error messages (`errorMessage`) can contain secrets that redaction does not know. With `--lan`, the hub never stores them. Without `--lan`, for example behind `tailscale serve`, it sends them only to requests that come straight from its own machine. It leaves them out when the `Host` is not a loopback address, or when the request has a forwarding header (`Forwarded` or `X-Forwarded-…`). The hub cannot recognize a proxy or tunnel that uses a loopback `Host` and adds no such header, for example `ssh -L` or nginx without `proxy_set_header`, so its viewers see both fields.
 
 ```mermaid
 flowchart LR
