@@ -81,11 +81,77 @@ body,
 }
 
 .loft {
+  /* Keeps the labels in the scene below the HUD. */
+  isolation: isolate;
   transition: filter 0.3s ease;
 }
 
 .loft-stale {
   filter: grayscale(0.9) brightness(0.65);
+}
+
+.desk-label {
+  transform: translate(-50%, -100%);
+  max-width: 220px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  border: 1.5px solid var(--state);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.desk-label-urgent {
+  border-width: 2px;
+  box-shadow: 0 0 12px var(--state);
+}
+
+.desk-label-dot {
+  padding: 4px;
+}
+
+.desk-label-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.desk-label-kind {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.desk-label-title,
+.desk-label-activity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desk-label-title {
+  font-weight: 700;
+}
+
+.desk-label-status {
+  flex: none;
+  color: #cbd5e1;
+}
+
+.desk-label-urgent .desk-label-status {
+  color: var(--state);
+  font-weight: 700;
+}
+
+.desk-label-activity {
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
 }
 
 .connection-lost {

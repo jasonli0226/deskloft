@@ -590,6 +590,7 @@ The room grows with the number of main agents, and the overview camera moves bac
 
 - **Desks:** Up to 16 main agents have a desk. Agents keep their desk while they work, so the room gets smaller again once the agents at the outer desks are idle or gone.
 - **More than 16:** Agents that need approval or failed get a desk first, then working ones, then idle ones. The others are listed under **`+N more`** in the top bar. Click one to open it in the Inspector.
+- **Desk labels:** Each label names the project (the last folder of the workspace), the state and the current tool. The dot shows the agent kind by color, and the border shows the state. Hover over a label for the full name and the kind, or click it to open the agent. With more than 6 agents at desks, a label shows only the project, unless the agent is selected, needs approval or has an error. Sub-agents show their own name; if a desk has several, those that need nothing show only a dot.
 - **Sub-agents:** Up to 6 sit next to their parent's desk. A `+N sub-agents` label counts the rest, which you find in the **Sub-Agents** tab of the Inspector. The tab lists the direct sub-agents of the selected agent, so open a sub-agent to see its own.
 
 ### Wall Screen
@@ -618,7 +619,7 @@ An empty loft lists the sources that work and the time of the last Claude Code h
 When the page loses the hub, the loft turns dark and gray, all agents stop moving, and a notice shows the age of the data ("Last update 12s ago"). The states are the last known ones, so check your agents in their terminals. The page reconnects by itself, and then shows the current states.
 
 ### Agent Lifecycle in the Loft
-- **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` overhead subtitle.
+- **Working:** Buddy sits at its desk, types/reads/runs terminal commands with matching screen activity and live `tool · target` in its label.
 - **Idle:** Buddy walks over to the lounge sofa and automatically cycles through expressive idle activities — napping with a snoring bubble and rising `Zzz`s, scrolling a glowing phone, sipping a steaming mug of coffee, listening to music with headphones and floating notes, or stretching with a yawn — while keeping any still-running sub-agent pods visible at its desk. Open an idle agent in the Inspector to pin a specific **Lounge Activity** or return it to `Auto`.
 - **Offline:** Session exits (or its local PID terminates); desk is hidden unless **Show offline** is enabled. Desks of [launched agents](#desks-of-launched-agents) are always shown.
 

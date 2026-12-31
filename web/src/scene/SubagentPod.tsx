@@ -11,6 +11,7 @@ interface SubagentPodProps {
   podPosition: Vec3;
   selected: boolean;
   screenBoost: number;
+  crowded: boolean;
   onSelect: () => void;
 }
 
@@ -20,6 +21,7 @@ export function SubagentPod({
   podPosition,
   selected,
   screenBoost,
+  crowded,
   onSelect,
 }: SubagentPodProps) {
   const accent = AGENT_ACCENT[session.agentKind];
@@ -123,6 +125,8 @@ export function SubagentPod({
         deskPosition={podPosition}
         loungeSpot={staticLoungeSpot}
         scale={0.78}
+        selected={selected}
+        crowded={crowded}
         onSelect={onSelect}
       />
     </group>

@@ -3,15 +3,16 @@ import { ContactShadows, Grid, RoundedBox } from "@react-three/drei";
 import { useLabStore } from "../store";
 import { AgentAvatar } from "./AgentAvatar";
 import { CameraRig } from "./CameraRig";
+import { DeskLabel } from "./DeskLabel";
+import { CROWDED_ABOVE } from "./deskLabelModel";
 import { DeskStation, EmptyDeskStation } from "./DeskStation";
-import { visibleSessions, type LoftLayout } from "./layout.ts";
+import { visibleSessions, type LoftLayout, type SubagentPlacement } from "./layout.ts";
 import { FreezeScene } from "./FreezeScene";
 import { LIGHTING_PALETTES, type ResolvedTheme } from "./lightingTheme";
 import { LoungePoufs } from "./LoungePoufs";
 import { LOUNGE_ORIGIN, LOUNGE_SPOTS } from "./loungeSpots";
 import { LoftArchitecture, LoungeArea } from "./OfficeProps";
 import { BASE_FLOOR, deskCapacity, roomGrowth, type Vec3 } from "./room.ts";
-import { StatusBadge3D } from "./StatusBadge3D";
 import { SubagentPod } from "./SubagentPod";
 import { AGENT_ACCENT, STATE_COLOR, type AgentSession } from "../types";
 
@@ -30,6 +31,13 @@ interface LoftSceneProps {
   showOffline: boolean;
   cameraFocusNonce: number;
   cameraResetNonce: number;
+}
+
+/** Pods of one desk stand so close that their full labels would cover each other. */
+function hasSiblings(pod: SubagentPlacement, layout: LoftLayout): boolean {
+  return layout.subagentPods.some(
+    (other) => other !== pod && other.parentSessionId === pod.parentSessionId
+  );
 }
 
 export function LoftScene({
@@ -94,6 +102,7 @@ export function LoftScene({
     return deskOfHidden?.position ?? null;
   }, [selectedSessionId, layout, idleOrder]);
 
+  const crowded = layout.primaryDesks.length > CROWDED_ABOVE;
   const shownSessions = useMemo(
     () => visibleSessions(sessions, showOffline),
     [sessions, showOffline]
@@ -213,15 +222,21 @@ export function LoftScene({
               deskPosition={desk.position}
               loungeSpot={loungeSpot}
               seatIndex={spotIndex}
+              selected={desk.session.sessionId === selectedSessionId}
+              crowded={crowded}
               onSelect={() => onSelectSession(desk.session.sessionId)}
             />
             {desk.withoutPod.length > 0 && (
-              <StatusBadge3D
-                label={`+${desk.withoutPod.length} sub-agents`}
+              <DeskLabel
+                label={{
+                  title: `+${desk.withoutPod.length} sub-agents`,
+                  status: null,
+                  activity: null,
+                }}
                 accentColor={AGENT_ACCENT[desk.session.agentKind]}
                 stateColor={STATE_COLOR.idle}
-                urgent={false}
                 position={[desk.position[0], 0.42, desk.position[2] + 0.95]}
+                onSelect={() => onSelectSession(desk.session.sessionId)}
               />
             )}
           </group>
@@ -237,6 +252,7 @@ export function LoftScene({
           podPosition={pod.podPosition}
           selected={pod.session.sessionId === selectedSessionId}
           screenBoost={palette.screenBoost}
+          crowded={crowded || hasSiblings(pod, layout)}
           onSelect={() => onSelectSession(pod.session.sessionId)}
         />
       ))}
