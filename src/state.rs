@@ -236,7 +236,7 @@ impl LabStore {
         {
             let mut guard = self.sessions.write().await;
             guard.retain(|session_id, session| {
-                let elapsed = now.signed_duration_since(session.last_event_at);
+                let elapsed = now.signed_duration_since(session.heard_at);
                 let limit = match session.parent_session_id {
                     Some(_) => REMOVE_CHILD_AFTER_SECS,
                     None => REMOVE_AFTER_SECS,
@@ -255,7 +255,7 @@ impl LabStore {
                 .map(|s| s.session_id.clone())
                 .collect();
             for session in guard.values_mut() {
-                let elapsed = now.signed_duration_since(session.last_event_at);
+                let elapsed = now.signed_duration_since(session.heard_at);
                 let parent_ended = session
                     .parent_session_id
                     .as_ref()
@@ -300,7 +300,7 @@ fn eviction_candidate(sessions: &BTreeMap<String, AgentSession>) -> Option<Strin
     sessions
         .values()
         .filter(|s| s.terminal_id.is_none())
-        .min_by_key(|s| (s.state != ActivityState::Offline, s.last_event_at))
+        .min_by_key(|s| (s.state != ActivityState::Offline, s.heard_at))
         .map(|s| s.session_id.clone())
 }
 
@@ -364,6 +364,7 @@ fn remember_event(seen: &mut VecDeque<String>, event_id: &str) {
 }
 
 fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentSession {
+    let heard_at = event.heard_at();
     let mut session = match existing {
         Some(prev) => prev.clone(),
         None => AgentSession {
@@ -394,6 +395,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
             terminal_id: None,
             terminal_status: None,
             approval: None,
+            heard_at,
             pending_state: None,
             dwell_window: 0,
             seen_event_ids: VecDeque::new(),
@@ -476,10 +478,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
         state => state,
     };
 
-    let elapsed_ms = event
-        .timestamp
-        .signed_duration_since(session.last_event_at)
-        .num_milliseconds();
+    let elapsed_ms = heard_at.signed_duration_since(session.heard_at).num_milliseconds();
 
     let should_apply_state = existing.is_none()
         || desired_state.bypasses_dwell()
@@ -595,6 +594,7 @@ fn reduce_session(existing: Option<&AgentSession>, event: &AgentEvent) -> AgentS
     }
 
     session.last_event_at = event.timestamp;
+    session.heard_at = heard_at;
     let is_heartbeat = event.kind == EventKind::StateChange && event.payload.state.is_none();
     if is_heartbeat && existing.is_some() {
         return session;
@@ -730,6 +730,63 @@ mod tests {
         store.ingest(event).await;
         store.sweep_stale(t0 + Duration::seconds(secs), local).await;
         store.snapshot().await[0].state
+    }
+
+    /// An event over HTTP from a machine whose clock is wrong by `offset`.
+    fn client_event(kind: EventKind, tool: Option<&str>, offset: Duration) -> AgentEvent {
+        let mut event = sample_event("s1", kind, tool, Utc::now() + offset);
+        event.payload.from_client = true;
+        event
+    }
+
+    const WRONG_CLOCKS: [Duration; 2] = [Duration::days(-2000), Duration::days(2000)];
+
+    #[tokio::test]
+    async fn expiry_does_not_trust_the_clock_of_a_client() {
+        for offset in WRONG_CLOCKS {
+            let store = LabStore::new(false);
+            let event = client_event(EventKind::ToolEnd, None, offset);
+            let session = store.ingest(event.clone()).await.unwrap();
+            assert_eq!(session.last_event_at, event.timestamp, "shown as the client sent it");
+
+            let now = Utc::now();
+            for (seconds, expected) in [
+                (0, ActivityState::Thinking),
+                (IDLE_AFTER_SECS + 1, ActivityState::Idle),
+                (OFFLINE_AFTER_SECS + 1, ActivityState::Offline),
+            ] {
+                store.sweep_stale(now + Duration::seconds(seconds), None).await;
+                assert_eq!(store.snapshot().await[0].state, expected, "{offset} {seconds}");
+            }
+            store.sweep_stale(now + Duration::seconds(REMOVE_AFTER_SECS + 1), None).await;
+            assert!(store.snapshot().await.is_empty(), "{offset}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_dwell_window_does_not_trust_the_clock_of_a_client() {
+        for offset in WRONG_CLOCKS {
+            let store = LabStore::new(false);
+            store.ingest(client_event(EventKind::ToolStart, Some("Edit"), Duration::zero())).await;
+            let rapid = client_event(EventKind::ToolStart, Some("Read"), offset);
+            assert_eq!(store.ingest(rapid).await.unwrap().state, ActivityState::Coding, "{offset}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_full_store_drops_the_session_that_was_silent_longest() {
+        let store = LabStore::new(false);
+        for i in 0..MAX_SESSIONS {
+            // The first one claims to be the newest, and the others claim to be old.
+            let offset = if i == 0 { Duration::days(2000) } else { Duration::days(-2000) };
+            let mut event = client_event(EventKind::ToolStart, None, offset);
+            event.session_id = format!("s{i}");
+            store.ingest(event).await;
+        }
+        let mut event = client_event(EventKind::ToolStart, None, Duration::zero());
+        event.session_id = "new".into();
+        store.ingest(event).await;
+        assert!(store.snapshot().await.iter().all(|s| s.session_id != "s0"));
     }
 
     #[tokio::test]

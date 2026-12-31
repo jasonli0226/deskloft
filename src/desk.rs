@@ -239,6 +239,7 @@ fn unlink(session: &mut AgentSession, pane_pid: Option<u32>, ended_at: DateTime<
     detach(session);
     // It is removed some time after its end, not after its last activity.
     session.last_event_at = session.last_event_at.max(ended_at);
+    session.heard_at = session.heard_at.max(ended_at);
     set_replaced(session, pane_pid);
 }
 
@@ -342,6 +343,7 @@ fn launch_desk(terminal: &Terminal, host_id: String, git_branch: Option<String>)
         terminal_id: Some(meta.terminal_id.to_string()),
         terminal_status: None,
         approval: None,
+        heard_at: meta.launched_at,
         pending_state: None,
         dwell_window: 0,
         seen_event_ids: VecDeque::new(),
