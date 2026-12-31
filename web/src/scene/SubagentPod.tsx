@@ -111,11 +111,11 @@ export function SubagentPod({
         </group>
 
         {/* Compact Helper Stool */}
-        <mesh position={[0, 0.28, -0.14]} castShadow>
-          <cylinderGeometry args={[0.22, 0.2, 0.06, 18]} />
+        <mesh position={[0, 0.28, -0.17]} castShadow>
+          <cylinderGeometry args={[0.19, 0.17, 0.06, 18]} />
           <meshStandardMaterial color="#334155" roughness={0.75} />
         </mesh>
-        <mesh position={[0, 0.14, -0.14]}>
+        <mesh position={[0, 0.14, -0.17]}>
           <cylinderGeometry args={[0.028, 0.08, 0.28, 10]} />
           <meshStandardMaterial color="#64748b" metalness={0.5} roughness={0.35} />
         </mesh>

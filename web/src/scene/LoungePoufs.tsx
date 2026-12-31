@@ -1,15 +1,16 @@
-import { FURNITURE_SPOTS, LOUNGE_SPOTS } from "./loungeSpots";
+import { FURNITURE_SPOTS, POUF_SPOTS } from "./loungeSpots";
 
 const POUF_COLORS = ["#94a3b8", "#e0a458", "#7dd3c0", "#c4b5fd"];
 
 /** Extra seats, so that every agent with a desk has its own lounge spot. */
 export function LoungePoufs({ capacity }: { capacity: number }) {
+  const extraCount = Math.max(0, capacity - FURNITURE_SPOTS);
   return (
     <>
-      {LOUNGE_SPOTS.slice(FURNITURE_SPOTS, capacity).map((spot, index) => (
+      {POUF_SPOTS.slice(0, extraCount).map(([x, z], index) => (
         <mesh
           key={index}
-          position={[spot.position[0], 0.2, spot.position[2]]}
+          position={[x, 0.2, z]}
           castShadow
           receiveShadow
         >
