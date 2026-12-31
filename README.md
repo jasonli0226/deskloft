@@ -86,7 +86,7 @@ deskloft install-hooks            # preview the settings change
 deskloft install-hooks --write    # apply it (existing hooks are kept)
 ```
 
-Do this once per machine. After an update that needs more hooks, the hub prints the command to run again. Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks exit silently without blocking. If the hub uses a token, add `--token <token>` (or set `DESKLOFT_TOKEN`) when running `install-hooks --write`.
+Do this once per machine. After an update that needs more hooks, the hub prints the command to run again, and `scripts/start.sh` offers to run it for you. Desks appear when a session starts or sends its next event. Undo with `deskloft install-hooks --remove --write`. If the hub is not running, hooks exit silently without blocking. If the hub uses a token, add `--token <token>` (or set `DESKLOFT_TOKEN`) when running `install-hooks --write`.
 
 Hooks send only tool names, file paths, web hosts, sub-agent types, and program names such as `cargo test`. Prompts, command arguments, search patterns, and file contents are never sent. When a tool or turn fails, a short redacted error message is sent too, which can quote command output. Redaction only covers [known patterns](SECURITY.md), so the message can still contain other printed values, such as a bare password. The hub drops it with `--lan`.
 

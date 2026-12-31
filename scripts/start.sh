@@ -28,17 +28,34 @@ fail() {
   exit 1
 }
 
-# Prints the value of --port in the hub arguments, or the default port.
-hub_port() {
-  local port="$DEFAULT_PORT"
+# Prints the value of an option in the hub arguments, or the default.
+# Usage: hub_option <option> <default> [hub arguments]
+hub_option() {
+  local option="$1" value="$2"
+  shift 2
   while [ $# -gt 0 ]; do
     case "$1" in
-      --port=*) port="${1#--port=}" ;;
-      --port) port="${2:-}" ;;
+      "$option="*) value="${1#"$option="}" ;;
+      "$option") value="${2:-}" ;;
     esac
     shift
   done
-  printf '%s' "$port"
+  printf '%s' "$value"
+}
+
+# Asks before it changes anything, and only if the Claude Code hooks need it.
+offer_hooks() {
+  local arg token
+  for arg in "$@"; do
+    case "$arg" in
+      --demo | --no-watch) return 0 ;;
+    esac
+  done
+  token="$(hub_option --token "${DESKLOFT_TOKEN:-}" "$@")"
+  # The token goes through the environment, because other users can see arguments.
+  DESKLOFT_TOKEN="$token" cargo run --quiet --release --manifest-path "$manifest" -- \
+    install-hooks --ask --port "$port" ||
+    echo "The Claude Code hooks were not installed. The hub starts without them." >&2
 }
 
 check_tools() {
@@ -76,7 +93,7 @@ for arg in "$@"; do
   esac
 done
 
-port="$(hub_port "$@")"
+port="$(hub_option --port "$DEFAULT_PORT" "$@")"
 # The comparison also fails for text and for numbers that are too large for bash.
 if ! { [ "$port" -ge 1 ] && [ "$port" -le "$MAX_PORT" ]; } 2>/dev/null; then
   fail "--port needs a number from 1 to $MAX_PORT, for example --port 4600"
@@ -90,6 +107,8 @@ pnpm --dir "$root/web" build
 
 echo "Building the deskloft binary..."
 cargo build --release --manifest-path "$manifest"
+
+offer_hooks "$@"
 
 # The build can take minutes, so the port may have been taken meanwhile.
 check_port "$port"

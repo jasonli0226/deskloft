@@ -100,15 +100,39 @@ fn builds_then_runs_the_hub_from_another_directory() {
     );
 }
 
-/// The hub itself says when the hooks need attention.
 #[test]
-fn leaves_the_claude_code_hooks_alone() {
+fn offers_the_hooks_for_the_port_and_token_of_the_hub() {
     let tools = Tools::new();
+    tools.stub("cargo", "echo \"$DESKLOFT_TOKEN cargo $*\" >> \"$STUB_LOG\"");
+    let port = free_port();
+    let output = tools.run(&["--port", &port, "--token=t0k-secret"]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let log = tools.log();
+    let offer = log.iter().position(|line| line.contains("install-hooks")).unwrap();
+    assert!(log[offer].starts_with("t0k-secret cargo run "), "{}", log[offer]);
+    assert!(log[offer].ends_with(&format!("-- install-hooks --ask --port {port}")), "{}", log[offer]);
+    assert!(log[offer + 1].contains("-- hub "), "{log:?}");
+}
+
+#[test]
+fn does_not_offer_the_hooks_when_the_hub_does_not_watch_agents() {
+    for option in ["--demo", "--no-watch"] {
+        let tools = Tools::new();
+        assert!(tools.run(&["--port", &free_port(), option]).status.success());
+        assert!(!tools.log().iter().any(|line| line.contains("install-hooks")), "{option}");
+    }
+}
+
+#[test]
+fn runs_the_hub_even_if_the_hooks_cannot_be_installed() {
+    let tools = Tools::new();
+    let body = "echo \"cargo $*\" >> \"$STUB_LOG\"\ncase \"$*\" in *install-hooks*) exit 1 ;; esac";
+    tools.stub("cargo", body);
     let output = tools.run(&["--port", &free_port()]);
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(!stdout.contains("install-hooks"), "{stdout}");
-    assert!(!tools.log().iter().any(|line| line.contains("install-hooks")));
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(tools.log().last().unwrap().contains("-- hub "));
 }
 
 #[test]
