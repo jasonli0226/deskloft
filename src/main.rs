@@ -32,6 +32,7 @@ mod tail;
 mod terminal;
 mod watch;
 
+use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
@@ -87,6 +88,10 @@ enum Commands {
         /// Apply the change (the file is replaced atomically)
         #[arg(long)]
         write: bool,
+
+        /// Ask before installing, only if hooks are missing or outdated and a terminal is attached
+        #[arg(long, conflicts_with_all = ["write", "remove"])]
+        ask: bool,
     },
     /// Run as a remote telemetry Node pushing local agent events to a Hub (Phase 2)
     Node {
@@ -125,6 +130,7 @@ fn main() {
             token,
             remove,
             write,
+            ask,
         } => {
             let options = install::Options {
                 settings,
@@ -134,7 +140,13 @@ fn main() {
                 remove,
                 write,
             };
-            if let Err(error) = install::run(options) {
+            let result = if ask {
+                let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+                hook_check::offer(options, terminal, &mut io::stdin().lock())
+            } else {
+                install::run(options)
+            };
+            if let Err(error) = result {
                 exit_with(EXIT_FAILURE, &error);
             }
         }

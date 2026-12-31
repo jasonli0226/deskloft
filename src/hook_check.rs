@@ -1,27 +1,56 @@
-//! Tells the user at startup when the Claude Code hooks are missing or outdated. Only reads the
-//! settings; `deskloft install-hooks` changes them.
+//! Tells the user at startup when the Claude Code hooks are missing or outdated, and
+//! asks whether to install them. The settings only change after a yes.
 
+use std::io::{BufRead, Write};
 use std::path::Path;
 
 use serde_json::Value;
 
 use crate::claude::HOOK_EVENTS;
-use crate::install::{hook_ports, quoted, read_settings};
+use crate::install::{self, default_settings_path, hook_ports, quoted, read_settings, Options};
+
+/// Asks whether to install the hooks if they need it. Without a terminal, nobody can answer, so
+/// nothing happens then.
+pub fn offer(options: Options, terminal: bool, answers: &mut impl BufRead) -> Result<(), String> {
+    if !terminal {
+        return Ok(());
+    }
+    let settings = match options.settings {
+        Some(path) => path,
+        None => default_settings_path()?,
+    };
+    // The hub reports settings that cannot be read.
+    let Ok(Some(problem)) = check(&settings, options.port) else {
+        return Ok(());
+    };
+    print!("Claude Code hooks {problem} ({}).\nInstall them now? [y/N] ", settings.display());
+    std::io::stdout().flush().map_err(|e| format!("cannot ask: {e}"))?;
+    let mut answer = String::new();
+    answers.read_line(&mut answer).map_err(|e| format!("cannot read the answer: {e}"))?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        println!("Nothing changed.");
+        return Ok(());
+    }
+    install::run(Options { settings: Some(settings), write: true, ..options })
+}
 
 /// One line about hooks that need attention, or `None` when there is nothing to do.
 pub fn notice(settings: &Path, exe: &str, port: u16) -> Option<String> {
-    // Without this folder, Claude Code was never used here.
-    if !settings.parent()?.exists() {
-        return None;
-    }
     let shown = settings.display();
-    let current = match read_settings(settings) {
-        Ok(current) => current,
+    let problem = match check(settings, port) {
+        Ok(problem) => problem?,
         Err(error) => return Some(format!("cannot check the Claude Code hooks in {shown}: {error}")),
     };
-    let problem = problem(&current, port)?;
     let command = format!("{} install-hooks --port {port} --write", quoted(exe));
     Some(format!("Claude Code hooks {problem} ({shown}). To fix this, run: {command}"))
+}
+
+fn check(settings: &Path, port: u16) -> Result<Option<String>, String> {
+    // Without this folder, Claude Code was never used here.
+    if !settings.parent().is_some_and(Path::exists) {
+        return Ok(None);
+    }
+    Ok(problem(&read_settings(settings)?, port))
 }
 
 fn problem(settings: &Value, port: u16) -> Option<String> {
@@ -121,6 +150,47 @@ mod tests {
             let notice = ConfigDir::new().notice_for(&installed(EXE, port)).unwrap();
             assert!(notice.contains("another port"), "{notice}");
         }
+    }
+
+    /// Returns whether the answer installed the hooks.
+    fn offer_installs(dir: &ConfigDir, terminal: bool, answer: &str) -> bool {
+        let path = dir.0.join("settings.json");
+        let before = fs::read_to_string(&path).ok();
+        let options = Options {
+            settings: Some(path.clone()),
+            port: PORT,
+            token: None,
+            token_file: None,
+            remove: false,
+            write: false,
+        };
+        offer(options, terminal, &mut answer.as_bytes()).unwrap();
+        let after = fs::read_to_string(&path).ok();
+        let installed = after != before;
+        assert_eq!(installed, installed && after.unwrap().contains("PostToolBatch"));
+        installed
+    }
+
+    #[test]
+    fn installs_only_after_a_yes() {
+        for (answer, expected) in
+            [("y\n", true), (" YES \n", true), ("\n", false), ("n\n", false), ("", false), ("yikes\n", false)]
+        {
+            assert_eq!(offer_installs(&ConfigDir::new(), true, answer), expected, "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn does_not_ask_without_a_terminal_or_without_need() {
+        assert!(!offer_installs(&ConfigDir::new(), false, "y\n"));
+
+        let dir = ConfigDir::new();
+        dir.notice_for(&installed("/other/deskloft", PORT));
+        assert!(!offer_installs(&dir, true, "y\n"));
+
+        // Installing would fail, and the hub reports the reason.
+        fs::write(dir.0.join("settings.json"), "{").unwrap();
+        assert!(!offer_installs(&dir, true, "y\n"));
     }
 
     #[test]
