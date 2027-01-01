@@ -84,12 +84,12 @@ export type LoftMessage =
 export type ServerMessage = LoftMessage | { kind: "heartbeat" };
 
 export const AGENT_ACCENT: Record<AgentKind, string> = {
-  "claude-code": "#ff5f45",
-  codex: "#22d39b",
-  antigravity: "#32b8ff",
-  "pi-agent": "#a855f7",
-  jas: "#ec4899",
-  custom: "#fbbf24",
+  "claude-code": "#f96b57",
+  codex: "#2ec49c",
+  antigravity: "#3b9eff",
+  "pi-agent": "#9b6bff",
+  jas: "#f06292",
+  custom: "#f5a623",
 };
 
 export const STATE_COLOR: Record<ActivityState, string> = {
