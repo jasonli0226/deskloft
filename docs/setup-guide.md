@@ -200,13 +200,13 @@ The hub writes its logs to stderr.
 
 ```mermaid
 flowchart LR
-    CC["Claude Code"] -- "deskloft hook\n(one-time install-hooks)" --> HUB["deskloft hub\n(:4517)"]
+    CC["Claude Code"] -- "deskloft hook +\n~/.claude/sessions (recovery & names)" --> HUB["deskloft hub\n(:4517)"]
     CX["Codex CLI\n~/.codex/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
     AG["Google Antigravity\n~/.gemini/"] -. "read-only tail\n(zero setup)" .-> HUB
     JS["jas\n~/.jas/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
     PI["Pi Agent\n~/.pi/agent/sessions"] -. "read-only tail\n(zero setup)" .-> HUB
     CU["Custom / Scripts"] -- "POST /api/v1/events\n(JSON webhook)" --> HUB
-    HUB -- "WebSocket /ws\n(deskloft.v1)" --> UI["3D Loft Web UI\n& Agent Inspector"]
+    HUB -- "WebSocket /ws\n(deskloft.v1 + 10s heartbeat)" --> UI["3D Loft Web UI\n& Agent Inspector"]
     UI <== "Opt-in --control (loopback)\n/api/v1/terminals + /ws/terminals/{id}" ==> TMUX["Private tmux Server\nLaunches claude/codex/agy/pi/jas"]
 ```
 

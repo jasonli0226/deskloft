@@ -10,7 +10,7 @@ When an agent is running on your Ubuntu or macOS machine (or another PC on your 
 - **At-a-glance situational awareness** across heterogeneous coding agents and multiple Ubuntu/macOS hosts on the same LAN or Tailscale network.
 - **Passive observation + opt-in control:** watches unmanaged CLI sessions read-only via hooks/transcripts, and enables bi-directional input for `deskloft`-launched (PTY), `tmux`, or RPC-capable sessions.
 - **High-signal interruptions:** diegetic 3D beacons and optional audio/browser alerts when an agent hits `waiting_approval`. `error` stays visual only, because routine tool failures such as a failing test also report it.
-- **Single-binary deployment:** one Rust binary (`deskloft`) serves/embeds the 3D web UI and runs in either `hub` or `node` mode with minimal RAM/CPU overhead.
+- **Single-binary deployment:** one Rust binary (`deskloft`) serves the 3D web UI and runs `deskloft hub` with minimal RAM/CPU overhead (a companion `deskloft node` remote-collector mode is planned in `#8`; running `deskloft node` currently prints a notice and exits `0`).
 
 ### Non-Goals (MVP)
 - Cloud SaaS relay or multi-tenant hosting (stays strictly local / private LAN / Tailscale).
@@ -19,9 +19,9 @@ When an agent is running on your Ubuntu or macOS machine (or another PC on your 
 
 ---
 
-## 2. System Architecture (Hub + Node)
+## 2. System Architecture (Hub + Planned Node)
 
-One Rust binary powers both the central **Hub** (hosting the 3D web app and aggregating state) and remote **Nodes** (running on other Ubuntu/macOS machines on your LAN). On a single PC, `deskloft hub` runs both the local collector and the web server in one process.
+On a single PC, `deskloft hub` runs both the local adapters/watchers and the web server in one Rust binary. Remote multi-PC collection via `deskloft node` is planned (`#8`) and not yet implemented (`deskloft node` currently prints a warning and exits `0`).
 
 ![DeskLoft System Architecture](assets/architecture.svg)
 
@@ -62,27 +62,26 @@ flowchart LR
 
 ### Event Ingestion & Privacy Pipeline
 
-Every hook payload, tailed log line, and webhook call passes through command summarization, secret/path redaction, and request validation before entering hub state or reaching connected browsers. When `--control` is enabled on loopback, live terminal bytes travel on a separate unredacted WebSocket (`/ws/terminals/{id}`) gated by its own control token and never enter logs or `/ws`:
+HTTP webhook and hook requests pass through the Origin, auth, framing, and size guard first before command summarization and secret/path redaction; read-only local log watchers run in-process through the same summarizer and redaction pipeline. On loopback, the redacted full command is kept in `detail` (and failure output in `errorMessage`) while `target` stays summarized to the command verb; both sensitive fields are dropped with `--lan` and omitted on proxied or non-loopback requests. When `--control` is enabled on loopback, live terminal bytes travel on a separate unredacted WebSocket (`/ws/terminals/{id}`) gated by its own control token and never enter logs or `/ws`:
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Agent as Coding Agent / Log File
+    participant Guard as Origin, Auth & Framing Guard
     participant Adapter as Adapter + Command Summary
     participant Redact as Redactor (src/redact.rs)
-    participant Guard as Origin, Auth & Framing Guard
-    participant Store as LabStore + Desk Reducer
+    participant Store as LabStore + Calls & Desk Reducer
     participant Client as 3D Loft Web Client (/ws)
 
-    Agent->>Adapter: Tool call / hook JSON / JSONL line
-    Adapter->>Adapter: Strip args, prompts, file contents (keep tool + target + cmd verb)
-    Adapter->>Redact: Canonical AgentEvent
-    Redact->>Redact: Scrub ~ paths, API keys, Bearer tokens, PEM headers, .env values
-    Redact->>Guard: Sanitized event (≤ 256 KiB; detail & errorMessage stripped if --lan)
-    Guard->>Store: Verify Host/Origin, Bearer token & frame-ancestors 'none' (dedup, 500 cap + 32 ctl)
-    Store->>Store: Apply 800ms dwell / urgent bypass, match launched desk, keep 150-entry log
-    Store-->>Client: Broadcast WS frame (session_upsert / session_removed)
-    Client->>Client: Update Zustand store, 3D avatar/lounge/Wall Screen, Inspector & Alerts
+    Agent->>Guard: HTTP POST /api/v1/events (or in-process read-only log poll)
+    Guard->>Guard: Verify Host/Origin, Bearer/DESKLOFT_LAUNCH_KEY, framing & ≤ 256 KiB (HTTP)
+    Guard->>Adapter: Validated event / parsed log line
+    Adapter->>Redact: Summarize target to cmd verb; keep full cmd as detail (loopback-only)
+    Redact->>Store: Scrub ~ paths, API keys, tokens, PEM headers, .env values (drop detail/errorMsg if --lan)
+    Store->>Store: Apply 800ms dwell, open-call tracking, 15m unconfirmed mark, desk match, 150-entry log
+    Store-->>Client: Broadcast full session snapshot/upsert (+ 10s heartbeat; strip detail/errorMsg on proxy)
+    Client->>Client: Update Zustand store, 3D loft/Wall Screen, Inspector, SourceStatus & Alerts
 ```
 
 **Heartbeat:** The hub sends `{"kind":"heartbeat"}` on `/ws` right after the snapshot and then every 10 seconds. It is a normal message, because page JavaScript cannot see WebSocket pings. Any message counts as a sign of life. After 30 seconds without one, the page abandons the socket, shows the notice for a lost hub and reconnects. The page expects this only from a hub that has sent a heartbeat on the same connection, so it stays connected to older hubs. Older pages ignore the message.
@@ -90,9 +89,9 @@ sequenceDiagram
 ### Technology Stack
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Backend Daemon (`hub` / `node`)** | **Rust** (`tokio`, `axum`, `serde`, `clap`, `notify`, `portable-pty`) | Tiny RAM footprint (~5–15 MB), strict ADT enums for state transitions, single binary for Linux and macOS, native async WebSockets and PTY handling. |
-| **3D Web Frontend (`web/`)** | **React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`)** | Procedural low-poly 3D loft with zero external `.glb` pipeline; consistent WebGL2 rendering in Chrome/Firefox/Safari across Ubuntu and macOS; installable as a PWA. |
-| **Frontend State** | **Zustand** | High-frequency WebSocket delta updates without React re-render churn; `useFrame` reads animation targets directly. |
+| **Backend Daemon (`hub` / planned `node`)** | **Rust** (`tokio`, `axum`, `serde`, `clap`, `rusqlite`, `portable-pty`) | Tiny RAM footprint (~5–15 MB), strict ADT enums for state transitions, single binary for Linux and macOS, polling read-only log watchers, native async WebSockets, and PTY/tmux attachment. |
+| **3D Web Frontend (`web/`)** | **React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`)** | Procedural low-poly 3D loft with zero external `.glb` pipeline; consistent WebGL2 rendering in Chrome/Firefox/Safari across Ubuntu and macOS. |
+| **Frontend State** | **Zustand** | Central store receiving full `session_upsert` / `session_removed` WebSocket updates; Three.js `useFrame` animation loops read live refs directly without triggering per-frame React re-renders. |
 | **Target Platforms** | **Ubuntu (Linux x86_64/arm64) & macOS (Apple Silicon / Intel)** | Built per OS locally or via GitHub Actions release matrix. |
 
 ---
@@ -123,6 +122,7 @@ stateDiagram-v2
 
     Active --> waiting_approval : approval_requested (immediate bypass)
     Active --> error : tool error (immediate bypass)
+    waiting_approval --> waiting_approval : 15m silent & no PID check → approval.unconfirmed
     waiting_approval --> Active : last open approval resolved
     error --> Active : retry / next tool
     waiting_approval --> offline : PID exit / session_end
@@ -153,12 +153,12 @@ The optional `taskName` of a session says what the agent works on. The hub takes
 
 | Agent | Observation Signal (Read-Only) | Sub-Agents | Command Control Plane (Bi-Directional) |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | Hooks via `deskloft hook` (lifecycle, tool, `PermissionRequest`, sub-agent events) + `~/.claude/sessions/*.json`, where Claude Code keeps the status, PID and folder of each running session. The hub polls these files to find sessions and prompts that the hooks missed, for example while it was stopped. Hooks come first: a file corrects a desk only if they still differ 3 seconds after the status changed. Transcripts are not read, because they cannot tell a pending approval from a read-only command that is still running | Native (`SubagentStart` + `parentUuid`) | `deskloft run claude` (PTY), `tmux send-keys`, or `claude -p --resume <id>` |
-| **Codex CLI** | Incremental `~/.codex/sessions/**/rollout-*.jsonl` tail (no `notify` hook needed: it only reports turn ends, which the logs cover). Prompts are not logged, so approval is inferred from escalated calls without a result | `parent_thread_id` in the first log line | `deskloft run codex` (PTY), `tmux send-keys`, or `codex exec` |
-| **Google Antigravity** | Incremental `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` tail + read-only `conversation_summaries.db`. Hooks are avoided: a `PreToolUse` hook that states no decision allows the tool | `parent_conversation_id` in the summary database | Antigravity local conversations HTTP API / `agy` CLI |
-| **Pi Agent (`pi`)** | Incremental `~/.pi/agent/sessions/*/*.jsonl` tail (no extension needed: the logs cover tool starts, results, errors, and turn ends) | Sub-process / extension correlation | `deskloft run pi` (PTY), `tmux`, or Pi RPC/extension socket |
-| **`jas` (`jas-agent`)** | Incremental `~/.jas/sessions` event log tail; infers `waiting_approval` when a requested tool does not start | Optional `parentSessionId` | `deskloft run jas` (PTY) or `tmux` target |
-| **Generic / Custom** (OpenCode, custom scripts, etc.) | `POST /api/v1/events` webhook or configured JSONL glob + process watcher | Optional `parentSessionId` | `deskloft run <cmd>` (PTY) or `tmux` target |
+| **Claude Code** | Hooks via `deskloft hook` (lifecycle, tool, `PermissionRequest`, sub-agent events) + `~/.claude/sessions/*.json`, where Claude Code keeps the status, PID and folder of each running session. The hub polls these files to find sessions and prompts that the hooks missed, for example while it was stopped. Hooks come first: a file corrects a desk only if they still differ 3 seconds after the status changed. Transcripts are not read, because they cannot tell a pending approval from a read-only command that is still running | Native (`SubagentStart` + `parentUuid`) | Shipped: `deskloft hub --control` (private `tmux`). Planned (`#68`): `deskloft run claude` (PTY) |
+| **Codex CLI** | Incremental `~/.codex/sessions/**/rollout-*.jsonl` tail (no `notify` hook needed: it only reports turn ends, which the logs cover). Prompts are not logged, so approval is inferred from escalated calls without a result | `parent_thread_id` in the first log line | Shipped: `deskloft hub --control` (private `tmux`). Planned (`#68`): `deskloft run codex` (PTY) |
+| **Google Antigravity** | Incremental `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` tail + read-only `conversation_summaries.db`. Hooks are avoided: a `PreToolUse` hook that states no decision allows the tool | `parent_conversation_id` in the summary database | Shipped: `deskloft hub --control` (`agy` in private `tmux`). Planned: Antigravity local conversations API |
+| **Pi Agent (`pi`)** | Incremental `~/.pi/agent/sessions/*/*.jsonl` tail (no extension needed: the logs cover tool starts, results, errors, and turn ends) | Sub-process / extension correlation | Shipped: `deskloft hub --control` (private `tmux`). Planned (`#68`): `deskloft run pi` (PTY) / RPC |
+| **`jas` (`jas-agent`)** | Incremental `~/.jas/sessions` event log tail; infers `waiting_approval` when a requested tool does not start | Optional `parentSessionId` | Shipped: `deskloft hub --control` (private `tmux`). Planned (`#68`): `deskloft run jas` (PTY) |
+| **Generic / Custom** (OpenCode, custom scripts, etc.) | `POST /api/v1/events` webhook (configured JSONL glob planned) | Optional `parentSessionId` | Planned (`#68`): `deskloft run <cmd>` (PTY) |
 
 ---
 
@@ -225,8 +225,8 @@ Clicking any agent desk, sub-agent pod, or pressing `1–9` / `Space` opens the 
    - Procedural 3D chibi office loft (`web/`) with Day/Evening/Auto lighting, lounge walk-over for idle agents, sub-agent hot-desk pods, smooth camera rig, HUD shortcuts, offline desk toggle, and approval chime/browser notifications.
    - First real adapters: **Claude Code** (`deskloft hook`, `deskloft install-hooks`, native sub-agent child sessions) and **Google Antigravity** (`transcript.jsonl` tailer + `conversation_summaries.db` sub-agent correlation).
 2. **Phase 2 — Inspector, Multi-Agent & Multi-PC LAN (In Progress):**
-   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner with failure `errorMessage`, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, manual **Dismiss**, per-session alert mute, and idle **Lounge Activity** pin/Auto picker); **hub telemetry enrichment** (redacted `description`, loopback-only `detail` & `errorMessage`, `durationMs`, `exitCode`, `150`-entry history, `DELETE /api/v1/sessions/{id}`); dynamic growing loft (up to 16 desks + top-bar overflow menu), urgency-sorted back-wall status screen, and expressive 3D idle lounge animations; hardened hub API/origin/token/framing handling, secure per-port hook token storage, and one-command source setup (`scripts/start.sh`).
-   - **Remaining:** Optional `model`, context window utilization, and cost telemetry; configurable JSONL watcher; **Multi-PC LAN (`deskloft node`)** with authenticated remote host streaming and host badges/filtering in the loft.
+   - **Shipped:** **Codex CLI**, **`jas`**, and **Pi Agent** read-only adapters; Claude Code `~/.claude/sessions` recovery + task names and startup hook-health checks (`install-hooks --ask`); **Agent Inspector Panel V1** (wide resizable panel, Live Focus Banner with full redacted approval command/where-to-answer and failure `errorMessage`, Overview/Timeline/Sub-Agents tabs, `[`/`]` stepping, timeline filters, click-for-details, quick copy/export actions, manual **Dismiss**, per-session alert mute, and idle **Lounge Activity** pin/Auto picker); **hub telemetry & reliability** (redacted `description`, loopback-only `detail` & `errorMessage` stripped on `--lan` and proxied requests, `durationMs`, `exitCode`, `150`-entry history, parallel-safe open tool calls, `15m` `approval.unconfirmed` detection, watcher source health + auto-retry, `10s` WS heartbeat + `30s` lost-hub notice, `DELETE /api/v1/sessions/{id}`); articulated Pop Mart / Nendoroid chibi human 3D avatars, dynamic growing loft (up to 16 desks), readable agent/project/task desk labels with non-overlapping sub-agent labels, **`N agents ▾`** keyboard menu, narrow-window/phone responsive bottom sheet & `Settings ▾` menu, urgency-sorted back-wall status screen, expressive 3D idle lounge animations, and `prefers-reduced-motion`/screen-reader support; hardened hub API/origin/token/framing handling, secure per-port hook token storage, `DESKLOFT_LAUNCH_KEY` proof, and one-command source setup (`scripts/start.sh`).
+   - **Remaining:** Optional `model`, context window utilization, and cost telemetry; configurable JSONL watcher; **Multi-PC LAN (`deskloft node`, `#8`)** with authenticated remote host streaming and host badges/filtering in the loft.
 3. **Phase 3 — Bi-Directional Command Plane & Packaging (In Progress):**
    - **Shipped, for `tmux`:** `deskloft hub --control` with its own token, the **New agent** dialog that launches agents from the loft, and a browser terminal in the Inspector Control tab.
    - **Remaining:** `deskloft run <agent>` and a PTY backend without tmux.

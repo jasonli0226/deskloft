@@ -19,19 +19,19 @@
 Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**Claude Code**, **Codex CLI**, **Google Antigravity**, **[`jas`](https://github.com/jasonli0226/jas-agent)**, **Pi Agent**, and custom harnesses) sit together at desks and animate in real time as they work.
 
 <p align="center">
-  <img src="docs/assets/deskloft-demo.gif" alt="DeskLoft 3D Loft live demo showing urgency-sorted Wall Screen, idle lounge animations, Agent Inspector with expandable Timeline, and Evening lighting" width="100%" />
+  <img src="docs/assets/deskloft-demo.gif" alt="DeskLoft 3D Loft live demo showing articulated chibi human avatars, urgency-sorted Wall Screen, idle lounge animations, Agent Inspector with expandable Timeline, and Evening lighting" width="100%" />
   <br />
-  <em>Live demo (<code>scripts/start.sh --demo</code>): Day loft &amp; urgency Wall Screen &rarr; focused desk + enriched Agent Inspector (Overview &amp; expandable Timeline) &rarr; Evening loft glow.</em>
+  <em>Live demo (<code>scripts/start.sh --demo</code>): Day loft with articulated chibi avatars &amp; urgency Wall Screen &rarr; focused desk + enriched Agent Inspector (Overview &amp; expandable Timeline) &rarr; Evening loft glow.</em>
 </p>
 
 ## Highlights
 
-- **Procedural 3D office loft:** Low-poly chibi avatars animate per activity (`thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`), walk to the lounge sofa when `idle` (napping with snoring Zzzs, scrolling on a phone, sipping coffee, vibing with headphones, or stretching), spawn tethered sub-agent hot-desk pods, and surface urgent sessions on the back-wall status screen — with zero external `.glb` assets.
-- **Auto / Day / Evening lighting:** Smoothly adapts to local time of day or manual toggle, persisted in `localStorage`.
-- **Agent Inspector Panel:** Resizable right-side drawer (`Overview`, filterable `Timeline` with click-to-expand details, and `Sub-Agents` jump list), one-click copy (`cd <workspace>`, resume CLI, session ID, PID), Markdown/JSON activity export, and per-session alert mute.
-- **High-signal approval alerts:** Pulsing amber 3D desk beacons plus opt-in chime and desktop notifications when an agent waits for approval for more than `1.5s`.
+- **Procedural 3D office loft:** Articulated chibi human avatars animate per activity (`thinking`, `reading`, `coding`, `terminal`, `browsing`, `waiting_approval`, `error`), walk to the lounge sofa when `idle` (napping with snoring Zzzs, scrolling on a phone, sipping coffee, vibing with headphones, or stretching), spawn tethered sub-agent hot-desk pods with non-overlapping project/task labels, and surface urgent sessions on the back-wall status screen — with zero external `.glb` assets.
+- **Auto / Day / Evening lighting & responsive layout:** Smoothly adapts to local time of day or manual toggle, persisted in `localStorage`, and collapses cleanly into a bottom-sheet Inspector and `Settings ▾` menu on narrow windows and phones.
+- **Agent Inspector & keyboard menu:** Resizable right-side drawer (`Overview`, filterable `Timeline` with click-to-expand details, and `Sub-Agents` jump list), **`N agents ▾`** top-bar menu to reach any agent without the 3D scene, one-click copy (`cd <workspace>`, resume CLI, session ID, PID), Markdown/JSON activity export, and per-session alert mute.
+- **High-signal approval alerts & health visibility:** Pulsing amber 3D desk beacons, full redacted approval command + where-to-answer banner, opt-in chime/browser notifications (`1.5s` dwell), tab-title badge, watcher source health notices, and automatic lost-hub detection (`10s` WS heartbeat).
 - **Launch & control agents:** With `deskloft hub --control`, start agents in tmux from the loft, and type, approve and stop them in a real terminal in the Inspector. [Here is how](docs/setup-guide.md#launch-your-first-agent).
-- **Zero-setup local watchers & strict redaction:** Automatically tails Codex, Antigravity, `jas`, and Pi logs read-only, summarizes shell commands without arguments, and scrubs secrets and home paths before state ingestion.
+- **Zero-setup local watchers & strict redaction:** Automatically tails Codex, Antigravity, `jas`, and Pi logs (plus Claude Code session files for recovery/task names) read-only, summarizes shell commands without arguments, and scrubs secrets and home paths before state ingestion.
 
 ## Supported Agents
 
@@ -50,7 +50,7 @@ Local-first, LAN-capable 3D virtual office loft where your AI coding agents (**C
   <img src="docs/assets/architecture.svg" alt="DeskLoft System Architecture — Agents, Privacy Boundary, Rust Hub, and 3D Web Client" width="100%" />
 </p>
 
-- **Rust Hub (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, summarizes commands, redacts sensitive strings, reduces events into canonical desk states, and broadcasts WebSocket deltas (`deskloft.v1`). The remote `deskloft node` command for multi-PC telemetry is planned and not implemented yet.
+- **Rust Hub (`src/`)**: `tokio` + `axum` single binary for Ubuntu (Linux) and macOS. Collects agent telemetry, summarizes commands, redacts sensitive strings, reduces events into canonical desk states, and broadcasts WebSocket session updates (`deskloft.v1` with `10s` heartbeats). The remote `deskloft node` command for multi-PC telemetry is planned and not implemented yet.
 - **3D Web App (`web/`)**: React + TypeScript + Vite + Three.js (`@react-three/fiber`, `@react-three/drei`, `zustand`) rendering the interactive 3D office loft and Agent Inspector.
 
 See [docs/setup-guide.md](docs/setup-guide.md) for the full setup & user manual (installation, all agent setups, UI controls, LAN/Tailscale mode, and troubleshooting), and [docs/design-spec.md](docs/design-spec.md) for the detailed architecture, protocol diagrams, and phased roadmap.
