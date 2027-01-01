@@ -1,6 +1,13 @@
 import type { RefObject } from "react";
 import * as THREE from "three";
 import {
+  PANTS_COLOR,
+  PANTS_MATERIAL,
+  SHOE_COLOR,
+  SHOE_MATERIAL,
+  SHOE_SOLE_COLOR,
+} from "./avatarMaterial";
+import {
   LEG_HIP_X,
   LEG_HIP_Y,
   LEG_HIP_Z,
@@ -18,7 +25,6 @@ export interface ChibiLegRefs {
 
 interface ChibiLegProps {
   side: LegSide;
-  color: string;
   refs: ChibiLegRefs;
 }
 
@@ -38,71 +44,54 @@ export function applyLegJoints(
   ankle.rotation.x = THREE.MathUtils.lerp(ankle.rotation.x, target.ankleX, blend);
 }
 
-/** Articulated glossy vinyl chibi leg matching ChibiArm proportions and finish. */
-export function ChibiLeg({ side, color, refs }: ChibiLegProps) {
+/** Dark slate trousers leg with rolled ankle cuff and chunky Pop Mart / Nendoroid vinyl shoe. */
+export function ChibiLeg({ side, refs }: ChibiLegProps) {
   const sign = side === "left" ? -1 : 1;
 
   return (
     <group ref={refs.hip} position={[sign * LEG_HIP_X, LEG_HIP_Y, LEG_HIP_Z]}>
-      <mesh castShadow>
-        <sphereGeometry args={[0.062, 16, 14]} />
-        <meshPhysicalMaterial
-          color={color}
-          roughness={0.28}
-          metalness={0.02}
-          clearcoat={0.32}
-          clearcoatRoughness={0.28}
-        />
-      </mesh>
-
+      {/* Trousers thigh */}
       <mesh position={[0, -LEG_THIGH_LENGTH / 2, 0]} castShadow>
-        <cylinderGeometry args={[0.061, 0.052, LEG_THIGH_LENGTH, 16]} />
-        <meshPhysicalMaterial
-          color={color}
-          roughness={0.28}
-          metalness={0.02}
-          clearcoat={0.32}
-          clearcoatRoughness={0.28}
-        />
+        <capsuleGeometry args={[0.072, Math.max(0.01, LEG_THIGH_LENGTH - 0.02), 10, 16]} />
+        <meshPhysicalMaterial color={PANTS_COLOR} {...PANTS_MATERIAL} />
       </mesh>
 
       <group ref={refs.knee} position={[0, -LEG_THIGH_LENGTH, 0]}>
-        <mesh castShadow>
-          <sphereGeometry args={[0.052, 16, 14]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.28}
-            metalness={0.02}
-            clearcoat={0.32}
-            clearcoatRoughness={0.28}
-          />
+        {/* Trousers shin */}
+        <mesh position={[0, -LEG_SHIN_LENGTH / 2, 0]} castShadow>
+          <capsuleGeometry args={[0.063, Math.max(0.01, LEG_SHIN_LENGTH - 0.02), 10, 16]} />
+          <meshPhysicalMaterial color={PANTS_COLOR} {...PANTS_MATERIAL} />
         </mesh>
 
-        <mesh position={[0, -LEG_SHIN_LENGTH / 2, 0]} castShadow>
-          <cylinderGeometry args={[0.051, 0.045, LEG_SHIN_LENGTH, 16]} />
-          <meshPhysicalMaterial
-            color={color}
-            roughness={0.28}
-            metalness={0.02}
-            clearcoat={0.32}
-            clearcoatRoughness={0.28}
-          />
+        {/* Subtle rolled trouser cuff above the shoe */}
+        <mesh
+          position={[0, -LEG_SHIN_LENGTH + 0.026, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          castShadow
+        >
+          <torusGeometry args={[0.061, 0.015, 10, 20]} />
+          <meshPhysicalMaterial color={PANTS_COLOR} {...PANTS_MATERIAL} />
         </mesh>
 
         <group ref={refs.ankle} position={[0, -LEG_SHIN_LENGTH, 0]}>
+          {/* Chunky rounded vinyl shoe upper */}
           <mesh
-            position={[0, -0.022, 0.036]}
-            scale={[1.02, 0.78, 1.46]}
+            position={[0, -0.02, 0.036]}
+            scale={[1.14, 0.78, 1.44]}
             castShadow
           >
-            <sphereGeometry args={[0.056, 18, 14]} />
-            <meshPhysicalMaterial
-              color={color}
-              roughness={0.26}
-              metalness={0.02}
-              clearcoat={0.34}
-              clearcoatRoughness={0.26}
-            />
+            <sphereGeometry args={[0.069, 18, 14]} />
+            <meshPhysicalMaterial color={SHOE_COLOR} {...SHOE_MATERIAL} />
+          </mesh>
+
+          {/* Flat chunky shoe sole rim grounding at y = -0.075 (-LEG_FOOT_HEIGHT) */}
+          <mesh
+            position={[0, -0.059, 0.036]}
+            scale={[1.12, 1, 1.4]}
+            castShadow
+          >
+            <cylinderGeometry args={[0.066, 0.069, 0.032, 18]} />
+            <meshPhysicalMaterial color={SHOE_SOLE_COLOR} {...SHOE_MATERIAL} />
           </mesh>
         </group>
       </group>

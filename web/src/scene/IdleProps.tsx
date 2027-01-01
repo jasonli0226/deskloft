@@ -309,18 +309,18 @@ export function CoffeeMugProp({ seedOffset }: { seedOffset: number }) {
   );
 }
 
-/** Cozy low-poly over-ear headphones sized for the chibi squircle head. */
+/** Cozy low-poly over-ear headphones sized for the chibi head. */
 export function HeadphonesProp({ accentColor }: { accentColor: string }) {
   return (
-    <group position={[0, 0.02, 0]}>
-      {/* Curved headband arch hugging the crown */}
-      <mesh scale={[1.14, 0.94, 1]} castShadow>
+    <group position={[0, 0.03, 0]}>
+      {/* Curved headband arch hugging the hair crown */}
+      <mesh scale={[1.04, 1.0, 1]} castShadow>
         <torusGeometry args={[0.415, 0.032, 12, 28, Math.PI]} />
         <meshStandardMaterial color="#1e293b" roughness={0.38} metalness={0.35} />
       </mesh>
       {/* Soft horizontal top cushion pad along the crown arch */}
       <mesh
-        position={[0, 0.39, 0]}
+        position={[0, 0.415, 0]}
         rotation={[0, 0, Math.PI / 2]}
         scale={[0.85, 1, 1]}
       >
@@ -329,7 +329,7 @@ export function HeadphonesProp({ accentColor }: { accentColor: string }) {
       </mesh>
       {/* Left & right over-ear cups */}
       {[-1, 1].map((sign) => (
-        <group key={sign} position={[sign * 0.455, -0.01, 0]}>
+        <group key={sign} position={[sign * 0.42, -0.02, 0.01]}>
           {/* Inner foam ear cushion */}
           <mesh position={[-sign * 0.025, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry args={[0.115, 0.115, 0.045, 18]} />

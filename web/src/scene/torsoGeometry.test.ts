@@ -13,14 +13,14 @@ import {
 
 test("torso profile is closed, monotonic in Y, and stays within chair and desk bounds", () => {
   const profile = sampleTorsoProfile();
-  assert.ok(profile.length >= 24, "profile should be smoothly sampled for clearcoat shading");
+  assert.ok(profile.length >= 24, "profile should be smoothly sampled for smooth shading");
   assert.equal(profile[0][0], 0, "bottom pole should close cleanly at radius 0");
   assert.equal(profile[0][1], TORSO_BOTTOM_Y);
   assert.equal(profile[profile.length - 1][0], 0, "top pole should close cleanly at radius 0");
   assert.equal(profile[profile.length - 1][1], TORSO_TOP_Y);
 
   assert.ok(TORSO_BOTTOM_Y >= 0.4, "pelvis base must not sink below chair/pouf seat top (0.40)");
-  assert.ok(TORSO_TOP_Y >= 0.88, "neck cap must tuck inside head bottom (0.857)");
+  assert.ok(TORSO_TOP_Y >= 0.87, "neck cap must tuck inside head bottom (0.822)");
 
   let maxR = 0;
   for (let i = 1; i < profile.length; i += 1) {
@@ -39,18 +39,18 @@ test("torso profile is closed, monotonic in Y, and stays within chair and desk b
   );
 });
 
-test("upper shoulder contour seats the shoulder spheres cleanly without floating gaps", () => {
-  const surfaceX = torsoSurfaceXAt(ARM_SHOULDER_Y, ARM_SHOULDER_Z);
+test("pear-shaped torso has a fuller lower tummy and softly sloped shoulders seating the arms", () => {
+  const tummyR = torsoRadiusAtY(0.56);
+  const shoulderR = torsoRadiusAtY(ARM_SHOULDER_Y);
   assert.ok(
-    surfaceX >= 0.212 && surfaceX < ARM_SHOULDER_X,
-    `shoulder-height torso surface (${surfaceX}) should seat shoulder pivot (${ARM_SHOULDER_X}) snugly`
+    tummyR > shoulderR + 0.02,
+    `lower tummy (${tummyR}) should be noticeably fuller than sloped shoulders (${shoulderR})`
   );
 
-  // Upper shoulder shelf at y=0.80 stays fuller than the old stretched-sphere egg (0.186).
-  const upperShelf = torsoRadiusAtY(0.8);
+  const surfaceX = torsoSurfaceXAt(ARM_SHOULDER_Y, ARM_SHOULDER_Z);
   assert.ok(
-    upperShelf >= 0.194,
-    `upper shoulder shelf at y=0.80 (${upperShelf}) should support the top of the shoulder sphere`
+    surfaceX >= ARM_SHOULDER_X - 0.015 && surfaceX <= ARM_SHOULDER_X + 0.005,
+    `shoulder-height torso surface (${surfaceX}) should seat shoulder pivot (${ARM_SHOULDER_X}) snugly`
   );
 });
 
@@ -70,9 +70,9 @@ test("lower pelvis embeds hips while leaving seated thighs visibly clear", () =>
 });
 
 test("neck tapers cleanly into the underside of the head without gaps", () => {
-  const neckJunctionR = torsoRadiusAtY(0.86);
+  const neckJunctionR = torsoRadiusAtY(0.85);
   assert.ok(
-    neckJunctionR >= 0.11 && neckJunctionR <= 0.15,
+    neckJunctionR >= 0.11 && neckJunctionR <= 0.16,
     `neck radius at head junction (${neckJunctionR}) should transition cleanly into the head`
   );
 });

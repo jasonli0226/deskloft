@@ -8,7 +8,9 @@ import {
   STATE_COLOR,
   type AgentSession,
 } from "../types";
+import { AGENT_HAIR_COLOR } from "./avatarMaterial";
 import { ChibiArm, applyArmJoints, type ChibiArmRefs } from "./ChibiArm";
+import { ChibiHead } from "./ChibiHead";
 import { ChibiLeg, applyLegJoints, type ChibiLegRefs } from "./ChibiLeg";
 import { ChibiTorso } from "./ChibiTorso";
 import { DeskLabel } from "./DeskLabel";
@@ -123,6 +125,7 @@ export function AgentAvatar({
   const showIdleProps = session.state === "idle" && !walking;
 
   const color = AGENT_ACCENT[session.agentKind];
+  const hairColor = AGENT_HAIR_COLOR[session.agentKind];
   const stateColor = STATE_COLOR[session.state];
   const isUrgent =
     session.state === "waiting_approval" || session.state === "error";
@@ -382,55 +385,28 @@ export function AgentAvatar({
       }}
     >
       <group ref={bodyRef}>
-        {/* Clean Minimal Sculpted Vinyl Torso */}
+        {/* Crewneck Sweater Torso & Trousers Pelvis */}
         <ChibiTorso color={color} />
 
-        {/* Big Oversized Pillowy Squircle Head */}
-        <group ref={headRef} position={[0, 1.2, 0.02]}>
-          <mesh scale={[1.26, 0.98, 0.96]} castShadow>
-            <sphereGeometry args={[0.35, 32, 24]} />
-            <meshPhysicalMaterial
-              color={color}
-              roughness={0.28}
-              metalness={0.02}
-              clearcoat={0.32}
-              clearcoatRoughness={0.28}
-            />
-          </mesh>
-
-          <mesh scale={[1.268, 0.988, 0.968]}>
-            <sphereGeometry
-              args={[
-                0.356,
-                32,
-                20,
-                Math.PI * 0.14,
-                Math.PI * 0.72,
-                Math.PI * 0.25,
-                Math.PI * 0.52,
-              ]}
-            />
-            <meshBasicMaterial
-              map={faceTexture}
-              transparent
-              toneMapped={false}
-              depthWrite={false}
-            />
-          </mesh>
-
+        {/* Pop Mart / Nendoroid Chibi Head, Hair & Kawaii Face */}
+        <ChibiHead
+          headRef={headRef}
+          hairColor={hairColor}
+          faceTexture={faceTexture}
+        >
           {showIdleProps && idleActivity === "sleeping" && (
             <SleepingSnoreBubble bubbleRef={snoreBubbleRef} />
           )}
           {showIdleProps && idleActivity === "music" && (
             <HeadphonesProp accentColor={color} />
           )}
-        </group>
+        </ChibiHead>
 
         {showIdleProps && idleActivity === "phone" && (
           <HandheldPhone phoneRef={phoneRef} />
         )}
 
-        {/* Expressive Vinyl Arms & Sculpted Mitten Hands */}
+        {/* Sweathered Arms & Warm Skin Chibi Hands */}
         <ChibiArm side="left" color={color} refs={leftArmRefs} />
         <ChibiArm side="right" color={color} refs={rightArmRefs}>
           {showIdleProps && idleActivity === "coffee" && (
@@ -438,9 +414,9 @@ export function AgentAvatar({
           )}
         </ChibiArm>
 
-        {/* Articulated Vinyl Chibi Legs */}
-        <ChibiLeg side="left" color={color} refs={leftLegRefs} />
-        <ChibiLeg side="right" color={color} refs={rightLegRefs} />
+        {/* Slate Trousers & Chunky Vinyl Shoes */}
+        <ChibiLeg side="left" refs={leftLegRefs} />
+        <ChibiLeg side="right" refs={rightLegRefs} />
       </group>
 
       {showIdleProps && idleActivity === "sleeping" && (

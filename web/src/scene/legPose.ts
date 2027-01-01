@@ -43,12 +43,12 @@ export interface LegsPoseInput {
  * LEG_THIGH_LENGTH + LEG_SHIN_LENGTH + LEG_FOOT_HEIGHT === LEG_HIP_Y so a
  * straight standing leg plants the sole directly on y=0.
  */
-export const LEG_HIP_X = 0.105;
+export const LEG_HIP_X = 0.112;
 export const LEG_HIP_Y = 0.45;
 export const LEG_HIP_Z = 0.045;
-export const LEG_THIGH_LENGTH = 0.2;
-export const LEG_SHIN_LENGTH = 0.185;
-export const LEG_FOOT_HEIGHT = 0.065;
+export const LEG_THIGH_LENGTH = 0.195;
+export const LEG_SHIN_LENGTH = 0.18;
+export const LEG_FOOT_HEIGHT = 0.075;
 
 function rotateX([x, y, z]: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle);
