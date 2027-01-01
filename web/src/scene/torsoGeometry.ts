@@ -6,33 +6,33 @@ interface ProfileKnot {
 }
 
 /**
- * Pure monochrome vinyl-toy chibi torso profile (revolved around Y and scaled
- * in Z by TORSO_DEPTH_RATIO). Broad upper chest seats the articulated shoulder
- * spheres smoothly while the rounded pelvis clears seated thighs and chairs.
+ * Cute pear-shaped chibi torso profile (revolved around Y and scaled in Z by
+ * TORSO_DEPTH_RATIO). Plump rounded tummy sits low over the pelvis while
+ * softly sloped shoulders taper cleanly into the cozy oversized head.
  */
 export const TORSO_BOTTOM_Y = 0.405;
-export const TORSO_TOP_Y = 0.892;
-export const TORSO_DEPTH_RATIO = 0.86;
+export const TORSO_TOP_Y = 0.885;
+export const TORSO_DEPTH_RATIO = 0.87;
 
 const PROFILE_KNOTS: readonly ProfileKnot[] = [
   { y: TORSO_BOTTOM_Y, r: 0 },
-  { y: 0.41, r: 0.078 },
-  { y: 0.425, r: 0.122 },
-  { y: 0.45, r: 0.15 },
-  { y: 0.49, r: 0.194 },
-  { y: 0.53, r: 0.217 },
-  { y: 0.585, r: 0.216 },
-  { y: 0.66, r: 0.218 },
-  { y: 0.73, r: 0.222 },
-  { y: 0.77, r: 0.22 },
-  { y: 0.8, r: 0.202 },
-  { y: 0.83, r: 0.168 },
-  { y: 0.855, r: 0.138 },
-  { y: 0.878, r: 0.116 },
+  { y: 0.412, r: 0.086 },
+  { y: 0.43, r: 0.132 },
+  { y: 0.455, r: 0.162 },
+  { y: 0.495, r: 0.206 },
+  { y: 0.545, r: 0.228 },
+  { y: 0.605, r: 0.226 },
+  { y: 0.67, r: 0.214 },
+  { y: 0.725, r: 0.201 },
+  { y: 0.755, r: 0.193 },
+  { y: 0.79, r: 0.178 },
+  { y: 0.825, r: 0.156 },
+  { y: 0.855, r: 0.134 },
+  { y: 0.874, r: 0.106 },
   { y: TORSO_TOP_Y, r: 0 },
 ];
 
-/** Monotone cubic Hermite tangents (Fritsch-Carlson) so clearcoat normals never ripple. */
+/** Monotone cubic Hermite tangents (Fritsch-Carlson) so shading never ripples. */
 function computeTangents(knots: readonly ProfileKnot[]): number[] {
   const n = knots.length;
   const secants: number[] = [];

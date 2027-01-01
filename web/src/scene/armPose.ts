@@ -41,12 +41,12 @@ export interface ArmsPoseInput {
   phoneTap?: number;
 }
 
-export const ARM_SHOULDER_X = 0.225;
-export const ARM_SHOULDER_Y = 0.77;
+export const ARM_SHOULDER_X = 0.198;
+export const ARM_SHOULDER_Y = 0.755;
 export const ARM_SHOULDER_Z = 0.03;
-export const ARM_UPPER_LENGTH = 0.165;
-export const ARM_FOREARM_LENGTH = 0.155;
-export const ARM_HAND_LENGTH = 0.095;
+export const ARM_UPPER_LENGTH = 0.155;
+export const ARM_FOREARM_LENGTH = 0.148;
+export const ARM_HAND_LENGTH = 0.088;
 
 function rotateX([x, y, z]: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle);
